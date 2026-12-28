@@ -600,7 +600,7 @@ Counts: DOOR_ONLY 54, NOT_FOUND 4, PARTIAL 32, PINNED 13, PINNED_CORE 6.
 - ST-044 `PARTIAL` — entry=FieldWindow.swift:159 Beat Haptics tests=FieldHapticsTests (4, fake output); breath/audio haptics NOT_FOUND
 - ST-045 `PARTIAL` — entry=VideoWindow StudioView.swift:232 path=VideoMonitor.step (heardPosition) tests=VideoPlanTests, FieldTests; no measured A/V sync
 - ST-046 `PARTIAL` — entry=VideoExportView.swift:61/81, StreamingView.swift:48 tests=StreamLifecycleTests, StreamingTests, harness ffprobe decode of field-h264/hevc.mp4; no RTMP server receive test
-- ST-047 `PARTIAL` — entry=EchoelStudio/App/Agent/FilmDirectorView.swift:215 path=FilmHapExport.render (App/Agent/FilmHapExport.swift:48) tests=acceptance runner only (Support/MediaAcceptance/FilmDirectorAcceptance.swift:81, verify-stage-hap.py); NDI/Dante/AES67/VTX not found
+- ST-047 `PARTIAL` — entry=EchoelStudio/App/Agent/FilmDirectorView.swift:221 path=FilmHapExport.render (App/Agent/FilmHapExport.swift:48) tests=acceptance runner only (Support/MediaAcceptance/FilmDirectorAcceptance.swift:98, verify-stage-hap.py); NDI/Dante/AES67/VTX not found
 - ST-048 `PARTIAL` — entry=App/Agent/AgentView.swift:21 PhraseContinuationView; ClipCompositionView.swift:75 path=PhraseContinuation.preview -> CreativeSongTool.Preview.apply -> store.perform tests=PhraseContinuationTests, ClipCompositionTests PhraseContinuationView preview is text only, no audition test
 - ST-049 `PINNED` — entry=App/Agent/SongToolsView.swift (Preview :21 Apply :40 Undo :52) path=CreativeSongTool.preview -> Preview.apply -> store.perform tests=CreativeSongToolTests; NOTE 15 tools in CreativeSongTool, matrix says 16
 - ST-050 `PINNED` — entry=App/Agent/EchoelAILanguageView.swift:31/50/62 tests=EchoelAIProposalTests, EchoelAIWireTests door compiled only with the FoundationModels SDK on iOS 26 (AgentView canImport/#available); whether the 10101 SDK compiled it in is not recorded
@@ -626,7 +626,7 @@ Counts: DOOR_ONLY 54, NOT_FOUND 4, PARTIAL 32, PINNED 13, PINNED_CORE 6.
 - ST-096 `PARTIAL` — entry=App/Views/StudioView.swift:1740 tests=EDLExportTests Resolve import not observed
 - ST-097 `DOOR_ONLY` — door=App/Views/StudioView.swift:1823, App/Views/StudioView.swift:1833 Resolve import of the exported files not observed
 - ST-114 `PINNED_CORE` — path=EngineCore clock ring tests=ClockStopOverflowTests no mioXL or other DIN/USB device observed
-- ST-126 `DOOR_ONLY` — door=App/Field/FieldWindow.swift:385 A/V delay on the external display not measured
+- ST-126 `DOOR_ONLY` — door=App/Field/FieldWindow.swift:390 A/V delay on the external display not measured
 - ST-131 `DOOR_ONLY` — door=App/Views/SoundPanel.swift:124, App/Views/PluginBrowser.swift:140, App/Views/PluginInterfaceView.swift:77, App/Views/PluginInterfaceView.swift:137 path from this door to store.perform and its tests not traced
 - ST-132 `PARTIAL` — entry=App/Views/CompareRow.swift:88 A/B buttons (labelled by side) path=DeviceComparison.toggle tests=DeviceComparisonTests comparisons live for the session only; the buttons carry no fixed label text
 - ST-133 `NOT_FOUND` — door=App/Views/StudioView.swift:1657 lists the plugins; Buy and Restore Purchases sit inside if sale.isOn and never show while PluginUnlock.isOnSale is false not on sale
@@ -668,8 +668,8 @@ Counts: DOOR_ONLY 54, NOT_FOUND 4, PARTIAL 32, PINNED 13, PINNED_CORE 6.
 - ST-169 `DOOR_ONLY` — door=App/Views/EffectsView.swift:153 path from this door to store.perform and its tests not traced
 - ST-170 `DOOR_ONLY` — door=App/Views/EffectsView.swift:308 path from this door to store.perform and its tests not traced
 - ST-171 `DOOR_ONLY` — door=App/Views/StudioView.swift:1794 path from this door to store.perform and its tests not traced
-- ST-172 `DOOR_ONLY` — door=App/Field/FieldWindow.swift:306, App/Field/FieldWindow.swift:342 Meter picker found in the Metal and fallback menus. Replay and output validation remain open.
-- ST-173 `DOOR_ONLY` — door=App/Field/FieldWindow.swift:298, App/Field/FieldWindow.swift:292 path from this door to store.perform and its tests not traced
+- ST-172 `DOOR_ONLY` — door=App/Field/FieldWindow.swift:310, App/Field/FieldWindow.swift:346 Meter picker found in the Metal and fallback menus. Replay and output validation remain open.
+- ST-173 `DOOR_ONLY` — door=App/Field/FieldWindow.swift:302, App/Field/FieldWindow.swift:296 path from this door to store.perform and its tests not traced
 - ST-174 `DOOR_ONLY` — door=App/Views/StudioView.swift:1833 path from this door to store.perform and its tests not traced
 - ST-175 `DOOR_ONLY` — door=App/Views/StudioView.swift:1852, App/Views/StudioView.swift:1856 path from this door to store.perform and its tests not traced
 - ST-176 `DOOR_ONLY` — door=App/Views/StudioView.swift:1595, App/Views/StudioView.swift:1603 path from this door to store.perform and its tests not traced

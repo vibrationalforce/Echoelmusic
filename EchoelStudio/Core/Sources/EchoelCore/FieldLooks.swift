@@ -328,6 +328,8 @@ public enum FieldLook {
                            plate: ChladniMotion.Shown, turns: Double) -> Double {
         let ambient = FieldPulse.ambient
         switch pattern {
+        case .voxel:
+            return FieldVoxel.colour(u: u, v: v, aspect: aspect, shown: look.voxel).luminance
         case .colourClouds:
             return FieldColourClouds.colour(u: u, v: v, aspect: aspect, shown: look.clouds).luminance
         case .chladni:
@@ -457,8 +459,11 @@ public struct FieldLookChoice: Hashable, Sendable {
     public let partner: FieldPattern?
     public let mix: Double
     public let fold: Int
+    public let material: FieldVoxelMaterial
 
-    public init(primary: FieldPattern = .rings, partner: FieldPattern? = nil, mix: Double = 0, fold: Int = 1) {
+    public init(primary: FieldPattern = .rings, partner: FieldPattern? = nil, mix: Double = 0, fold: Int = 1,
+                material: FieldVoxelMaterial = .init()) {
+        self.material = material
         self.primary = primary
         // Standalone until final-pixel acceptance covers combinations with other looks.
         self.partner = primary == .colourClouds || partner == .colourClouds ? nil : partner
@@ -470,9 +475,11 @@ public struct FieldLookChoice: Hashable, Sendable {
     /// `blendMixStorageKey`, `FieldFold.storageKey`), read as the Field window reads it: an unknown
     /// pattern is the rings, an unknown or empty partner is none, the share in percent, an
     /// unknown fold none.
-    public init(storedPattern: String?, storedPartner: String?, mixPercent: Int, storedFold: Int? = nil) {
+    public init(storedPattern: String?, storedPartner: String?, mixPercent: Int, storedFold: Int? = nil,
+                material: FieldVoxelMaterial = .init()) {
         self.init(primary: FieldPattern(stored: storedPattern), partner: FieldPattern.blend(stored: storedPartner),
-                  mix: Double(Swift.min(Swift.max(mixPercent, 0), 100)) / 100, fold: FieldFold.segments(stored: storedFold))
+                  mix: Double(Swift.min(Swift.max(mixPercent, 0), 100)) / 100, fold: FieldFold.segments(stored: storedFold),
+                  material: material)
     }
 
     /// Composite with arbitrary footage is a separate acceptance boundary.
@@ -487,11 +494,11 @@ public struct FieldLookChoice: Hashable, Sendable {
     }
 }
 
-/// Nine original starting looks built from the existing Field renderers. They are choices,
+/// Original starting looks built from the existing Field renderers. They are choices,
 /// not another renderer, clock, song format or entitlement. All are available without sensors.
 /// A musician can edit every parameter afterwards and retain a custom look in the deck's A/B slot.
 public enum FieldLookPreset: String, CaseIterable, Sendable {
-    case pulse, colourClouds, liquid, aurora, resonance, prism, weave, deep, tuning
+    case pulse, colourClouds, liquid, aurora, resonance, prism, weave, deep, voxel, tuning
 
     public var title: String {
         switch self {
@@ -503,6 +510,7 @@ public enum FieldLookPreset: String, CaseIterable, Sendable {
         case .prism: "Prism"
         case .weave: "Key Weave"
         case .deep: "Deep Water"
+        case .voxel: FieldPattern.voxel.title
         case .tuning: "Tuning Lines"
         }
     }
@@ -517,6 +525,7 @@ public enum FieldLookPreset: String, CaseIterable, Sendable {
         case .prism: "Sixfold thin film and water"
         case .weave: "Key and bar patterns with tuning lines"
         case .deep: "Depth and water lattice"
+        case .voxel: "Twelve stacks follow the master from low to high. Choose a surface in Material Designer."
         case .tuning: "Musical interval interference"
         }
     }
@@ -531,6 +540,7 @@ public enum FieldLookPreset: String, CaseIterable, Sendable {
         case .prism: FieldLookChoice(primary: .film, partner: .water, mix: 0.35, fold: 6)
         case .weave: FieldLookChoice(primary: .weave, partner: .moire, mix: 0.25)
         case .deep: FieldLookChoice(primary: .depth, partner: .dish, mix: 0.40)
+        case .voxel: FieldLookChoice(primary: .voxel)
         case .tuning: FieldLookChoice(primary: .moire)
         }
     }
@@ -619,6 +629,7 @@ public struct FieldLookMotion: Equatable, Sendable {
         public var turns = 0.0
         /// The standalone octave-colour scene, fed by the same measured partials as the plate.
         public var clouds = FieldColourClouds.Shown()
+        public var voxel = FieldVoxel.Shown()
 
         public init() {}
 
@@ -642,6 +653,7 @@ public struct FieldLookMotion: Equatable, Sendable {
             if !looks.contains(where: { $0 == .water || $0 == .film }) { out.rippleK = 0 }
             if !looks.contains(.aurora) { out.auroraRays = 0 }
             if !looks.contains(where: { [.rings, .dish, .water, .aurora, .depth].contains($0) }) { out.turns = 0 }
+            if !looks.contains(.voxel) { out.voxel = FieldVoxel.Shown() }
             if primary != .colourClouds { out.clouds = FieldColourClouds.Shown() }
             if !isBlending { out.partner = primary; out.mix = 0 }
             return out
@@ -668,6 +680,7 @@ public struct FieldLookMotion: Equatable, Sendable {
     private var weaveLight = FlashLimit(value: 1)
     private var foldLight = FlashLimit(value: 1)
     private var cloudMotion = FieldColourClouds()
+    private var voxelMotion = FieldVoxel()
     private var previousFieldPhase: Double?
     private var hasSeeded = false
 
@@ -705,7 +718,8 @@ public struct FieldLookMotion: Equatable, Sendable {
                               after seconds: Double, still: Bool, patternScale: Double,
                               beat: TuningBeat = .unison, bars: Double = 0, keyMask: UInt16 = 0,
                               fold requestedFold: Int = 1,
-                              cloudInput: FieldColourClouds.Input = .silence) -> Shown {
+                              cloudInput: FieldColourClouds.Input = .silence,
+                              material: FieldVoxelMaterial = .init(), body: FieldVoxelBody = .neutral) -> Shown {
         let choice = FieldLookChoice(primary: primary, partner: requestedPartner, mix: target, fold: requestedFold)
         let partner = choice.partner
         let foldRequest = choice.fold
@@ -840,6 +854,13 @@ public struct FieldLookMotion: Equatable, Sendable {
             shown.weavePosition += Swift.min(lead, rate * elapsed)
         }
         shown.weaveLight = weaveLight.next(towards: weaveGoal, after: elapsed)
+        if shown.primary == .voxel || (shown.isBlending && shown.partner == .voxel) {
+            shown.voxel = voxelMotion.step(cloudInput, material: material, body: body,
+                                           turns: shown.turns, after: elapsed, still: still)
+        } else {
+            voxelMotion = FieldVoxel()
+            shown.voxel = FieldVoxel.Shown()
+        }
         if shown.primary == .colourClouds {
             shown.clouds = cloudMotion.step(cloudInput, after: elapsed, still: still)
         } else {
@@ -858,7 +879,7 @@ public struct FieldLookMotion: Equatable, Sendable {
         step(primary: choice.primary, partner: choice.partner, mix: choice.mix, hertz: hertz, drive: drive,
              tonicHz: frame.tonicHz, fieldPhase: fieldPhase, after: seconds, still: still,
              patternScale: patternScale, beat: frame.tuningBeat, bars: frame.bars, keyMask: frame.keyMask,
-             fold: choice.fold, cloudInput: cloudInput)
+             fold: choice.fold, cloudInput: cloudInput, material: choice.material)
     }
 
     /// The weave's place for a song at `bars`: one row on, so the key's row is whole from the start.

@@ -242,6 +242,7 @@ struct FieldPatternMenu: View {
     @AppStorage(FieldMeter.storageKey) private var meterName = FieldMeter.off.rawValue
     @AppStorage(FieldFold.storageKey) private var foldSegments = 1
     @State private var previous: Selection?
+    private var voxelSettings = FieldMaterialSettings()
 
     private struct Selection {
         let choice: FieldLookChoice
@@ -250,7 +251,7 @@ struct FieldPatternMenu: View {
 
     private var choice: FieldLookChoice {
         FieldLookChoice(storedPattern: patternName, storedPartner: partnerName,
-                        mixPercent: mixPercent, storedFold: foldSegments)
+                        mixPercent: mixPercent, storedFold: foldSegments, material: voxelSettings.material)
     }
 
     private var meter: FieldMeter { FieldMeter(stored: meterName) }
@@ -271,6 +272,9 @@ struct FieldPatternMenu: View {
                             }
                             .accessibilityHint(look.detail)
                         }
+                    }
+                    if choice.primary == .voxel || choice.partner == .voxel {
+                        FieldMaterialMenu()
                     }
                     Section("Compare") {
                         Button("Previous Look", systemImage: "chevron.left") {
@@ -359,7 +363,7 @@ struct FieldPatternMenu: View {
 
     private func select(_ preset: FieldLookPreset) {
         previous = Selection(choice: choice, meter: meter)
-        apply(Selection(choice: preset.choice, meter: .off))
+        apply(Selection(choice: preset.choice, meter: .off), restoreMaterial: false)
     }
 
     private func compare() {
@@ -368,7 +372,8 @@ struct FieldPatternMenu: View {
         apply(saved)
     }
 
-    private func apply(_ selection: Selection) {
+    private func apply(_ selection: Selection, restoreMaterial: Bool = true) {
+        if restoreMaterial { voxelSettings.material = selection.choice.material }
         patternName = selection.choice.primary.rawValue
         partnerName = selection.choice.partner?.rawValue ?? ""
         mixPercent = Int((selection.choice.mix * 100).rounded())

@@ -133,7 +133,8 @@ public enum FieldShader {
                   float dishK; float dishStrength; float dishHex;
                   float moireK1; float moireK2; float moirePhase; float rippleK; float filmPhase; float turns;
                   float auroraRays; float fold; float foldDark;
-                  float clouds[\(FieldColourClouds.count)]; };
+                  float bands[\(FieldColourClouds.count)];
+                  float red; float green; float blue; float vein; float phase; float accent; };
     // The weave (BarWeave.words): how far the newest row has come in, its light (flash-guarded on
     // the CPU), two spare words, then each row on screen, newest first, as its low and high 32
     // bits. All zero is an empty, dark weave.
@@ -531,8 +532,38 @@ public enum FieldShader {
         return total;
     }
 
+    // FieldVoxel.colour. Only the nearest visible stack needs a material evaluation.
+    float3 voxelColour(float2 uv, constant Uniforms& u, constant Look& l) {
+        float2 p = (uv - 0.5) * float2(u.aspect, 1.0) / max(0.0001, min(1.0, u.aspect));
+        float3 tint = float3(l.red, l.green, l.blue);
+        for (int i = \(FieldColourClouds.count - 1); i >= 0; --i) {
+            float col = float(i % 4), row = float(i / 4);
+            float dx = p.x - (col - row - 0.5) * 0.13;
+            if (abs(dx) > 0.12) continue;
+            float dy = p.y + 0.17 - (2.5 - col - row) * 0.065;
+            float lip = (0.12 - abs(dx)) * 0.5;
+            float level = l.bands[i];
+            float height = 0.055 + level * 0.31;
+            if (dy < -lip || dy > height + lip) continue;
+            bool top = dy >= height - lip;
+            float z = top ? height : dy + lip;
+            float grain = sin(27.0 * dx + 44.0 * z + sin(15.0 * dy + l.phase) + l.phase);
+            bool seam = !top && fract(z * 12.0) < 0.055;
+            float edge = top ? lip - abs(dy - height) : min(abs(dx), 0.12 - abs(dx));
+            float rim = max(0.0, 1.0 - edge * 200.0);
+            float face = top ? 0.87 : (dx < 0.0 ? 0.61 : 0.38) * (0.36 + 0.64 * z / height);
+            float brushed = 0.87 + 0.13 * l.vein * grain;
+            float light = (0.31 + 0.48 * level + 0.05 * l.accent) * brushed;
+            float glint = (top ? 0.034 : 0.003) + 0.068 * rim * rim;
+            return tint * (face * light * (seam ? 0.47 : 1.0)) + float3(glint);
+        }
+        float sky = 0.012 / (1.0 + 6.0 * dot(p, p));
+        return float3(0.45, 1.0, 1.8) * sky;
+    }
+
     float3 lookColour(float look, VOut in, constant Uniforms& u, constant Chladni& c, constant Look& l,
                       constant Weave& w, float turns) {
+        if (abs(look - \(FieldPattern.voxel.shaderIndex)) < 0.5) return voxelColour(in.uv, u, l);
         if (look < 0.5) return ringsColour(in, u, turns);
         if (look > 7.5 && look < 8.5) return filmColour(in, u, l);
         if (look < 1.5) return chladniColour(in, u, c);
@@ -561,7 +592,7 @@ public enum FieldShader {
             float2 d = point - cloudCentres[i];
             float q = max(0.0, 1.0 - dot(d, d) / (\(FieldColourClouds.cloudRadius) * \(FieldColourClouds.cloudRadius)));
             float shape = q * q * (3.0 - 2.0 * q);
-            sum += cloudPalette[i] * (shape * clamp(l.clouds[i], 0.0, 1.0));
+            sum += cloudPalette[i] * (shape * clamp(l.bands[i], 0.0, 1.0));
             coverage += shape;
         }
         return sum / max(1.0, coverage);

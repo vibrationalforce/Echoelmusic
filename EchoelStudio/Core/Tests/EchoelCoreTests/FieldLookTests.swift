@@ -165,7 +165,10 @@ final class FieldLookTests: XCTestCase {
             let look = looks.step(primary: primary, partner: partner, mix: mixes(frame), hertz: heard.hertz,
                                   drive: heard.drive, tonicHz: shown.toneHz, fieldPhase: shown.fieldPhase,
                                   after: 1 / rate, still: false, patternScale: 1, beat: beat,
-                                  bars: Double(frame) * 3 / rate, keyMask: Self.weaveKey)
+                                  bars: Double(frame) * 3 / rate, keyMask: Self.weaveKey,
+                                  cloudInput: .init(frequencies: .init(repeating: heard.hertz ?? 0),
+                                                    amplitudes: .init(repeating: heard.drive), count: 1),
+                                  body: .init(frame: Self.worstFrame(frame), shown: shown, still: false))
             let figure = plate.step(towards: plateFigures[frame % plateFigures.count], after: 1 / rate, still: false)
             let turns = look.turns
             for quarter in 0..<4 {
@@ -203,7 +206,7 @@ final class FieldLookTests: XCTestCase {
     }
 
     func testNoLookFlashesMoreThanThreeTimesASecond() {
-        for look in [FieldPattern.dish, .water, .aurora, .depth, .moire, .weave, .film] {
+        for look in [FieldPattern.dish, .water, .aurora, .depth, .moire, .weave, .film, .voxel] {
             assertAtMostThreeFlashesASecond(lightSeries(primary: look, partner: nil, mixes: { _ in 0 }), look.title)
         }
     }
@@ -826,7 +829,7 @@ final class FieldLookTests: XCTestCase {
         XCTAssertEqual(FieldPattern.blend(stored: "water"), .water)
         XCTAssertNil(FieldPattern.blend(stored: ""))
         XCTAssertNil(FieldPattern.blend(stored: nil))
-        XCTAssertEqual(FieldPattern.allCases.map(\.shaderIndex), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+        XCTAssertEqual(FieldPattern.allCases.map(\.shaderIndex), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
     }
 
     /// The frames where the light has moved by `step` or more against the last extreme in the
