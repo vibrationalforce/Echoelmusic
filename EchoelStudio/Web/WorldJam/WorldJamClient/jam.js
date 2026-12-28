@@ -69,11 +69,64 @@
     return false;
   }
 
-  function clock(s) {
-    const fresh = s.probes.filter(p => now() - p.at <= 15000);
-    if (fresh.length < 3) return null;
-    return fresh.reduce((best, p) => p.rtt < best.rtt ? p : best);
+  // Four timestamps per probe, measured on monotonic clocks in milliseconds.
+  // Use several of the shortest round trips. One lucky but asymmetric probe
+  // should not move the beat for everyone. A fixed path asymmetry is unknowable.
+  function median(values) {
+    values.sort((a, b) => a - b);
+    const mid = values.length >> 1;
+    return values.length % 2 ? values[mid] : (values[mid - 1] + values[mid]) / 2;
   }
+  function clock(s) {
+    const time = now(), latest = s.probes.at(-1);
+    if (s.padsPaused || !latest || latest.at > time || time - latest.at > 5000) return null;
+    // Resonance and the score may read this many times between probes.
+    let fit = s.clockFit;
+    if (!fit || fit.latest !== latest || time > fit.until) {
+      const fresh = s.probes.filter(p => time >= p.at && time - p.at <= 15000);
+      if (fresh.length < 3) return null;
+      const until = fresh[0].at + 15000;
+      fresh.sort((a, b) => a.rtt - b.rtt);
+      const best = fresh[0], subset = fresh.slice(0, Math.max(3, Math.ceil(fresh.length * 0.6)));
+      // Discard implausible drift rates and short, noisy baselines. Only
+      // extrapolate an offset for the current time, never across sessions.
+      const slopes = [];
+      const stamp = p => p.middle ?? p.at;
+      for (let i = 1; i < subset.length; i++) {
+        for (let j = 0; j < i; j++) {
+          const a = subset[i], b = subset[j], dt = stamp(a) - stamp(b);
+          if (Math.abs(dt) < 3000) continue;
+          const slope = (a.offset - b.offset) / dt;
+          if (Math.abs(slope) <= 0.0003) slopes.push(slope);
+        }
+      }
+      const rate = slopes.length >= 3 ? median(slopes) : 0;
+      const offset = median(subset.map(p => p.offset + rate * (latest.at - stamp(p))));
+      const p90 = fresh[Math.ceil(fresh.length * 0.9) - 1].rtt;
+      fit = s.clockFit = {latest, until, offset, rate, best, p90};
+    }
+    const offset = fit.offset + fit.rate * (time - latest.at);
+    // Estimate, not a guarantee. Include departure from the minimum-RTT
+    // midpoint instead of showing the midpoint's error for a different fit.
+    return {offset, at: latest.at, rtt: fit.best.rtt, p90: fit.p90,
+      uncertainty: fit.best.rtt / 2 + Math.abs(offset - fit.best.offset)};
+  }
+
+  // Map a performance.now() deadline to the audio output timeline. Some
+  // browsers lack timestamps or report zeros while starting. Never add the
+  // latency estimates again; an output timestamp already includes the path.
+  function outputLeadMs(time) {
+    try {
+      if (context?.state !== "running" || !context.getOutputTimestamp) return 0;
+      const {performanceTime, contextTime} = context.getOutputTimestamp();
+      const age = time - performanceTime;
+      const lead = (context.currentTime - contextTime) * 1000 - age;
+      return Number.isFinite(performanceTime) && Number.isFinite(contextTime) &&
+        performanceTime > 0 && contextTime > 0 && age >= -2 && age <= 100 && lead >= 0 && lead <= 300 ? lead : 0;
+    } catch { return 0; }
+  }
+
+  const padDelay = s => s.mode === "live" ? 0 : (s.mode === "beat" ? 60000 : 240000) / s.bpm;
 
   function probe(s) {
     const t0 = now();
@@ -91,13 +144,20 @@
       return;
     }
     if (!s.ready) {
-      status(s.mode === "bar" ? "Link ready. Your partner’s pads play one bar later." : "Link ready. Your partner’s pads play on arrival.");
+      const when = s.mode === "bar" ? "one bar later" : s.mode === "beat" ? "one beat later" : "on arrival";
+      status("Link ready. Your partner’s pads play " + when + ".");
       s.ready = true;
     }
-    const barMs = 240000 / s.bpm;
-    ui("timing").textContent = "Round trip " + Math.round(best.rtt) +
-      " ms · clock estimate ±" + Math.ceil(best.rtt / 2) +
-      " ms at the probe · " + (s.mode === "bar" ? "pad delay 1 bar (" + Math.round(barMs) + " ms at " + s.bpm + " BPM)" :
+    const delay = padDelay(s), unit = s.mode === "beat" ? "beat" : "bar";
+    // Conservative hint only. The round trip is observable, the one-way
+    // delay is not. Never shift the musical grid automatically during a take.
+    const time = now(), lead = outputLeadMs(time);
+    const tight = delay && (best.p90 + lead + 12 >= delay || time - s.lastLateAt < 15000);
+    ui("timing").textContent = "Round trip min " + Math.round(best.rtt) + " ms · p90 " + Math.round(best.p90) +
+      " ms · clock estimate ±" + Math.ceil(best.uncertainty) +
+      " ms · " + (delay ? "pad delay 1 " + unit + " (" + Math.round(delay) + " ms at " + s.bpm + " BPM)" +
+      (lead ? " · audio output clock" : " · audio graph clock") +
+      (tight ? " · limited margin, " + (s.mode === "beat" ? "try one bar on reconnection" : "watch for late notes") : "") :
       "live pads on arrival") + " · late notes skipped " + s.late + ". Microphone audio follows the network.";
     ui("click").disabled = s.hostAnchor === null;
   }
@@ -192,10 +252,11 @@
     const current = now();
     const anchor = s.hostAnchor - (s.host ? 0 : best.offset);
     const beat = 60000 / s.bpm;
-    const index = Math.max(0, Math.ceil((current - anchor) / beat));
+    const lead = outputLeadMs(current);
+    const index = Math.max(0, Math.ceil((current + lead + 4 - anchor) / beat));
     const at = anchor + index * beat;
-    if (index <= s.lastClick || at > current + 160) return;
-    tone(index % 4 === 0 ? 1320 : 880, context.currentTime + (at - current) / 1000, true);
+    if (index <= s.lastClick || at > current + lead + 160) return;
+    tone(index % 4 === 0 ? 1320 : 880, context.currentTime + (at - current - lead) / 1000, true);
     s.lastClick = index;
   }
 
@@ -212,12 +273,14 @@
     } else if (m.type === "pong" && s.pending.has(m.id)) {
       const t0 = s.pending.get(m.id);
       s.pending.delete(m.id);
-      if (![m.t1, m.t2].every(Number.isFinite) || m.t2 < m.t1) return;
+      if (![m.t1, m.t2].every(Number.isFinite) || m.t1 < 0 || m.t2 < m.t1 || m.t2 > Number.MAX_SAFE_INTEGER) return;
       const rtt = (arrival - t0) - (m.t2 - m.t1);
-      if (rtt < -1 || arrival - t0 > 4000) return;
-      s.probes.push({at: arrival, rtt: Math.max(0, rtt), offset: (m.t1 - t0 + m.t2 - arrival) / 2});
+      if (rtt < -1 || arrival < t0 || arrival - t0 > 4000) return;
+      if (s.probes.length && arrival - s.probes.at(-1).at > 5000) s.probes.length = 0;
+      s.probes.push({at: arrival, middle: (t0 + arrival) / 2,
+        rtt: Math.max(0, rtt), offset: (m.t1 - t0 + m.t2 - arrival) / 2});
       if (s.probes.length > 12) s.probes.shift();
-      if (!s.host && Number.isFinite(m.anchor)) s.hostAnchor = m.anchor;
+      if (!s.host && Number.isFinite(m.anchor) && m.anchor >= 0 && m.anchor <= m.t2 + 500) s.hostAnchor = m.anchor;
       updateTiming(s);
     } else if (m.type === "pad" && Number.isInteger(m.key) && m.key >= 0 && m.key < pitches.length &&
                Number.isFinite(m.at) && Number.isSafeInteger(m.id) && m.id > 0) {
@@ -237,8 +300,9 @@
         pitch(m.key, context.currentTime);
         return;
       }
-      const ahead = playedAt + bar - arrival;
-      if (s.mode === "live" || ahead < 12 || ahead > bar + best.rtt / 2 + 25) {
+      const delay = padDelay(s), ahead = playedAt + delay - arrival - outputLeadMs(arrival);
+      if (!delay || ahead < 12 || playedAt > arrival + best.rtt / 2 + 25) {
+        if (delay && ahead < 12) s.lastLateAt = arrival;
         s.late++;
         updateTiming(s);
         return;
@@ -251,7 +315,7 @@
     ui, enableAudio, audio: () => context,
     link() {
       const s = session, best = s && clock(s);
-      return {connected: !!s, anchor: best && s.hostAnchor !== null ?
+      return {connected: !!s, leadMs: best ? outputLeadMs(now()) : 0, anchor: best && s.hostAnchor !== null ?
         s.hostAnchor - (s.host ? 0 : best.offset) : null};
     }
   });
@@ -292,7 +356,7 @@
       status("Connected. Pads play locally. Waiting for the link timing.");
       probe(s);
       s.timer = setInterval(() => {
-        if (now() - s.lastProbe >= (s.probes.length < 4 ? 200 : 1500)) {
+        if (canShare() && now() - s.lastProbe >= (s.probes.length < 4 ? 200 : 1500)) {
           s.lastProbe = now();
           probe(s);
           updateTiming(s);
@@ -376,7 +440,7 @@
     if (code?.v !== 1 || !["offer", "answer"].includes(code.type) || typeof code.sdp !== "string" ||
         !Number.isInteger(code.bpm) || code.bpm < 40 || code.bpm > 240)
       throw new Error("Paste a complete World Jam invitation or reply.");
-    if (!["bar", "live"].includes(code.mode)) throw new Error("Use the same World Jam version on both devices.");
+    if (!["bar", "beat", "live"].includes(code.mode)) throw new Error("Use the same World Jam version on both devices.");
     return code;
   }
 
@@ -578,6 +642,16 @@
     if (session?.padsPaused && canShare()) {
       session.padsFrom = now();
       session.padsPaused = false;
+      // Reacquire the remote clock with fresh probes before scheduling more
+      // incoming notes. A short interruption does not hold up local contacts.
+      if (session.pending && session.channel?.readyState === "open") {
+        session.probes.length = 0;
+        session.pending.clear();
+        session.clockFit = null;
+        session.lastProbe = session.padsFrom;
+        probe(session);
+        updateTiming(session);
+      }
     }
   }
   function pauseSharing() {

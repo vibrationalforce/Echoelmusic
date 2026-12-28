@@ -75,7 +75,7 @@ jobs:
       - run: bash EchoelStudio/Support/CI/release_checks.sh
 
   world-jam:
-    if: github.ref == 'refs/heads/codex/studio-internal-10107' || github.head_ref == 'codex/studio-internal-10107' || github.ref == 'refs/heads/codex/studio-internal-10106' || github.head_ref == 'codex/studio-internal-10106' || github.ref == 'refs/heads/codex/studio-internal-10105' || github.head_ref == 'codex/studio-internal-10105' || github.ref == 'refs/heads/codex/studio-internal-10104' || github.head_ref == 'codex/studio-internal-10104'
+    if: github.ref == 'refs/heads/codex/studio-internal-10107' || github.head_ref == 'codex/studio-internal-10107' || github.ref == 'refs/heads/codex/studio-internal-10106' || github.head_ref == 'codex/studio-internal-10106' || github.ref == 'refs/heads/codex/studio-internal-10105' || github.head_ref == 'codex/studio-internal-10105' || github.ref == 'refs/heads/codex/studio-internal-10104' || github.head_ref == 'codex/studio-internal-10104' || github.ref == 'refs/heads/codex/world-jam-beat-20261228'
     name: World Jam peers and shared projects (Chromium, WebKit and Firefox)
     runs-on: ubuntu-24.04
     timeout-minutes: 15

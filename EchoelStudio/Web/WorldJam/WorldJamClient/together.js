@@ -75,9 +75,10 @@ function studioTogether({ui,audio,enableAudio,link}) {
     const current = Math.floor(relative);
     for (let i=0;i<16;i++) steps[i].classList.toggle("playing",current>=0 && current%64===(start()%64)+i);
     // Never replay an old tick when the browser wakes or the offset changes.
-    const first = Math.max(last+1,0,Math.ceil(relative+4/stepMs));
-    for (let tick=first; (tick-relative)*stepMs<=125; tick++) {
-      const index = tick%64, at = ctx.currentTime+(tick-relative)*stepMs/1000;
+    const lead = clock.leadMs ?? 0;
+    const first = Math.max(last+1,0,Math.ceil(relative+(4+lead)/stepMs));
+    for (let tick=first; (tick-relative)*stepMs<=125+lead; tick++) {
+      const index = tick%64, at = ctx.currentTime+((tick-relative)*stepMs-lead)/1000;
       for (let t=0;t<2;t++) {
         const render = renders[t];
         if (render) {
@@ -105,7 +106,7 @@ function studioTogether({ui,audio,enableAudio,link}) {
       const step = 15000/tempo();
       localAnchor = performance.now()+70;
       const anchor = clock.connected ? clock.anchor : localAnchor;
-      const next = Math.max(0, Math.ceil((performance.now()+35-anchor)/step));
+      const next = Math.max(0, Math.ceil((performance.now()+35+(clock.leadMs ?? 0)-anchor)/step));
       // A render must start at its first sample on the next four-bar boundary.
       last = (renders.some(Boolean) ? Math.ceil(next/64)*64 : next)-1;
       playing = true;

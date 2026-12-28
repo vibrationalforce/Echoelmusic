@@ -152,6 +152,45 @@ async def check_diagnostics(page, relayed):
     await page.wait_for_function("!document.querySelector('#link-diagnostics').open")
 
 
+async def check_beat(host, guest):
+    # Local-only session. Test the negotiated interval with actual data channels
+    # and the decoded oscillator output. This is not a WAN or loudspeaker test.
+    for page in [host, guest]:
+        assert await page.input_value("#route") == "local"
+    await host.select_option("#mode", "beat")
+    await host.click("#host")
+    await guest.fill("#incoming", await code(host))
+    await guest.click("#accept")
+    await host.fill("#incoming", await code(guest))
+    await host.click("#accept")
+    await asyncio.gather(wait_clock(host), wait_clock(guest))
+    for page in [host, guest]:
+        assert await page.input_value("#mode") == "beat"
+        assert "pad delay 1 beat (400 ms" in await page.inner_text("#timing")
+        assert await page.evaluate("""pcs.at(-1).getConfiguration().iceServers.length === 0 &&
+                                      pcs.at(-1).getSenders().every(s => s.track === null)""")
+    for sender, receiver in [(host, guest), (guest, host)]:
+        await sender.evaluate("sounding.length = 0; window.noteDelay = 220")
+        await receiver.evaluate("sounding.length = 0")
+        await sender.locator('[data-key="4"]').click()
+        await receiver.wait_for_function("sounding.length > 0", timeout=2500)
+        hit, local = await sender.evaluate("[struck, sounding[0]]")
+        remote = await receiver.evaluate("sounding[0]")
+        assert 0 <= local - hit < 180, local - hit
+        assert abs(remote - hit - 400) < 110, remote - hit
+        print(f"Beat PCM with 220 ms injected delay: local {local-hit:.1f} ms, remote {remote-hit:.1f} ms")
+        await receiver.wait_for_timeout(350)
+    await host.evaluate("window.noteDelay = 550")
+    await guest.evaluate("sounding.length = 0")
+    await host.locator('[data-key="5"]').click()
+    await guest.wait_for_function("document.querySelector('#timing').textContent.includes('skipped 1')", timeout=2500)
+    await guest.wait_for_timeout(450)
+    assert not await guest.evaluate("sounding.length")
+    assert await guest.input_value("#mode") == "beat"
+    await host.click("#leave")
+    await guest.wait_for_function("document.querySelector('#leave').hidden")
+
+
 async def test(options, url, microphone):
     async with async_playwright() as pw:
         launch = dict(executable_path=options.chromium, args=[
@@ -296,6 +335,8 @@ async def test(options, url, microphone):
             await guest.wait_for_function("document.querySelector('#leave').hidden && testMic.readyState === 'ended'")
             assert await guest.is_hidden("#link-diagnostics")
             assert await host.is_hidden("#link-diagnostics")
+            if not options.turn:
+                await check_beat(host, guest)
             # Rejoin with a fresh code in live mode. 220 ms of simulated transit
             # should be audible here, with none of the intentional extra bar.
             if options.turn:
