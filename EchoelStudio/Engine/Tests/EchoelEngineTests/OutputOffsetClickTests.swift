@@ -92,4 +92,51 @@ final class OutputOffsetClickTests: XCTestCase {
         XCTAssertEqual(lag, 0.08, accuracy: 1e-9)
         XCTAssertNil(click.lag(taps: [start + 0.2, start + 0.4], startSeconds: start, outputLatency: latency))
     }
+
+    /// The external producer uses scheduled onset times and known physical delay, not the
+    /// estimator or the wrapped beat-position API under test.
+    private func twoTempoTaps(rate: Double, origin: Double, residual: Double) -> [Double] {
+        let fastFrames = (rate * 0.75).rounded()
+        let slowFrames = rate.rounded()
+        let first = (0..<16).map { Double($0 + 1) * fastFrames / rate }
+        let second = (0..<16).map { (18 * fastFrames + Double($0) * slowFrames) / rate }
+        return (first + second).enumerated().map {
+            origin + $0.element + residual + Double(($0.offset % 5) - 2) * 0.002
+        }
+    }
+
+    func testTwoTemposDoNotFoldLongDelayIntoTheWrongCycle() throws {
+        for rate in [44_100.0, 48_000, 48_001, 96_000] {
+            let click = try XCTUnwrap(OutputOffsetClick(sampleRate: rate, clicks: 32, distinguishCycles: true))
+            for expected in [-0.20, 0.03, 0.65, 1.20, 2.12] {
+                let taps = twoTempoTaps(rate: rate, origin: 43.02, residual: expected)
+                let measured = try XCTUnwrap(click.lag(taps: taps, startSeconds: 43, outputLatency: 0.02))
+                XCTAssertEqual(measured, expected, accuracy: 0.006, "rate \(rate), lag \(expected)")
+            }
+        }
+    }
+
+    func testOneTempoAndIncompatiblePhasesRefuseToSave() throws {
+        let click = try XCTUnwrap(OutputOffsetClick(sampleRate: rate, clicks: 32, distinguishCycles: true))
+        let first = twoTempoTaps(rate: rate, origin: 12, residual: 0.065)
+        let second = twoTempoTaps(rate: rate, origin: 12, residual: 0.175)
+        XCTAssertNil(click.lag(taps: Array(first.prefix(16)), startSeconds: 12, outputLatency: 0))
+        XCTAssertNil(click.lag(taps: Array(first.prefix(16)) + Array(second.suffix(16)),
+                               startSeconds: 12, outputLatency: 0))
+        XCTAssertNil(click.lag(taps: first.flatMap { [$0, $0 + 0.01] }, startSeconds: 12, outputLatency: 0))
+        XCTAssertNil(OutputOffsetClick(sampleRate: 1, clicks: 32, distinguishCycles: true))
+        XCTAssertNil(OutputOffsetClick(sampleRate: rate, clicks: 4, distinguishCycles: true))
+    }
+
+    func testCalibrationActuallyRendersTheTwoTempoOnsets() throws {
+        let click = try XCTUnwrap(OutputOffsetClick(sampleRate: rate, clicks: 32, distinguishCycles: true))
+        let samples = click.samples(level: 1)
+        for seconds in [0.75, 12, 13.5, 14.5, 28.5] {
+            let frame = Int(seconds * rate)
+            XCTAssertTrue(samples[(frame - 32)..<frame].allSatisfy { $0 == 0 })
+            XCTAssertGreaterThan(samples[frame..<(frame + 64)].map { abs($0) }.max() ?? 0, 0.1)
+        }
+        let between = Int(12.75 * rate)
+        XCTAssertTrue(samples[between..<(between + 64)].allSatisfy { $0 == 0 })
+    }
 }

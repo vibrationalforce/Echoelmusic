@@ -43,7 +43,7 @@ final class OutputOffsetRun {
     @ObservationIgnored private var startSeconds: Double?
     @ObservationIgnored private var latency: Double = 0
     /// The output the running tap-along plays on, read when it starts.
-    @ObservationIgnored private var output: (key: String, name: String, isSpeaker: Bool)?
+    @ObservationIgnored private var output: (key: String, name: String, isSpeaker: Bool, allowsCalibration: Bool)?
     /// `AudioEngine.outputBreaks` when the running tap-along started.
     @ObservationIgnored private var breaks: UInt64 = 0
     @ObservationIgnored private var speakerLag: Double?
@@ -60,6 +60,10 @@ final class OutputOffsetRun {
             message = "No sound output right now."
             return
         }
+        guard output.allowsCalibration else {
+            message = "Calibration needs one device speaker, wired headphone or stereo Bluetooth route. AirPlay and other routes are not supported."
+            return
+        }
         switch step {
         case .speaker where !output.isSpeaker:
             message = "This is \(output.name). Disconnect the headphones so the sound comes from the device's speaker."
@@ -69,7 +73,7 @@ final class OutputOffsetRun {
             return
         default: break
         }
-        guard let rate = engine.sampleRate, let click = OutputOffsetClick(sampleRate: rate),
+        guard let rate = engine.sampleRate, let click = OutputOffsetClick(sampleRate: rate, clicks: OutputOffsetClick.calibrationClicks, distinguishCycles: true),
               let take = engine.playOutputCalibration(click) else {
             message = "No sound output is running right now."
             return
@@ -85,7 +89,7 @@ final class OutputOffsetRun {
     }
 
     func tap(_ engine: AudioEngine) {
-        guard take != nil else { return }
+        guard take != nil, taps.count < 128 else { return }
         taps.append(engine.nowHostSeconds)
     }
 
@@ -132,7 +136,7 @@ final class OutputOffsetRun {
         }
         guard let click, let startSeconds = startSeconds ?? engine.previewStartSeconds(ended),
               let lag = click.lag(taps: taps, startSeconds: startSeconds, outputLatency: latency) else {
-            message = "The taps were too few or too uneven to measure. Tap on every click, and try again."
+            message = "Both tempos need steady taps. No offset was saved. Tap each click, pause with it, then follow the slower clicks."
             return
         }
         switch step {
@@ -142,7 +146,11 @@ final class OutputOffsetRun {
             message = "Speaker measured. Now connect the headphones and tap along again."
         case .headphones:
             guard let speakerLag else { return }
-            let offset = OutputOffset.offset(speakerLag: speakerLag, headphonesLag: lag)
+            let offset = lag - speakerLag
+            guard OutputOffset.range.contains(offset) else {
+                message = "This result is outside the calibration range. No offset was saved."
+                return
+            }
             if engine.setOutputOffset(offset, for: output.key) {
                 message = "Kept for \(output.name): \(OutputOffsetText.milliseconds(offset))."
                 step = .speaker
@@ -178,8 +186,8 @@ private struct OutputOffsetPage: View {
             OutputOffsetCurrentSection()
             Section(run.step == .speaker ? "1 · Speaker" : "2 · Headphones") {
                 Text(run.step == .speaker
-                     ? "Disconnect headphones, start, and tap on every click."
-                     : "Connect the headphones, start, and tap on every click.")
+                     ? "Disconnect headphones, start, then follow both click tempos."
+                     : "Connect supported headphones, start, then follow both click tempos.")
                     .font(.callout)
                 if run.isListening {
                     OutputOffsetTapPad(run: run)

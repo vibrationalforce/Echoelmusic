@@ -1682,7 +1682,8 @@ final class AudioEngine {
     /// The offsets measured per output on this device (`OutputOffsetBook`), kept in the device's
     /// settings, never in a song.
     private(set) var outputOffsets: OutputOffsetBook = AudioEngine.loadOutputOffsets()
-    private static let outputOffsetsKey = "outputOffsets"
+    // Do not apply a legacy single-tempo measurement: its audio cycle could have wrapped.
+    private static let outputOffsetsKey = "outputOffsets.twoTempo.v2"
 
     private static func loadOutputOffsets() -> OutputOffsetBook {
         guard let data = UserDefaults.standard.data(forKey: outputOffsetsKey),
@@ -1698,16 +1699,19 @@ final class AudioEngine {
     /// The output the sound goes to now: its key in the offset book (kind and identifier, as iOS
     /// names the port), its name to show, and whether it is the device's own speaker. Nil without
     /// a route.
-    var currentOutput: (key: String, name: String, isSpeaker: Bool)? {
-        guard let port = AVAudioSession.sharedInstance().currentRoute.outputs.first else { return nil }
-        return ("\(port.portType.rawValue):\(port.uid)", port.portName, port.portType == .builtInSpeaker)
+    var currentOutput: (key: String, name: String, isSpeaker: Bool, allowsCalibration: Bool)? {
+        let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
+        guard let port = outputs.first else { return nil }
+        let supported: [AVAudioSession.Port] = [.builtInSpeaker, .headphones, .bluetoothA2DP]
+        let calibration = outputs.count == 1 && supported.contains(port.portType)
+        return ("\(port.portType.rawValue):\(port.uid)", port.portName, port.portType == .builtInSpeaker, calibration)
     }
 
     /// The offset measured for the output in use (Headphone Offset page), zero for one never
     /// measured. Takes add it to the latency they are moved back by.
     var outputOffsetSeconds: Double {
-        guard let key = currentOutput?.key else { return 0 }
-        let offset = outputOffsets.offset(for: key)
+        guard let output = currentOutput, output.allowsCalibration else { return 0 }
+        let offset = outputOffsets.offset(for: output.key)
         return offset.isFinite ? offset : 0
     }
 
