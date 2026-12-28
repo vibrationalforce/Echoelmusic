@@ -376,16 +376,23 @@ struct FieldPatternMenu: View {
         meterName = selection.meter.rawValue
     }
 
-    /// Bind the switch to this handoff. A stale menu cannot grant the next one.
     @ViewBuilder private var displayOptions: some View {
         let stage = ExternalFieldStage.shared
-        let approval = stage.approvalID
+        let approval = stage.approvalID // Bind this menu to the current display handoff.
         Section("External Display") {
             Toggle(isOn: Binding(get: { stage.isEnabled && approval == stage.approvalID }, set: { stage.setEnabled($0, for: approval) })) {
-                Label("Field on External Display", systemImage: "rectangle.on.rectangle")
+                if stage.videoPads == nil {
+                    Label("Field on External Display", systemImage: "rectangle.on.rectangle")
+                } else {
+                    Label("Video Pads on External Display", systemImage: "rectangle.on.rectangle")
+                }
             }
             .disabled(!stage.isConnected)
-            Text(stage.isConnected ? "For this display only. Field uses eligible body signals only while Share Body Data is on. The audio mix can still affect the picture." : "Connect a display to choose what to show.")
+            if stage.videoPads != nil {
+                Text("Turn off to stop the video pads on this display. The screen stays blank until you choose a picture again.")
+            } else {
+                Text(stage.isConnected ? "For this display only. Field uses eligible body signals only while Share Body Data is on. The audio mix can still affect the picture." : "Connect a display to choose what to show.")
+            }
             if !stage.cornerPin.isIdentity {
                 Button("Reset Corner Pin", systemImage: "arrow.counterclockwise") { stage.cornerPin = .none }
             }
