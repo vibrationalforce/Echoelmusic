@@ -2,6 +2,32 @@ import EchoelCore
 import XCTest
 
 final class FilmBriefDraftTests: XCTestCase {
+    func testReplacementConsentBelongsToOneDocumentAndOneEdit() {
+        let fresh = FilmBriefDraft.initialStoryboard
+        let picture = URL(fileURLWithPath: "/tmp/shot.png")
+        let take = MediaID()
+        func snapshot(document: Int = 1, board: FilmStoryboard = FilmBriefDraft.initialStoryboard,
+                      brief: String = "River", pictures: [Int: URL] = [:],
+                      takes: [Int: MediaID] = [:], offsets: [Int: Int] = [:]) -> FilmBriefDraft.Snapshot {
+            .init(document: document, board: board, brief: brief, pictures: pictures, takes: takes, offsets: offsets)
+        }
+        let start = snapshot()
+        XCTAssertTrue(start.canFillAutomatically)
+        XCTAssertNotEqual(start, snapshot(document: 2))
+        XCTAssertNotEqual(start, snapshot(brief: "Harbor"))
+        var edited = fresh
+        edited.shots[0].narration = "Dawn"
+        for change in [snapshot(board: edited), snapshot(pictures: [0: picture]),
+                       snapshot(takes: [0: take]), snapshot(offsets: [0: 1])] {
+            XCTAssertNotEqual(start, change)
+            XCTAssertFalse(change.canFillAutomatically)
+        }
+        let confirmed = snapshot(pictures: [0: picture], takes: [1: take], offsets: [1: 2])
+        XCTAssertEqual(confirmed, snapshot(pictures: [0: picture], takes: [1: take], offsets: [1: 2]))
+        XCTAssertNotEqual(confirmed, snapshot(pictures: [0: picture], takes: [1: take], offsets: [1: 3]))
+        XCTAssertNotEqual(confirmed, snapshot(pictures: [0: picture], takes: [1: MediaID()], offsets: [1: 2]))
+    }
+
     func testAutomaticTextFallbackOnlyReplacesAnUntouchedBoardWithoutMedia() throws {
         let fresh = FilmBriefDraft.initialStoryboard
         XCTAssertTrue(FilmBriefDraft.canUseTextFallback(over: fresh, hasAttachments: false))

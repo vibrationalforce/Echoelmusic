@@ -15,6 +15,30 @@ public struct FilmBriefDraft: Equatable, Sendable {
         !hasAttachments && current == initialStoryboard
     }
 
+    /// What the author saw when requesting a replacement. Keep file references only.
+    public struct Snapshot: Equatable, Sendable {
+        public let document: Int
+        public let board: FilmStoryboard
+        public let brief: String
+        public let pictures: [Int: URL]
+        public let takes: [Int: MediaID]
+        public let offsets: [Int: Int]
+
+        public init(document: Int, board: FilmStoryboard, brief: String,
+                    pictures: [Int: URL], takes: [Int: MediaID], offsets: [Int: Int]) {
+            self.document = document
+            self.board = board
+            self.brief = brief
+            self.pictures = pictures
+            self.takes = takes
+            self.offsets = offsets
+        }
+
+        public var canFillAutomatically: Bool {
+            FilmBriefDraft.canUseTextFallback(over: board, hasAttachments: !pictures.isEmpty || !takes.isEmpty || !offsets.isEmpty)
+        }
+    }
+
     public enum Failure: String, LocalizedError {
         case empty = "Write at least one line for the storyboard."
         case length = "Use up to 1,200 characters for the film brief."
