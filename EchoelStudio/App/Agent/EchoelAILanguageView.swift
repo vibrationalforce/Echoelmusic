@@ -104,9 +104,9 @@ struct EchoelAILanguageView: View {
             defer { if token == current { work = nil } }
             do {
                 let check = OnDeviceModel.check(engine: engine, recording: recording, streaming: streaming, documents: documents)
-                let result = try await OnDeviceModelStatus.run(check: check) {
+                let result = try await proposal.localResponse(in: store, check: check) { query in
                     let session = LanguageModelSession(tools: [], instructions: EchoelAIRequest.fieldInstructions)
-                    return try await session.respond(to: proposal.prompt).content
+                    return try await session.respond(to: query).content
                 }
                 guard !Task.isCancelled, token == current else { return }
                 prepared = try proposal.prepareWithField(response: result, in: store) { intent, target in

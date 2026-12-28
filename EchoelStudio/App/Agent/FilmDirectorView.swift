@@ -119,9 +119,9 @@ struct FilmDirectorView: View {
     @Environment(StreamingController.self) private var streaming: StreamingController?
     @Environment(\.scenePhase) private var phase
 
-    @State private var film = FilmStoryboard(title: "Untitled Film", continuity: "", shots: [
-        .init(title: "Opening", visual: "", narration: "", durationSeconds: 5)
-    ])
+    @State private var film = FilmBriefDraft.initialStoryboard
+    @State private var confirmTextReplacement = false
+
     @State private var images = FilmWorkingImages()
     @State private var selected: [Int: MediaID] = [:]
     @State private var offsets: [Int: Int] = [:]
@@ -158,27 +158,7 @@ struct FilmDirectorView: View {
                         .accessibilityHint("Export eight bars with Echoel Layer or find clips in the arranged video and song mix.")
                         .accessibilityIdentifier("studio.film.musicClips")
                 }
-                Section {
-                    TextField("Describe your film", text: $brief, axis: .vertical)
-                    Button("Draft Storyboard with EchoelAI") {
-                        guard phase == .active else { return }
-                        launch(storyboard: true) {
-                            let check = OnDeviceModel.check(engine: engine, recording: recording,
-                                                           streaming: streaming, documents: documents)
-                            let draft = try await prepareFilmStoryboard(brief, check: check)
-                            try Task.checkCancellation()
-                            guard phase == .active else { throw CancellationError() }
-                            clearStills()
-                            film = draft.board
-                            feedback = draft.usedModel ? "Review the proposed shots before rendering."
-                                : "Storyboard created from your wording. Review the shot lengths and add narration if needed."
-                        }
-                    }.disabled(brief.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                } header: {
-                    Text("Film brief")
-                } footer: {
-                    Text("EchoelAI uses the local language model when available. If it cannot draft the film, your own text becomes editable shots.")
-                }
+                filmBrief
                 Section("Storyboard") {
                     TextField("Film title", text: $film.title)
                     TextField("Continuity notes for all shots", text: $film.continuity, axis: .vertical)
@@ -299,6 +279,46 @@ struct FilmDirectorView: View {
         }
     }
 
+    private var filmBrief: some View {
+        Section {
+            TextField("Describe your film", text: $brief, axis: .vertical)
+            Button("Draft Storyboard with EchoelAI") {
+                guard phase == .active else { return }
+                launch(storyboard: true) {
+                    let check = OnDeviceModel.check(engine: engine, recording: recording,
+                                                   streaming: streaming, documents: documents)
+                    let draft = try await prepareFilmStoryboard(brief, check: check)
+                    try Task.checkCancellation()
+                    guard phase == .active else { throw CancellationError() }
+                    guard draft.usedModel || canUseTextFallback else {
+                        feedback = "No model draft. Your storyboard and pictures are unchanged. Choose Use My Text to replace them."
+                        return
+                    }
+                    replaceStoryboard(draft.board, usedModel: draft.usedModel)
+                }
+            }.disabled(brief.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            if !canUseTextFallback {
+                Button("Use My Text") { confirmTextReplacement = true }
+                    .disabled(brief.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .confirmationDialog("Replace the storyboard and remove its picture selections?",
+                                        isPresented: $confirmTextReplacement, titleVisibility: .visible) {
+                        Button("Replace with My Text", role: .destructive) {
+                            guard phase == .active else { return }
+                            launch(storyboard: true) {
+                                let draft = try FilmBriefDraft.make(from: brief)
+                                replaceStoryboard(draft.storyboard, usedModel: false)
+                            }
+                        }
+                        Button("Cancel", role: .cancel) {}
+                    }
+            }
+        } header: {
+            Text("Film brief")
+        } footer: {
+            Text("If the local language model cannot draft the film, your words can fill an empty storyboard. To replace existing shots and pictures with your words, choose Use My Text.")
+        }
+    }
+
     private func launch(storyboard: Bool = false, _ action: @escaping @MainActor () async throws -> Void) {
         guard work == nil else { return }
         feedback = ""
@@ -310,6 +330,17 @@ struct FilmDirectorView: View {
             catch let reason as OnDeviceModelStatus { feedback = reason.sentence }
             catch { feedback = error.localizedDescription }
         }
+    }
+
+    private var canUseTextFallback: Bool {
+        FilmBriefDraft.canUseTextFallback(over: film, hasAttachments: !images.files.isEmpty || !selected.isEmpty || !offsets.isEmpty)
+    }
+
+    private func replaceStoryboard(_ board: FilmStoryboard, usedModel: Bool) {
+        clearStills()
+        film = board
+        feedback = usedModel ? "Review the proposed shots before rendering."
+            : "Storyboard created from your wording. Review the shot lengths and add narration if needed."
     }
 
     private func clearStills() {

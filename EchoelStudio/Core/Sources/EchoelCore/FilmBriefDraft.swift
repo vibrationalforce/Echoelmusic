@@ -6,6 +6,15 @@ public struct FilmBriefDraft: Equatable, Sendable {
     public var origin: Origin { .typedText }
     public let storyboard: FilmStoryboard
 
+    public static let initialStoryboard = FilmStoryboard(title: "Untitled Film", continuity: "", shots: [
+        .init(title: "Opening", visual: "", narration: "", durationSeconds: 5)
+    ])
+
+    /// A fallback can fill the starter. Replacing work or media needs the author's explicit choice.
+    public static func canUseTextFallback(over current: FilmStoryboard, hasAttachments: Bool) -> Bool {
+        !hasAttachments && current == initialStoryboard
+    }
+
     public enum Failure: String, LocalizedError {
         case empty = "Write at least one line for the storyboard."
         case length = "Use up to 1,200 characters for the film brief."

@@ -371,9 +371,9 @@ struct VoiceStudioView: View {
             defer { if generation == token { planning = nil } }
             do {
                 let check = OnDeviceModel.check(engine: engine, recording: recording, streaming: streaming, documents: documents)
-                let response = try await OnDeviceModelStatus.run(check: check) {
+                let response = try await prompt.localResponse(in: store, check: check) { query in
                     let model = LanguageModelSession(tools: [], instructions: VoiceCue.instructions + hint)
-                    return try await model.respond(to: prompt.prompt).content
+                    return try await model.respond(to: query).content
                 }
                 guard !Task.isCancelled, generation == token else { return }
                 guard document == store.documentGeneration, original == store.project, !blocked else {

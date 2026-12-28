@@ -58,10 +58,26 @@ public struct EchoelAIRequest {
         original = project
     }
 
-    @MainActor public func prepare(response: String, in store: ProjectStore) throws -> Prepared {
+    /// Ask the selected local adapter once. The caller still decodes a bounded proposal.
+    @MainActor public func localResponse(
+        in store: ProjectStore, check: @escaping OnDeviceModelStatus.Check,
+        respond: @escaping @MainActor @Sendable (String) async throws -> String
+    ) async throws -> String {
+        try validate(store)
+        let query = prompt
+        let answer = try await OnDeviceModelStatus.run(check: check) { try await respond(query) }
+        try validate(store)
+        return answer
+    }
+
+    @MainActor private func validate(_ store: ProjectStore) throws {
         guard source === store, generation == store.documentGeneration, original == store.project else {
             throw EchoelAIWire.Failure.staleProject
         }
+    }
+
+    @MainActor public func prepare(response: String, in store: ProjectStore) throws -> Prepared {
+        try validate(store)
         let intents = try EchoelAIWire.decodePlan(response, schema: Self.schema)
         if intents.count == 1, let only = intents.first {
             return try Self.prepare(only, in: store)

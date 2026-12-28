@@ -2,6 +2,18 @@ import EchoelCore
 import XCTest
 
 final class FilmBriefDraftTests: XCTestCase {
+    func testAutomaticTextFallbackOnlyReplacesAnUntouchedBoardWithoutMedia() throws {
+        let fresh = FilmBriefDraft.initialStoryboard
+        XCTAssertTrue(FilmBriefDraft.canUseTextFallback(over: fresh, hasAttachments: false))
+        XCTAssertFalse(FilmBriefDraft.canUseTextFallback(over: fresh, hasAttachments: true))
+        var edited = fresh
+        edited.shots[0].durationSeconds += 1
+        XCTAssertFalse(FilmBriefDraft.canUseTextFallback(over: edited, hasAttachments: false))
+        let manual = try FilmBriefDraft.make(from: "Rain over the harbor.")
+        XCTAssertFalse(FilmBriefDraft.canUseTextFallback(over: manual.storyboard, hasAttachments: false))
+        XCTAssertEqual(manual.storyboard.shots[0].visual, "Rain over the harbor.")
+    }
+
     private func checkRoundTrip(_ brief: String) throws -> [FilmStoryboard.Shot] {
         let draft = try FilmBriefDraft.make(from: brief)
         XCTAssertEqual(draft.origin, .typedText)

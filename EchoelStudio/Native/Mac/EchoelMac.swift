@@ -20,6 +20,7 @@ import UniformTypeIdentifiers
                 exit(EXIT_FAILURE)
             }
         } else {
+            MacSongSuggestions.observeMemory()
             MacStudioApp.main()
         }
     }
@@ -57,6 +58,8 @@ private struct MacMixView: View {
                 }
                 .id(store.documentGeneration)
                 Text("Edits save to this song.").font(.caption)
+                MacSongSuggestions(store: store, busy: $busy, player: $player)
+                    .id(store.documentGeneration)
                 List(store.project.tracks) { track in
                     HStack {
                         Text(track.name)
