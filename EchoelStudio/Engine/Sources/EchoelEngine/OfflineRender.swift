@@ -456,6 +456,10 @@ public final class WAVWriter {
     public let channels: Int
     private var bytes: [UInt8] = []
     public private(set) var frameCount = 0
+    /// Individual channel samples changed by the encoder, counted after any mono fold-down.
+    /// Float WAV preserves levels above full scale. Every format replaces non-finite values.
+    public private(set) var clippedSamples = 0
+    public private(set) var silencedSamples = 0
 
     /// Creates `url`, replacing a file that is there, for frames of `channels` (1, or 2 for anything else).
     public init(url: URL, sampleRate: Double, bitDepth: WAVFile.BitDepth = .twentyFour, channels: Int = 2) throws {
@@ -478,9 +482,15 @@ public final class WAVWriter {
         if bytes.count != size { bytes = [UInt8](repeating: 0, count: size) }
         let depth = bitDepth
         let stereo = channels == 2
+        var clipped = 0, silenced = 0
         bytes.withUnsafeMutableBufferPointer { out in
             var i = 0
             func put(_ sample: Float) {
+                if !sample.isFinite {
+                    silenced += 1
+                } else if depth != .float32, Swift.abs(sample) > 1 {
+                    clipped += 1
+                }
                 let value = WAVFile.word(sample, as: depth)
                 for b in 0..<bytesPerSample {
                     out[i] = UInt8(truncatingIfNeeded: value >> UInt32(8 * b))
@@ -497,6 +507,9 @@ public final class WAVWriter {
             }
         }
         try handle.write(contentsOf: bytes)
+        // A failed append leaves the report at the last successful block.
+        clippedSamples += clipped
+        silencedSamples += silenced
         frameCount += count
     }
 

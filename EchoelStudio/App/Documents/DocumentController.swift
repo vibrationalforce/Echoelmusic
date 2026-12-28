@@ -1367,12 +1367,14 @@ final class DocumentController {
                     throw error
                 }
                 let measured = LoudnessNormalizer.Measurement(meter)
-                guard loudness.changesMix else { return finished(MixLoudness.Report(measured), frames) }
+                guard loudness.changesMix else {
+                    return finished(MixLoudness.Report(measured).includingChanges(from: writer), frames)
+                }
                 defer { try? FileManager.default.removeItem(at: renderFile) }
                 guard frames > 0 else { return finished(MixLoudness.Report(measured), 0) }
                 let report = try MixLoudness.write(renderFile, measured: measured, loudness: loudness, to: url,
                                                    cues: WAVFile.cues(for: project, sampleRate: rate))
-                return finished(report, frames)
+                return finished(report.includingChanges(from: writer), frames)
             }
         }
         let result = await withTaskCancellationHandler { await mixWork.value } onCancel: { mixWork.cancel() }
