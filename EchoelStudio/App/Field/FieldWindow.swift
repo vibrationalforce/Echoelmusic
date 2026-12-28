@@ -381,9 +381,8 @@ struct FieldPatternMenu: View {
         let stage = ExternalFieldStage.shared
         let approval = stage.approvalID
         Section("External Display") {
-            Toggle(isOn: Binding(get: { stage.isEnabled && approval == stage.approvalID },
-                                 set: { stage.setEnabled($0, for: approval) })) {
-                Label("Show external picture", systemImage: "rectangle.on.rectangle")
+            Toggle(isOn: Binding(get: { stage.isEnabled && approval == stage.approvalID }, set: { stage.setEnabled($0, for: approval) })) {
+                Label("Field on External Display", systemImage: "rectangle.on.rectangle")
             }
             .disabled(!stage.isConnected)
             Text(stage.isConnected ? "For this display only. Field uses eligible body signals only while Share Body Data is on. The audio mix can still affect the picture." : "Connect a display to choose what to show.")
