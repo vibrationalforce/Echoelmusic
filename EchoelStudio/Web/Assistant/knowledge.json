@@ -50,9 +50,9 @@
   {
     "id": "film",
     "repo": "vibrationalforce/Echoelmusic",
-    "revision": "de29113bdb460c5e5232c7bc2b27793b23c4ec1c",
+    "revision": "cfd9a5942ac1efae4534c10d16224e89ed167d89",
     "path": "EchoelStudio/App/Agent/FilmDirectorView.swift",
-    "sha256": "b5194307cbba2ff09c7bcb4f76513ebcccd615678830b6633496f80a35cb9a1a",
+    "sha256": "304df579685436d602313ce0494873e2ae5d7324a4222bfc0caaa3f8fc8d4cf2",
     "anchor": "NavigationLink(\"Beat Reels\")",
     "title": [
       "Film Director, Beat Reels and Music Clips",
