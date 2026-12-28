@@ -44,6 +44,20 @@ final class JamSession {
     /// The latest direction confirmed by this jam's host. Lives only for this session.
     private(set) var groupCue: JamCue?
     private var cuePeers: Set<JamPeer> = []
+    private var tuningPeers: Set<JamPeer> = []
+    private(set) var tuningProposal: TuningRequest?
+    var tuningRecipientCount: Int { role == .hosting ? tuningPeers.count : 0 }
+
+    func dismissTuning() { tuningProposal = nil }
+
+    /// The host presses Offer. Never send a scale file, player notes or body readings.
+    func offerTuning(_ value: TuningRequest) {
+        guard role == .hosting, value.isValid, value.jam else { return }
+        for peer in tuningPeers where guests.contains(peer) {
+            link?.send(JamMessage(tuning: value), reliably: true, to: peer)
+        }
+    }
+
     /// While a guest follows: the host's tempo and time signature, which this phone plays.
     private(set) var followedTempo: Double?
     private(set) var followedSignature: TimeSignature?
@@ -183,6 +197,8 @@ final class JamSession {
         waiting = []
         guests = []
         groupCue = nil
+        tuningProposal = nil
+        tuningPeers.removeAll()
         cuePeers.removeAll()
         DiagnosticLog.app.note("jam: leave")
     }
@@ -250,6 +266,7 @@ final class JamSession {
             if !guests.contains(peer) { guests.append(peer) }
             rosterChanged()
             link?.send(.supportsCues, reliably: true, to: peer)
+            link?.send(.supportsTuning, reliably: true, to: peer)
             beacon.reset()
             DiagnosticLog.app.note("jam: a phone joined", [("phones", Double(guests.count + 1))])
         case .joining(let host) where host == peer:
@@ -260,6 +277,7 @@ final class JamSession {
             role = .joined(host)
             measureHost(host)
             link?.send(.supportsCues, reliably: true, to: host)
+            link?.send(.supportsTuning, reliably: true, to: host)
             members = JamPeer.labels([host.name, myName])
             // One external clock at a time: the jam's.
             if midi?.followedSource != nil { midi?.follow(nil) }
@@ -271,12 +289,15 @@ final class JamSession {
         case .joined(let host) where host == peer && probeWindow == nil && follower.phase != .ended:
             measureHost(host)
             link?.send(.supportsCues, reliably: true, to: host)
+            link?.send(.supportsTuning, reliably: true, to: host)
         default:
             break
         }
     }
 
     private func disconnected(_ peer: JamPeer) {
+        tuningPeers.remove(peer)
+        if case .joined(let host) = role, host == peer { tuningProposal = nil }
         cuePeers.remove(peer)
         if cuePeers.isEmpty { groupCue = nil }
         switch role {
@@ -339,6 +360,17 @@ final class JamSession {
         // Deliveries already queued when the host disconnects or ends the jam cannot
         // restart its transport or restore a cue. A fresh connection opens a new window.
         if case .joined(let host) = role, peer != host || probeWindow?.host != host { return }
+        if message.kind == .supportsTuning {
+            switch role {
+            case .hosting: guard guests.contains(peer) else { return }
+            case .joined(let host): guard peer == host else { return }
+            default: return
+            }
+            if tuningPeers.insert(peer).inserted {
+                link?.send(.supportsTuning, reliably: true, to: peer)
+            }
+            return
+        }
         if message.kind == .supportsCues {
             acceptCues(from: peer)
             return
@@ -365,7 +397,12 @@ final class JamSession {
             measureHost(nil)
             follower.hostLeft()
             DiagnosticLog.app.note("jam: host ended the jam")
-        case .ping, .cue, .supportsCues:
+        case .tuning:
+            if tuningPeers.contains(host), !hostIsGone, let value = message.tuning, value.isValid, value.jam {
+                tuningProposal = value
+            }
+            return
+        case .ping, .cue, .supportsCues, .supportsTuning:
             break
         }
         publishPhase()
@@ -623,7 +660,7 @@ final class JamSession {
 
     private func publishPhase() {
         if followPhase != follower.phase { followPhase = follower.phase }
-        if hostIsGone { groupCue = nil }
+        if hostIsGone { groupCue = nil; tuningProposal = nil }
     }
 
     private static func bounded(_ seconds: Double, _ most: Double) -> Double {

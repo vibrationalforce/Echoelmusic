@@ -498,6 +498,23 @@ final class AudioEngine {
         return runningCountIn.beatsLeft(remaining: core.countInSamplesLeft)
     }
 
+    /// Local to this open document. No song edit, tempo change or sensor activation.
+    private(set) var performanceTuning: PerformanceTuning?
+    @ObservationIgnored private var tuningDocument: Int?
+
+    func usePerformanceTuning(_ proposed: PerformanceTuning?) {
+        tuningDocument = proposed == nil ? nil : documentGeneration()
+        performanceTuning = proposed
+        if let project { publish(project) }
+    }
+
+    private func expirePerformanceTuning() {
+        if let tuningDocument, tuningDocument != documentGeneration() {
+            self.tuningDocument = nil
+            performanceTuning = nil
+        }
+    }
+
     func setKeysFollowScale(_ on: Bool) {
         keysFollowScale = on
         UserDefaults.standard.set(on, forKey: Self.keysFollowScaleKey)
@@ -1727,6 +1744,7 @@ final class AudioEngine {
     /// Hands the current project to the render thread. Call on every project change; it is
     /// cheap (the note events are shared, not copied).
     func update(_ project: Project) {
+        expirePerformanceTuning()
         self.project = project
         updateLockScreen()
         publish(project)
@@ -2427,6 +2445,7 @@ final class AudioEngine {
     /// Every snapshot goes through here, so none can carry the song's tempo changes while an
     /// external clock sets the tempo (they would jump the playhead until the clock relocks).
     private func send(_ song: Project) {
+        expirePerformanceTuning()
         guard let core else { return }
         heard = song
         if let padBus, padSong != documentGeneration() || !padBus.matches(song) {
@@ -2465,7 +2484,8 @@ final class AudioEngine {
                                       monitoring: monitoring(in: project), monitoringRight: monitoringRight(in: project),
                                       masterEffects: plugins.masterChain,
                                       modulation: modulation, warped: stretches(for: project),
-                                      wavetables: wavetables(for: project), handFilter: handFilter, videoMix: padBus)
+                                      wavetables: wavetables(for: project), handFilter: handFilter, videoMix: padBus,
+                                      performanceTuning: performanceTuning)
         meterIndices = core.meterIndices(for: snapshot)
         core.publish(snapshot)
         let soundEnd = Swift.max(plan.songEnd, snapshot.time.tick(atSample: snapshot.audioEnd))
@@ -2570,6 +2590,7 @@ final class AudioEngine {
 
     private func liveLock(in project: Project) -> [UInt8]? {
         guard keysFollowScale, let track = liveTrackID(in: project).flatMap(project.track) else { return nil }
+        if performanceTuning != nil && track.instrument.canPlayDegrees { return nil }
         return LiveKeys.lock(for: project.context, instrument: track.instrument)
     }
 

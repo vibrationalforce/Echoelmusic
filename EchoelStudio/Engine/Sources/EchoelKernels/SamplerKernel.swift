@@ -31,7 +31,7 @@ public final class SamplerKernel: SampleLoadingKernel, @unchecked Sendable {
     private static var slotCount: Int { 4 }
 
     /// Where each row sits, looked up by its Core key once, in `init`.
-    private let rootAddress: Int, attackAddress: Int, releaseAddress: Int, levelAddress: Int, modeAddress: Int
+    private let rootAddress: Int, fineAddress: Int, attackAddress: Int, releaseAddress: Int, levelAddress: Int, modeAddress: Int
     /// What the table does not set (decay and sustain), copied once from `SamplerPatch()` — the
     /// counterpart of `SynthPatch.parameterBase`. At the table's defaults the kernel plays exactly
     /// `SamplerPatch()`.
@@ -84,6 +84,7 @@ public final class SamplerKernel: SampleLoadingKernel, @unchecked Sendable {
         self.maximumFrames = Swift.max(1, maximumFrames)
         ranges = Self.parameters.map { Float($0.range.lowerBound)...Float($0.range.upperBound) }
         rootAddress = Self.address(of: .samplerRoot)
+        fineAddress = Self.address(of: .samplerFine)
         attackAddress = Self.address(of: .samplerAttack)
         releaseAddress = Self.address(of: .samplerRelease)
         levelAddress = Self.address(of: .samplerLevel)
@@ -316,6 +317,7 @@ public final class SamplerKernel: SampleLoadingKernel, @unchecked Sendable {
         patch.envelope.release = values[releaseAddress]
         patch.oneShot = values[modeAddress] >= 0.5
         patch.level = values[levelAddress]
+        patch.fineCents = values[fineAddress]
         sampler.setPatch(patch)
     }
 }

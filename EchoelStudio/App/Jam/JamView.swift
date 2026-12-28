@@ -8,16 +8,24 @@ import SwiftUI
 struct JamView: View {
     @Environment(JamSession.self) private var jam
     @Environment(\.dismiss) private var dismiss
+    @Environment(AudioEngine.self) private var engine
+    @State private var lastOffer: TuningRequest?
 
     var body: some View {
         NavigationStack {
             List {
                 content
+                if jam.role == .hosting || jam.followsJam {
+                    tuningSection
+                    EchoelSection("Local body input", footer: "Your song’s existing body mappings stay on this device.") {
+                        VoiceSceneBody()
+                    }
+                }
                 if jam.canShareCue {
                     EchoelSection("Musical direction") { JamCueControls() }
                 }
                 EchoelSection {
-                    NoteText("Nearby devices share their names and the host's tempo, time signature, Play and Stop, and bar starts. Players can also send a musical direction. Nearby Jam messages contain no audio, songs or body readings. The encrypted Wi-Fi or Bluetooth connection works without a router or internet access.")
+                    NoteText("Nearby devices share their names and the host's tempo, time signature, Play and Stop, and bar starts. Players can send a musical direction. Hosts can offer a tuning for each player to review. Nearby Jam messages contain no audio, songs or body readings. The encrypted Wi-Fi or Bluetooth connection works without a router or internet access.")
                 }
             }
             .echoelList()
@@ -37,6 +45,37 @@ struct JamView: View {
         }
         .onChange(of: jam.problem) { _, problem in
             if let problem { Theme.Accessibility.announce(Announcement(problem, priority: .urgent)) }
+        }
+    }
+
+    private var tuningSection: some View {
+        EchoelSection("Session tuning", footer: "A choice stays until you switch songs or restore the song tuning. Body input is optional.") {
+            if let active = engine.performanceTuning {
+                Text(PerformanceTuningView.summary(active))
+                Button("Restore Song Tuning") { engine.usePerformanceTuning(nil) }
+            }
+            if jam.role == .hosting {
+                if let request = engine.performanceTuning?.request, request.jam {
+                    Button("Offer Tuning to \(jam.tuningRecipientCount) Players") {
+                        jam.offerTuning(request)
+                        lastOffer = request
+                    }
+                    .disabled(jam.tuningRecipientCount == 0)
+                    if lastOffer == request { NoteText("Offered. Each player decides whether to use it.") }
+                } else {
+                    NoteText("Choose a preset under Play & Exchange Tuning and enable a Jam proposal first.")
+                }
+            } else if let value = jam.tuningProposal, let proposal = try? PerformanceTuning(value) {
+                Text("Host offers " + PerformanceTuningView.summary(proposal))
+                Button("Use Host Tuning") {
+                    guard value == jam.tuningProposal, !jam.hostIsGone else { return }
+                    engine.usePerformanceTuning(proposal)
+                    jam.dismissTuning()
+                }
+                Button("Decline") { jam.dismissTuning() }
+            } else {
+                NoteText("A tuning offered by the host will appear here for review.")
+            }
         }
     }
 

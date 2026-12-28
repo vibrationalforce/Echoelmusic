@@ -61,6 +61,8 @@ public struct MPEZone: Sendable, Equatable {
 
     private struct Voice: Equatable, Sendable {
         let pitch: UInt8
+        let sentKey: UInt8
+        let residual: Double
         let channel: UInt8
         let startedAt: UInt64
     }
@@ -119,10 +121,26 @@ public struct MPEZone: Sendable, Equatable {
 
     // MARK: - Notes
 
-    public mutating func noteOn(pitch: UInt8, velocity: UInt8) -> [Message] {
+    public mutating func noteOn(pitch: UInt8, velocity: UInt8, tunedPitch: Float? = nil) -> [Message] {
         let key = pitch & 0x7F, strike = velocity & 0x7F
         guard strike > 0 else { return noteOff(pitch: key) }
         var out = noteOff(pitch: key)
+        var sentKey = key
+        var initialBend = Self.bendCentre
+        var residual = 0.0
+        if let tunedPitch {
+            guard tunedPitch.isFinite else { return out }
+            let target = Double(tunedPitch)
+            // Keep each physical key distinct even when adjacent steps share a MIDI note.
+            // Release by the original key, transmit the actual key on the member channel.
+            let wire = min(127.0, max(0.0, target.rounded()))
+            let distance = target - wire
+            guard abs(distance) <= Double(memberBendRange) else { return out }
+            residual = distance
+            sentKey = UInt8(wire)
+            let steps = Double(Self.bendCentre) * (1 + distance / Double(memberBendRange))
+            initialBend = min(16383, max(0, Int(steps.rounded())))
+        }
         let channel: UInt8
         if let free = freeChannel() {
             channel = free
@@ -134,13 +152,13 @@ public struct MPEZone: Sendable, Equatable {
         }
         counter += 1
         let member = Int(channel) - 1
-        out.append(Message(0xE0 | channel, UInt8(Self.bendCentre & 0x7F), UInt8(Self.bendCentre >> 7)))
+        out.append(Message(0xE0 | channel, UInt8(initialBend & 0x7F), UInt8(initialBend >> 7)))
         out.append(Message(0xB0 | channel, Self.slideController, slide))
         out.append(Message(0xD0 | channel, pressure))
         sentSlide[member] = slide
         sentPressure[member] = pressure
-        out.append(Message(0x90 | channel, key, strike))
-        voices.append(Voice(pitch: key, channel: channel, startedAt: counter))
+        out.append(Message(0x90 | channel, sentKey, strike))
+        voices.append(Voice(pitch: key, sentKey: sentKey, residual: residual, channel: channel, startedAt: counter))
         return out
     }
 
@@ -161,8 +179,9 @@ public struct MPEZone: Sendable, Equatable {
 
     /// One note's pitch bend, in semitones from where it was struck, within the member range.
     public func bend(pitch: UInt8, semitones: Double) -> [Message] {
-        guard semitones.isFinite, let channel = channel(of: pitch) else { return [] }
-        let steps = Double(Self.bendCentre) * semitones / Double(memberBendRange)
+        guard semitones.isFinite, let voice = voices.first(where: { $0.pitch == pitch & 0x7F }) else { return [] }
+        let channel = voice.channel
+        let steps = Double(Self.bendCentre) * (semitones + voice.residual) / Double(memberBendRange)
         let value = Int(Swift.min(Swift.max((Double(Self.bendCentre) + steps).rounded(), 0), 16_383))
         return [Message(0xE0 | channel, UInt8(value & 0x7F), UInt8(value >> 7))]
     }
@@ -203,7 +222,7 @@ public struct MPEZone: Sendable, Equatable {
         voices.removeAll { $0 == voice }
         counter += 1
         releasedAt[Int(voice.channel) - 1] = counter
-        return [Message(0x80 | voice.channel, voice.pitch, 0)]
+        return [Message(0x80 | voice.channel, voice.sentKey, 0)]
     }
 
     /// The free member channel released longest ago; the lowest of equals.

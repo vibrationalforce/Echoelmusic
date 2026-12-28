@@ -353,6 +353,8 @@ public struct SamplerPatch: Equatable, Sendable {
     /// Play to the end of the sample regardless of note-off — the drum-pad behaviour.
     public var oneShot: Bool
     public var level: Float
+    /// Offset of the source recording, independently of the song temperament. Unused on pads.
+    public var fineCents: Float = 0
 
     public init(envelope: Envelope.Settings = .init(attack: 0.001, decay: 0.1, sustain: 1, release: 0.15),
                 oneShot: Bool = false, level: Float = 0.8) {
@@ -454,6 +456,10 @@ public struct Sampler: Sendable {
         } else {
             increment *= temperament.ratio(of: Int(Swift.min(pitch, 127)), from: Int(sample.rootPitch),
                                            placing: Int(key ?? pitch))
+            if patch.fineCents.isFinite && patch.fineCents != 0 {
+                let fine = Swift.min(50, Swift.max(-50, patch.fineCents))
+                increment *= Double(exp2f(fine / 1_200))
+            }
         }
         if activeVoiceCount == 0 { levelNow = Self.playable(patch.level) }
         nextOrder &+= 1

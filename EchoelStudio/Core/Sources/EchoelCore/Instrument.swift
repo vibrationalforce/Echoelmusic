@@ -358,6 +358,8 @@ public struct SynthParameter: Sendable, Equatable {
     public static let samplerAttack = SynthParameter("sampler.attack", "Attack", .seconds, 0.001...2, 0.001, .exponential)
     public static let samplerRelease = SynthParameter("sampler.release", "Release", .seconds, 0.01...5, 0.15, .exponential)
     public static let samplerLevel = SynthParameter("sampler.level", "Level", .amount, 0...1, 0.8, .linear)
+    /// Source calibration relative to the nearest note at A = 440. The song's tuning still applies once.
+    public static let samplerFine = SynthParameter("sampler.fine", "Fine (cents)", .amount, -50...50, 0, .linear)
     public static let samplerMode = SynthParameter("sampler.mode", "Mode", .choice, 0...1, 0, .stepped,
                                                    choices: ["Gate", "One-shot"])
 
@@ -406,7 +408,7 @@ extension InstrumentDevice {
         case .drums: [.drumsLevel, .drumsKickGlide, .drumsHatModel, .drumsTomModel] + SynthParameter.drumsPieceRows
             + [.drumsKickModel, .drumsSnareModel, .drumsClapModel, .drumsSideStick, .drumsRimTune, .drumsRimDecay, .drumsRimLevel]
             + SynthParameter.drumsLaterPieceRows + SynthParameter.drumsChosenPieceRows + [.drumsPercussionNotes]
-        case .sampler: [.samplerRoot, .samplerAttack, .samplerRelease, .samplerLevel, .samplerMode]
+        case .sampler: [.samplerRoot, .samplerAttack, .samplerRelease, .samplerLevel, .samplerMode, .samplerFine]
         case .plugin, .unrecognized: []
         }
     }

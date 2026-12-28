@@ -76,7 +76,7 @@ final class InstrumentTablesTests: XCTestCase {
                         "drums.percussionNotes"],
                        "appended after the pieces' rows: the cowbell's and the clave's after the rim's, then the two note choices and the mid tom's and the ride's rows, and last the choice of notes 56 and 75")
         XCTAssertEqual(InstrumentDevice.sampler.parameters.map(\.key.rawValue),
-                       ["sampler.root", "sampler.attack", "sampler.release", "sampler.level", "sampler.mode"])
+                       ["sampler.root", "sampler.attack", "sampler.release", "sampler.level", "sampler.mode", "sampler.fine"])
         XCTAssertEqual(InstrumentDevice.plugin.parameters, [])
         XCTAssertEqual(InstrumentDevice.unrecognized.parameters, [])
     }

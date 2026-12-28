@@ -7,8 +7,8 @@ public struct InstrumentKernelPreset: Sendable, Equatable {
     public let name: String
     /// By address: `values[i]` is the value of the kernel's `parameters[i]`.
     public let values: [Float]
-    /// Addresses a host's choice of this preset leaves as they are: the sampler's root key, which
-    /// belongs to the sample it plays, not to a sound. Empty for the synth's and the drums'.
+    /// Addresses a host's choice of this preset leaves as they are: the sampler's root and tuning, which
+    /// belong to the sample it plays, not to a sound. Empty for the synth's and the drums'.
     public let leaves: Set<Int>
 
     public init(name: String, values: [Float], leaves: Set<Int> = []) {
@@ -32,8 +32,9 @@ public struct InstrumentKernelPreset: Sendable, Equatable {
         case .plugin, .unrecognized: return []
         }
         let rows = device.parameters
-        let root = rows.firstIndex { $0.key == SynthParameter.samplerRoot.key }
-        let leaves: Set<Int> = root.map { [$0] } ?? []
+        let leaves = Set(rows.indices.filter {
+            rows[$0].key == SynthParameter.samplerRoot.key || rows[$0].key == SynthParameter.samplerFine.key
+        })
         return presets.map { preset in
             let settings = InstrumentSettings(values: preset.values)
             return InstrumentKernelPreset(name: preset.name, values: rows.map { Float(settings.value($0)) },

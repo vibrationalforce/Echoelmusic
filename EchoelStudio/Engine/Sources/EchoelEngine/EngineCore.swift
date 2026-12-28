@@ -1664,11 +1664,47 @@ public final class EngineCore: @unchecked Sendable {
 
     private static let sequenceNoteOwner: UInt64 = 2
 
+    private enum Strike {
+        case ordinary, muted, tuned(Double)
+        var target: Float? {
+            if case let .tuned(note) = self { return Float(note) }
+            return nil
+        }
+    }
+
+    /// One decision at note-on for both the instrument and MPE out. Keep the written pitch
+    /// as the voice identity so the original release still works across a tuning change.
+    private func strike(_ slot: Int, _ key: UInt8) -> Strike {
+        guard let current, let tuning = current.snapshot.performanceTuning,
+              (current.snapshot.tunedSlots & (UInt64(1) << slot)) != 0 else {
+            soundingNotes.remember(nil, for: key, slot: slot)
+            return .ordinary
+        }
+        let anchor = tuning.adaptive ? soundingNotes.anchor(slot, excluding: key) : nil
+        let target = tuning.pitch(key: Int(key), anchor: anchor)
+        guard let target else { return .muted }
+        soundingNotes.remember(target, for: key, slot: slot)
+        return .tuned(target)
+    }
+
+    private func startVoice(_ instrument: any EngineInstrumentKernel, _ tone: Strike, _ key: UInt8,
+                            velocity: UInt8, owner: UInt64) {
+        if case let .tuned(target) = tone {
+            instrument.retune(Temperament(strike: key, target: target))
+        }
+        instrument.liveNoteOn(pitch: key, velocity: velocity, owner: owner)
+        if case .tuned = tone, let ordinary = current?.snapshot.temperament { instrument.retune(ordinary) }
+    }
+
     private func play(_ event: PlaybackPlan.NoteEvent, on lane: EngineSnapshot.Lane, offset: Int) {
         // Every sequenced or arpeggiated event reaches an instrument here, so what the sequencer
         // owes a slot is complete.
+        var tone = Strike.ordinary
         switch event.kind {
-        case .noteOn: soundingNotes.sequencedOn(lane.slot, event.pitch)
+        case .noteOn:
+            tone = strike(lane.slot, event.pitch)
+            if case .muted = tone { return }
+            soundingNotes.sequencedOn(lane.slot, event.pitch)
         case .noteOff: soundingNotes.sequencedOff(lane.slot, event.pitch)
         case let .notePitchBend(value):
             // Live UMP owners are odd. The sequencer owns one resolved note per slot and pitch.
@@ -1682,7 +1718,7 @@ public final class EngineCore: @unchecked Sendable {
         if lane.slot == noteOutHeard {
             switch event.kind {
             case .notePitchBend: break
-            case .noteOn(let velocity): sendNote(0x90, event.pitch, velocity, at: offset)
+            case .noteOn(let velocity): sendNote(0x90, event.pitch, velocity, at: offset, target: tone.target)
             case .noteOff: sendNote(0x80, event.pitch, 0, at: offset)
             case let .pitchBend(value): sendNote(0xE0, UInt8(value & 0x7F), UInt8(value >> 7 & 0x7F), at: offset)
             case let .control(number, value): sendNote(0xB0, number, value, at: offset)
@@ -1694,7 +1730,7 @@ public final class EngineCore: @unchecked Sendable {
         if let builtIn = kernel(lane.slot, lane.builtInIndex) {
             switch event.kind {
             case .notePitchBend: break
-            case .noteOn(let velocity): builtIn.liveNoteOn(pitch: event.pitch, velocity: velocity, owner: Self.sequenceNoteOwner)
+            case .noteOn(let velocity): startVoice(builtIn, tone, event.pitch, velocity: velocity, owner: Self.sequenceNoteOwner)
             case .noteOff:
                 builtIn.sequencedNoteOff(pitch: event.pitch, continuesIntoOverlap: event.continuesIntoOverlap)
             case let .pitchBend(value):
@@ -2480,8 +2516,13 @@ public final class EngineCore: @unchecked Sendable {
             } else if kind == 0xB0, pitch == 64 {
                 soundingNotes.setLivePedal(slot, down: value >= 64)
             }
+            var tone = Strike.ordinary
+            if !arpeggiated, kind == 0x90, value > 0 {
+                tone = strike(slot, pitch)
+                if case .muted = tone { continue }
+            }
             if slot == noteOutHeard, !arpeggiated, kind == 0x80 || kind == 0x90 || kind == 0xB0 || kind == 0xE0 {
-                sendNote(kind, pitch, value)
+                sendNote(kind, pitch, value, target: tone.target)
             }
             // A track that arpeggiates takes its keys into the phrase; the steps play the instrument
             // (and the note out) at their samples. All notes off ends the phrase and passes on.
@@ -2503,7 +2544,7 @@ public final class EngineCore: @unchecked Sendable {
                    sampleTargets[slot]?.receiveVideoPad(source: source, status: status, pitch, value, owner: owner) == true {
                     continue
                 }
-                playLive(slot, kind: kind, pitch, value, owner: owner, source: source)
+                playLive(slot, kind: kind, pitch, value, owner: owner, source: source, tone: tone)
                 continue
             }
             guard let unit = current?.snapshot.lanes.first(where: { $0.slot == slot })?.unit else { continue }
@@ -2541,9 +2582,9 @@ public final class EngineCore: @unchecked Sendable {
     /// A note or controller played live, to a slot's built-in device, as bytes; a note-on at
     /// velocity 0 is a note-off. The kernel decides what it hears: the synth every controller and
     /// the wheel, the sampler all notes off (123) and all sound off (120), the kit only 120.
-    private func playLive(_ slot: Int, kind: UInt8, _ pitch: UInt8, _ value: UInt8, owner: UInt64, source: UInt8) {
+    private func playLive(_ slot: Int, kind: UInt8, _ pitch: UInt8, _ value: UInt8, owner: UInt64, source: UInt8, tone: Strike) {
         guard let builtIn = kernel(slot, deviceIndices[slot]) else { return }
-        if kind == 0x90 && value > 0 { builtIn.liveNoteOn(pitch: pitch, velocity: value, owner: owner) }
+        if kind == 0x90 && value > 0 { startVoice(builtIn, tone, pitch, velocity: value, owner: owner) }
         if kind == 0x80 || (kind == 0x90 && value == 0) { builtIn.liveNoteOff(pitch: pitch, source: source) }
         if kind == 0xE0 || kind == 0xB0 { builtIn.receive(status: kind, pitch, value) }
     }
@@ -2608,9 +2649,9 @@ public final class EngineCore: @unchecked Sendable {
 
     /// One channel message of the `noteOut` slot, at its frame in this chunk. One the ring has no
     /// room for is dropped and told to the sender (render audit 2026-11-25, B4).
-    private func sendNote(_ status: UInt8, _ data1: UInt8, _ data2: UInt8, at offset: Int = 0) {
+    private func sendNote(_ status: UInt8, _ data1: UInt8, _ data2: UInt8, at offset: Int = 0, target: Float? = nil) {
         let message = TimedMIDIMessage(hostTime: callHostTime, frame: chunkStart + offset,
-                                       status: status, data1: data1 & 0x7F, data2: data2 & 0x7F)
+                                       status: status, data1: data1 & 0x7F, data2: data2 & 0x7F, tunedPitch: target)
         if status == 0x90 && data2 > 0 || status == 0xB0 && data1 == 64 && data2 >= 64 {
             noteOutNeedsRelease = true
         } else if status == 0xB0 && (data1 == 123 || data1 == 120) {

@@ -324,6 +324,7 @@ struct StudioView: View {
         case .connections: ConnectionsView()
         case .lightShow: LightShowSheet()
         case .jam: JamView()
+        case .performanceTuning: PerformanceTuningView()
         case .liveSet: LiveSetView()
         case .linkClock: LinkClockSheet()
         case let .regionEdit(track, region): RegionEditView(trackID: track, regionID: region)
@@ -1911,6 +1912,8 @@ struct SongMenu: View {
                 ForEach(TuningSystem.library) { Text($0.name).tag($0.id) }
             }
             .pickerStyle(.menu)
+            Button(engine.performanceTuning == nil ? "Play & Exchange Tuning…" : "Playing Session Tuning…",
+                   systemImage: "tuningfork") { router.sheet = .performanceTuning }
             Menu("Concert Pitch \u{00B7} A = \(NumberText.string(context.concertPitch, decimals: 2, unit: "Hz"))") {
                 Button("Enter A4 Frequency…", action: enterConcertPitch)
                     .disabled(pad == nil)

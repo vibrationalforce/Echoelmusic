@@ -289,6 +289,9 @@ public struct EngineSnapshot: Sendable {
     /// The song's tone system and concert pitch as every built-in tuned voice plays them (synth,
     /// sampler): compiled here, handed to each kernel when the snapshot is taken up.
     public let temperament: Temperament
+    /// Off unless selected by the player. A fresh document or ordinary export passes nil.
+    public let performanceTuning: PerformanceTuning?
+    let tunedSlots: UInt64
     public private(set) var lanes: [Lane]
     public private(set) var audioLanes: [AudioLane]
     /// The slots whose bus some insert hears (`KeyTap`), each once, ascending.
@@ -353,7 +356,7 @@ public struct EngineSnapshot: Sendable {
                 masterEffects: [any HostedProcessor] = [], isolating: TrackID? = nil,
                 modulation: ModulationInputs? = nil, renderRecordedMotion: Bool = false, warped: [RegionWarp.Key: SampleBuffer] = [:],
                 wavetables: [WavetableSource: WavetableBank] = [:], handFilter: HandFilterBinding? = nil,
-                videoMix: VideoPadMixBus? = nil) {
+                videoMix: VideoPadMixBus? = nil, performanceTuning: PerformanceTuning? = nil) {
         /// Whether a track's own output reaches the mix in this render.
         let heard = { (track: TrackID) in isolating == nil || isolating == track }
         let inserts = { (track: TrackID) in (effects[track] ?? []).filter { $0.sampleRate == sampleRate } }
@@ -365,6 +368,14 @@ public struct EngineSnapshot: Sendable {
         meter = project.meterMap
         key = SongKey(project.context)
         temperament = Temperament(project.context)
+        self.performanceTuning = performanceTuning
+        var mask: UInt64 = 0
+        if performanceTuning != nil {
+            for track in project.tracks where track.kind == .instrument && track.instrument.canPlayDegrees {
+                if let slot = slots[track.id], (0..<64).contains(slot) { mask |= 1 << slot }
+            }
+        }
+        tunedSlots = mask
         let anySolo = project.tracks.contains { $0.mixer.isSoloed }
         let master = project.master
         let conversion = TimeConversion(tempoMap: plan.tempoMap, sampleRate: sampleRate)

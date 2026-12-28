@@ -27,6 +27,20 @@ final class JamTests: XCTestCase {
     private static let playing = JamState(tempo: 100.25, signature: TimeSignature(4, 4), isPlaying: true,
                                           anchorTick: 3_840, anchorTime: 12.5)
 
+    func testJamTuningIsOnlyAnOptedInProposal() throws {
+        let local = try TuningRequest(tuning: "edo31", concertPitch: 432)
+        XCTAssertNil(JamMessage(tuning: local).encoded())
+        let value = try TuningRequest(tuning: "edo31", concertPitch: 432, adaptive: true, jam: true)
+        let message = JamMessage(tuning: value)
+        let data = try XCTUnwrap(message.encoded())
+        XCTAssertEqual(JamMessage.decode(data), .message(message))
+        let wire = String(decoding: data, as: UTF8.self)
+        for replacement in ["500", "432,\"heartRate\":72", "432,\"concertPitch\":444"] {
+            XCTAssertEqual(JamMessage.decode(Data(wire.replacingOccurrences(of: "432", with: replacement).utf8)),
+                           .unreadable)
+        }
+    }
+
     // MARK: - Messages
 
     func testEveryMessageSurvivesTheLinkAndAStateReadsAsAnotherBuildWritesIt() throws {
@@ -36,6 +50,7 @@ final class JamTests: XCTestCase {
             JamMessage(state: Self.playing),
             JamMessage(roster: ["iPhone", "iPad"]),
             JamMessage.supportsCues,
+            JamMessage.supportsTuning,
             JamMessage.leave,
         ]
         for message in messages {

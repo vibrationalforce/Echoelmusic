@@ -126,8 +126,9 @@ final class FactoryPresetTests: XCTestCase {
         XCTAssertEqual(initial.values, SamplerKernel.parameters.map { Float($0.defaultValue) })
         let rows = InstrumentDevice.sampler.parameters
         let root = try XCTUnwrap(rows.firstIndex { $0.key == SynthParameter.samplerRoot.key })
+        let fine = try XCTUnwrap(rows.firstIndex { $0.key == SynthParameter.samplerFine.key })
         for shape in SamplerKernel.factoryPresets {
-            XCTAssertEqual(shape.leaves, [root], shape.name)
+            XCTAssertEqual(shape.leaves, [root, fine], shape.name)
             XCTAssertEqual(shape.values.count, rows.count, shape.name)
             for (address, row) in rows.enumerated() {
                 let value = Double(shape.values[address])

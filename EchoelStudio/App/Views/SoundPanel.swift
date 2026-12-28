@@ -222,9 +222,13 @@ struct SoundPanel: View {
 
         if track.instrument.slices == nil {
             let root = Int(track.instrument.value(.samplerRoot).rounded())
-            Text("Plays the sample at its own pitch on \(NoteEditing.name(of: root)) (MIDI \(root)); other notes transpose it.")
+            Text("Root key \(NoteEditing.name(of: root)) (MIDI \(root)). Fine adjusts the recording before the song’s tuning.")
                 .font(Theme.Font.caption)
                 .foregroundStyle(Theme.Color.textSecondary)
+            if let loaded, pendingSample == nil, !isPickingFile {
+                SampleTuningSection(track: track, media: loaded.id)
+                    .id(loaded.id)
+            }
         }
         // The break slicer: the loaded file cut into pads.
         if let loaded {
@@ -236,7 +240,9 @@ struct SoundPanel: View {
     private func deviceFields(_ device: InstrumentDevice) -> some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: columnWidth), spacing: Theme.Space.s)],
                   alignment: .leading, spacing: Theme.Space.s) {
-            ForEach(device.parameters.filter { $0.unit != .choice }, id: \.key) { parameter in
+            ForEach(device.parameters.filter {
+                $0.unit != .choice && ($0.key != SynthParameter.samplerFine.key || track.instrument.slices == nil)
+            }, id: \.key) { parameter in
                 ParameterField(address: ParameterAddress(.track(track.id), parameter.key))
             }
         }

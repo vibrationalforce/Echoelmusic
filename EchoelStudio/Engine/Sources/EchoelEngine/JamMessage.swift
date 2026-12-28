@@ -111,6 +111,7 @@ public struct JamMessage: Codable, Equatable, Sendable {
         case ping, pong, state, roster, leave
         // An optional display-only message. Older v1 receivers ignore unknown kinds.
         case cue, supportsCues
+        case tuning, supportsTuning
     }
 
     public let version: Int
@@ -121,9 +122,10 @@ public struct JamMessage: Codable, Equatable, Sendable {
     /// Everyone in the jam by name, the host first.
     public let roster: [String]?
     public let cue: JamCue?
+    public let tuning: TuningRequest?
 
     private init(kind: Kind, ping: JamPing? = nil, pong: JamPong? = nil, state: JamState? = nil,
-                 roster: [String]? = nil, cue: JamCue? = nil) {
+                 roster: [String]? = nil, cue: JamCue? = nil, tuning: TuningRequest? = nil) {
         self.version = JamProtocol.version
         self.kind = kind
         self.ping = ping
@@ -131,8 +133,11 @@ public struct JamMessage: Codable, Equatable, Sendable {
         self.state = state
         self.roster = roster
         self.cue = cue
+        self.tuning = tuning
     }
 
+    public static let supportsTuning = JamMessage(kind: .supportsTuning)
+    public init(tuning: TuningRequest) { self.init(kind: .tuning, tuning: tuning) }
     public init(cue: JamCue) { self.init(kind: .cue, cue: cue) }
     public init(ping: JamPing) { self.init(kind: .ping, ping: ping) }
     public init(pong: JamPong) { self.init(kind: .pong, pong: pong) }
@@ -172,12 +177,22 @@ public struct JamMessage: Codable, Equatable, Sendable {
         guard let message = try? JSONDecoder().decode(JamMessage.self, from: data), message.isWhole else {
             return .unreadable
         }
+        // The three envelope fields and the six proposal fields are a closed vocabulary.
+        if message.kind == .tuning || message.kind == .supportsTuning {
+            let count = message.kind == .tuning ? 9 : 2
+            guard !data.contains(92), data.lazy.filter({ $0 == 58 }).count == count else { return .unreadable }
+        }
         return .message(message)
     }
 
     /// The field its kind names is there.
     var isWhole: Bool {
-        switch kind {
+        guard tuning == nil || kind == .tuning else { return false }
+        return switch kind {
+        case .tuning:
+            tuning?.isValid == true && tuning?.jam == true && ping == nil && pong == nil
+                && roster == nil && state == nil && cue == nil
+        case .supportsTuning: ping == nil && pong == nil && roster == nil && state == nil && cue == nil
         case .ping: ping != nil
         case .pong: pong != nil
         case .state: state != nil

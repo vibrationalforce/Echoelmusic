@@ -67,15 +67,38 @@ final class SoundingNotes {
     }
 
     private let slots: UnsafeMutablePointer<Slot>
+    private let targets: UnsafeMutablePointer<Double>
+
+    /// Reuse the sequencer/live masks, so releases, panic and disconnect share one truth.
+    /// No allocation on the audio thread, even when starting a chord.
+    func anchor(_ slot: Int, excluding pitch: UInt8) -> Double? {
+        guard (0..<count).contains(slot) else { return nil }
+        let held = slots[slot]
+        let lo = (held.liveLow | held.owedLow) & ~(UInt64(1) << Int(pitch))
+        let hi = (held.liveHigh | held.owedHigh) & ~(UInt64(1) << (Int(pitch) - 64))
+        let index = lo != 0 ? lo.trailingZeroBitCount : 64 + hi.trailingZeroBitCount
+        guard index < 128 else { return nil }
+        let target = targets[128 * slot + index]
+        return target.isFinite ? target : nil
+    }
+
+    func remember(_ target: Double?, for pitch: UInt8, slot: Int) {
+        guard (0..<count).contains(slot), pitch < 128 else { return }
+        targets[slot * 128 + Int(pitch)] = target ?? .nan
+    }
     let count: Int
 
     init(slots count: Int) {
         self.count = Swift.max(count, 1)
+        targets = .allocate(capacity: self.count * 128)
+        targets.initialize(repeating: .nan, count: self.count * 128)
         slots = .allocate(capacity: self.count)
         slots.initialize(repeating: Slot(), count: self.count)
     }
 
     deinit {
+        targets.deinitialize(count: count * 128)
+        targets.deallocate()
         slots.deinitialize(count: count)
         slots.deallocate()
     }

@@ -675,7 +675,7 @@ final class MPEPump: Sendable {
     /// One channel message of the live track, as the zone plays it.
     private static func translate(_ message: TimedMIDIMessage, zone: inout MPEZone) -> [MPEZone.Message] {
         switch message.status & 0xF0 {
-        case 0x90 where message.data2 > 0: return zone.noteOn(pitch: message.data1, velocity: message.data2)
+        case 0x90 where message.data2 > 0: return zone.noteOn(pitch: message.data1, velocity: message.data2, tunedPitch: message.tunedPitch)
         case 0x80, 0x90: return zone.noteOff(pitch: message.data1)
         case 0xE0: return zone.masterBend(Int(message.data1) | Int(message.data2) << 7)
         case 0xB0 where message.data1 == 123 || message.data1 == 120: return zone.releaseOutput()

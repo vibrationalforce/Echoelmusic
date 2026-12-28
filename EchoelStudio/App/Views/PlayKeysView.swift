@@ -34,6 +34,7 @@ struct PlayKeysView: View {
     @AppStorage(PlayKeysView.touchLoudnessKey) private var touchLoudness = true
     nonisolated static let touchLoudnessKey = "playKeys.touchLoudness"
 
+    @State private var tuningStart = 64
     private static let lowestC = 0
     private static let highestC = 96
     @ScaledMetric(relativeTo: .body) private var keyHeight: CGFloat = 132
@@ -100,7 +101,9 @@ struct PlayKeysView: View {
         case .slicePads(let count):
             SlicePads(router: engine.live, count: count, compact: isCompact)
         case .keys:
-            if showsChords {
+            if let tuning = engine.performanceTuning, track.instrument.canPlayDegrees {
+                TuningPads(router: engine.live, tuning: tuning, start: tuningStart, compact: isCompact)
+            } else if showsChords {
                 ChordPads(router: engine.live, context: store.project.context, compact: isCompact)
             } else if showsHex {
                 HexKeyboard(router: engine.live, lowest: clampedLowest,
@@ -123,7 +126,17 @@ struct PlayKeysView: View {
         HStack(spacing: Theme.Space.s) {
             liveTrackHeader(track)
             Spacer(minLength: Theme.Space.s)
-            if let track, PlaySurface.surface(for: track.instrument) == .keys {
+            if let track, track.instrument.canPlayDegrees, engine.performanceTuning != nil {
+                Button { tuningStart = max(0, tuningStart - 8) } label: { Image(systemName: "minus") }
+                    .buttonStyle(ToolButtonStyle())
+                    .disabled(tuningStart == 0)
+                    .accessibilityLabel("Previous eight keys")
+                Text("MIDI \(tuningStart)–\(tuningStart + 7)").font(Theme.Font.caption)
+                Button { tuningStart = min(120, tuningStart + 8) } label: { Image(systemName: "plus") }
+                    .buttonStyle(ToolButtonStyle())
+                    .disabled(tuningStart == 120)
+                    .accessibilityLabel("Next eight keys")
+            } else if let track, PlaySurface.surface(for: track.instrument) == .keys {
                 Menu {
                     Picker("Play On", selection: layout) {
                         ForEach(KeysLayout.allCases, id: \.self) { choice in
@@ -139,7 +152,8 @@ struct PlayKeysView: View {
                 .accessibilityValue(layout.wrappedValue.title)
                 .accessibilityHint("Piano keys, a hex keyboard of thirds and fifths, or the chords of the song's key.")
             }
-            if let track, PlaySurface.surface(for: track.instrument) == .keys, !showsChords {
+            if let track, PlaySurface.surface(for: track.instrument) == .keys, !showsChords,
+               engine.performanceTuning == nil || !track.instrument.canPlayDegrees {
                 // Each octave button says where the keys start, so a press is heard to land
                 // (W18, m19): VoiceOver reads the new value of the button it pressed.
                 Button { lowest = clampedLowest - 12 } label: { Image(systemName: "minus") }
@@ -791,6 +805,43 @@ private struct PlayKey: View {
             try? await Task.sleep(for: .milliseconds(300))
             guard fromActivate, activation == thisStrike else { return }
             release()
+        }
+    }
+}
+
+/// Reuse the multi-touch notes, including cancellation, release and the live take's identity.
+/// A new page tears down its old keys. Empty mappings are visible but never send a note-on.
+private struct TuningPads: View {
+    let router: LiveRouter
+    let tuning: PerformanceTuning
+    let start: Int
+    let compact: Bool
+
+    var body: some View {
+        let columns = compact ? 8 : 4
+        VStack(spacing: Theme.Space.s) {
+            ForEach(PlaySurface.padRows(count: 8, columns: columns), id: \.self) { row in
+                HStack(spacing: Theme.Space.s) {
+                    ForEach(row, id: \.self) { index in
+                        pad(start + index).id(start + index)
+                            .frame(maxWidth: .infinity, minHeight: compact ? Theme.Size.touch : 56)
+                    }
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Session tuning")
+        .accessibilityDirectTouch(options: .silentOnTouch)
+    }
+
+    @ViewBuilder private func pad(_ key: Int) -> some View {
+        if tuning.pitch(key: key) != nil, let degree = tuning.file.degree(midi: key),
+           let hz = tuning.file.frequency(midi: key) {
+            let frequency = NumberText.string(hz, decimals: 2, unit: "Hz")
+            PlayKey(router: router, note: key, style: .pad, label: String(degree),
+                    spokenAs: "Step \(degree), MIDI \(key), \(frequency)", readingOrder: Double(128 - key))
+        } else {
+            Text("–").accessibilityLabel("MIDI \(key) unmapped or outside range")
         }
     }
 }

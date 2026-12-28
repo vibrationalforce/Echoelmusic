@@ -30,6 +30,16 @@ public struct Temperament: Equatable, Sendable {
         self.cents = lanes
     }
 
+    /// A one-strike override for an already checked 128-key map. The map can move a key
+    /// more than an octave. Only the struck lane is read, and only at voice start.
+    public init(strike key: UInt8, target: Double) {
+        var lanes = SIMD16<Float>.zero
+        if key < 128, (-15...140).contains(target) {
+            lanes[Int(key) % 12] = Float((target - Double(key)) * 100)
+        }
+        self.cents = lanes
+    }
+
     /// The cents of a MIDI pitch's class (any integer; its class is taken modulo 12).
     @inline(__always)
     public func cents(of pitch: Int) -> Float {

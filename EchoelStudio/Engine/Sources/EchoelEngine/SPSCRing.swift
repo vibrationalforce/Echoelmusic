@@ -13,6 +13,8 @@ public struct TimedMIDIMessage: Sendable, Equatable {
     public let data2: UInt8
     /// Internal transport generation, never a MIDI byte. Fits in the existing padding.
     var clockGeneration: UInt32 = 0
+    /// A note-on may carry its exact target to the existing MPE sender.
+    public internal(set) var tunedPitch: Float? = nil
 
     /// Bytes on the wire: song position carries two data bytes, real-time none; a channel message
     /// two, program change and channel pressure one.

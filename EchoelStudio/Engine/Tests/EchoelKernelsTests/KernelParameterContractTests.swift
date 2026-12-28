@@ -118,6 +118,7 @@ final class KernelParameterContractTests: XCTestCase {
             entry("sampler_release", "Release", .seconds, 0.01...5, 0.15),
             entry("sampler_level", "Level", .amount, 0...1, 0.8),
             entry("sampler_mode", "Mode", .choice, 0...1, 0, ["Gate", "One-shot"]),
+            entry("sampler_fine", "Fine (cents)", .amount, -50...50, 0),
         ])
     }
 }

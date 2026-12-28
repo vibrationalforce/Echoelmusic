@@ -25,6 +25,27 @@ final class SamplerTests: XCTestCase {
         SamplerPatch(envelope: .init(attack: 0.0001, decay: 0.0001, sustain: 1, release: 0.0001), oneShot: true, level: 1)
     }
 
+    func testSampleFineIsBoundedAndOnlyMovesNewUnslicedNotes() throws {
+        let sample = try XCTUnwrap(ramp(48_000))
+        for cents: Float in [0, -23.75, 50, 1_000, .nan, .infinity] {
+            var patch = flat()
+            patch.fineCents = cents
+            var sampler = Sampler(patch: patch, sampleRate: rate)
+            sampler.setSample(sample)
+            sampler.noteOn(pitch: 60, velocity: 127)
+            sampler.setPatch(flat())
+            let played = render(&sampler, frames: 14_400)
+            let bounded = cents.isFinite ? min(50, max(-50, cents)) : 0
+            XCTAssertEqual(played[12_000], 0.25 * exp2f(bounded / 1_200), accuracy: 1e-5)
+            sampler.reset()
+            sampler.setPatch(patch)
+            sampler.setSlices(SampleSlices(starts: [0], frameCount: sample.frameCount))
+            sampler.noteOn(pitch: 36, velocity: 127)
+            let pad = render(&sampler, frames: 14_400)
+            XCTAssertEqual(pad[12_000], 0.25, accuracy: 1e-5, "a sliced pad keeps its own tune")
+        }
+    }
+
     func testABadSampleIsRefused() {
         XCTAssertNil(SampleBuffer(samples: [], sampleRate: 48_000))
         XCTAssertNil(SampleBuffer(samples: [1], sampleRate: .nan))

@@ -708,8 +708,11 @@ extension Command {
                     throw CommandError.invalidValue(parameter: "media", reason: "a sampler plays an audio file, not a video")
                 }
             }
-            // Slices are frames of one file: another file starts uncut.
-            if project.tracks[t].instrument.sample != media { project.tracks[t].instrument.slices = nil }
+            // Slice frames and fine calibration describe one file. Keep the chosen keyboard root.
+            if project.tracks[t].instrument.sample != media {
+                project.tracks[t].instrument.slices = nil
+                project.tracks[t].instrument.values[SynthParameter.samplerFine.key.rawValue] = nil
+            }
             project.tracks[t].instrument.sample = media
 
         case let .setSamplerSlices(id, slices):

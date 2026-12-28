@@ -36,7 +36,7 @@ final class StoredNamesTests: XCTestCase {
                              "synth.ddspProfile", "synth.onsetSoftness"]
     // The kit's sound appended after its level (EchoelTools A11, 2026-11-04).
     private let drumsKeys = ["drums.level", "drums.kickGlide", "drums.hatModel", "drums.tomModel", "drums.kick.tune", "drums.kick.decay", "drums.kick.level", "drums.snare.tune", "drums.snare.decay", "drums.snare.level", "drums.clap.tune", "drums.clap.decay", "drums.clap.level", "drums.lowTom.tune", "drums.lowTom.decay", "drums.lowTom.level", "drums.highTom.tune", "drums.highTom.decay", "drums.highTom.level", "drums.closedHat.tune", "drums.closedHat.decay", "drums.closedHat.level", "drums.openHat.tune", "drums.openHat.decay", "drums.openHat.level", "drums.crash.tune", "drums.crash.decay", "drums.crash.level", "drums.kickModel", "drums.snareModel", "drums.clapModel", "drums.sideStick", "drums.rim.tune", "drums.rim.decay", "drums.rim.level", "drums.cowbell.tune", "drums.cowbell.decay", "drums.cowbell.level", "drums.clave.tune", "drums.clave.decay", "drums.clave.level", "drums.midTomNotes", "drums.rideNotes", "drums.midTom.tune", "drums.midTom.decay", "drums.midTom.level", "drums.ride.tune", "drums.ride.decay", "drums.ride.level", "drums.percussionNotes"]
-    private let samplerKeys = ["sampler.root", "sampler.attack", "sampler.release", "sampler.level", "sampler.mode"]
+    private let samplerKeys = ["sampler.root", "sampler.attack", "sampler.release", "sampler.level", "sampler.mode", "sampler.fine"]
 
     func testFactoryNumbersAndTheNamesAHostStores() {
         XCTAssertEqual(EffectFactorySlot.allCases.map(\.rawValue), [0, 1])
