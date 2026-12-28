@@ -409,6 +409,45 @@ final class FieldLookTests: XCTestCase {
 
     /// A new count never cuts in: the picture fades to dark under the flash guard, the count
     /// changes there, and the picture fades back. The plate is never folded.
+    func testChangingTheMainLookWaitsForDarknessAndReturnsToFullLight() {
+        var motion = FieldLookMotion()
+        func step(_ primary: FieldPattern, _ fold: Int) -> FieldLookMotion.Shown {
+            motion.step(primary: primary, partner: .aurora, mix: 0.3, hertz: 440,
+                        drive: 0.8, tonicHz: 261.63, fieldPhase: 0.2,
+                        after: 1.0 / 60, still: false, patternScale: 1, fold: fold)
+        }
+        var previous = step(.water, 1)
+        XCTAssertEqual(previous.primary, .water)
+        for _ in 0..<300 {
+            let next = step(.film, 6)
+            XCTAssertLessThanOrEqual(abs(next.foldLight - previous.foldLight),
+                                     FlashLimit.maximumRate / 60 + 1e-12)
+            if next.primary != previous.primary || next.fold != previous.fold {
+                XCTAssertLessThanOrEqual(previous.foldLight, FieldLookMotion.blendThreshold)
+            }
+            previous = next
+        }
+        XCTAssertEqual(previous.primary, .film)
+        XCTAssertEqual(previous.fold, 6)
+        XCTAssertEqual(previous.foldLight, 1, accuracy: 1e-12)
+    }
+
+    func testRapidPresetChangesCannotCutInAVisiblePrimary() {
+        var motion = FieldLookMotion()
+        let choices = FieldLookPreset.allCases
+        var previous = motion.step(drawing: choices[0].choice, from: FieldFrame(),
+                                   fieldPhase: 0, after: 1.0 / 60, still: true, patternScale: 1)
+        for index in 0..<600 {
+            let next = motion.step(drawing: choices[(index + 1) % choices.count].choice, from: FieldFrame(),
+                                   fieldPhase: 0, after: 1.0 / 60, still: true, patternScale: 1)
+            if next.primary != previous.primary {
+                XCTAssertLessThanOrEqual(previous.foldLight, FieldLookMotion.blendThreshold)
+            }
+            XCTAssertLessThanOrEqual(abs(next.foldLight - previous.foldLight), FlashLimit.maximumRate / 60 + 1e-12)
+            previous = next
+        }
+    }
+
     func testTheKaleidoscopeChangesThroughDark() {
         var looks = FieldLookMotion()
         var last = looks.step(primary: .water, partner: nil, mix: 0, hertz: 440, drive: 0.5, tonicHz: 261.63,
