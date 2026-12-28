@@ -122,10 +122,15 @@ public enum VideoPlan {
     /// shorter than the song shows it; the export decides its own length from this and the mix,
     /// whichever is longer, so neither is cut to fit the other.
     public static func program(of project: Project) -> [Segment] {
+        program(of: project, checkpoint: {})
+    }
+
+    static func program(of project: Project, checkpoint: () throws -> Void) rethrows -> [Segment] {
         let map = project.tempoMap
         var points = Set<Double>()
         for track in project.tracks where shows(track) {
             for region in track.regions {
+                try checkpoint()
                 guard let span = span(of: region, in: project, map: map) else { continue }
                 points.insert(span.begin)
                 points.insert(span.begin + span.duration)
@@ -134,6 +139,7 @@ public enum VideoPlan {
         let sorted = points.sorted()
         var segments: [Segment] = []
         for (from, to) in zip(sorted, sorted.dropFirst()) where to > from {
+            try checkpoint()
             let middle = (from + to) / 2
             guard let shot = shot(in: project, atSeconds: middle, map: map) else { continue }
             let fileStart = shot.fileSeconds - (middle - from)

@@ -122,8 +122,14 @@ public enum VideoExportPlan {
 
     /// The song's cut list between `from` and `to` seconds, shifted so the export starts at 0.
     public static func program(of project: Project, from: Double, to: Double) -> [VideoPlan.Segment] {
+        program(of: project, from: from, to: to, checkpoint: {})
+    }
+
+    /// The export may be cancelled during planning, before the first frame is decoded.
+    public static func program(of project: Project, from: Double, to: Double,
+                               checkpoint: () throws -> Void) rethrows -> [VideoPlan.Segment] {
         guard from.isFinite, to.isFinite, to > from else { return [] }
-        return VideoPlan.program(of: project).compactMap { segment in
+        return try VideoPlan.program(of: project, checkpoint: checkpoint).compactMap { segment in
             let start = Swift.max(segment.songSeconds, from)
             let stop = Swift.min(segment.songEnd, to)
             guard stop > start else { return nil }

@@ -14,10 +14,12 @@ final class FieldLayerFilm: @unchecked Sendable {
     private let pass: FieldLayerPass
     private let layer: FieldLayer
     private let film: [FieldExport.Shown]
+    private let avatar: AvatarFilm?
     /// One frame on the GPU at a time: the pass keeps one Field texture.
     private let lock = NSLock()
 
-    init(pass: FieldLayerPass, layer: FieldLayer, film: [FieldExport.Shown]) {
+    init(pass: FieldLayerPass, layer: FieldLayer, film: [FieldExport.Shown], avatar: AvatarFilm? = nil) {
+        self.avatar = avatar
         self.pass = pass
         self.layer = layer
         self.film = film
@@ -48,7 +50,8 @@ final class FieldLayerFilm: @unchecked Sendable {
             buffer.waitUntilCompleted()
         }
         pass.flush()
-        return buffer.status == .completed
+        guard buffer.status == .completed else { return false }
+        return avatar?.draw(at: seconds, into: output) ?? true
     }
 }
 
