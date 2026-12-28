@@ -1770,8 +1770,13 @@ extension Command {
             }
         }
         let notes = PlaybackPlan.resolvingOverlaps(intervals).map { interval in
-            Note(pitch: interval.pitch, velocity: interval.velocity, start: interval.start, length: interval.end - interval.start,
-                 pitchBends: Note.PitchBend.slice(interval.bends, from: 0, length: interval.end - interval.start))
+            let heard = interval.end - interval.start
+            // Preserve one tick of a genuine overlap so recompiling the joined clip can
+            // distinguish a tie from a fresh attack. This stays within the original note.
+            // MIDI and pitch bends still end at the next onset, just as before the join.
+            let length = heard + (interval.continuesIntoOverlap ? 1 : 0)
+            return Note(pitch: interval.pitch, velocity: interval.velocity, start: interval.start, length: length,
+                        pitchBends: Note.PitchBend.slice(interval.bends, from: 0, length: heard))
         }
         // Stable: at one tick a return to rest comes before a new value, as in playback.
         let controls = (returns + changes).enumerated()
