@@ -130,9 +130,20 @@ struct FilmDirectorView: View {
                         .frame(minHeight: Theme.Size.touch)
                         .accessibilityHint("Cut a montage to the song, time lyrics and compare up to three openings.")
                         .accessibilityIdentifier("studio.film.beatReels")
+                    NavigationLink("Avatar Studio · Motion Guide") {
+                        MotionStudioView(filmBrief: String(brief.prefix(160)))
+                    }
+                        .accessibilityHint("Compare three local shot plans, inspect the avatar and rehearse without changing the song.")
+                        .accessibilityIdentifier("studio.film.motion")
                     NavigationLink("Music Clips") { MusicClipsView() }
                         .accessibilityHint("Export eight bars with Echoel Layer or find clips in the arranged video and song mix.")
                         .accessibilityIdentifier("studio.film.musicClips")
+                    NavigationLink("Visuals") {
+                        DirectorVisualsView(brief: brief.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                            ? film.title : brief)
+                    }
+                    .accessibilityHint("Draft a silent launch or cinematic film. Edit match cuts, ASCII and two-ink prints locally.")
+                    .accessibilityIdentifier("studio.film.visuals")
                 }
                 Section {
                     TextField("Describe your film", text: $brief, axis: .vertical)

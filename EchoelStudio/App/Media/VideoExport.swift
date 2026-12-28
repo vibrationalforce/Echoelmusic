@@ -48,6 +48,7 @@ enum VideoExport {
             options.fieldLayer = FieldLayer(blend: .screen, opacity: picture == .field ? 0.42 : 0.24)
             return options
         }
+        var stage = AvatarStage()
     }
 
     /// What the Field Layer draws from (W15): the GPU pass, made on the main thread before the
@@ -67,15 +68,22 @@ enum VideoExport {
 
         func film(options: Options, seconds: Double) -> FieldLayerFilm {
             let count = Int((seconds * Double(FieldExport.framesPerSecond)).rounded(.up)) + 1
-            let shown = FieldExport.film(FieldExport.frames(of: project, fromSeconds: fromSeconds,
-                                                            count: count, levels: FieldExport.levels(peaks: peaks)),
-                                         look: look, partials: partials)
+            let samples = FieldExport.frames(of: project, fromSeconds: fromSeconds,
+                                             count: count, levels: FieldExport.levels(peaks: peaks))
+            let shown = FieldExport.film(samples, look: look, partials: partials)
+            var avatar: AvatarFilm?
+            if options.stage.enabled {
+                let endTick = project.tempoMap.position(atSeconds: fromSeconds + seconds)
+                let end = FieldFrame.at(tick: endTick, meter: project.meterMap, context: project.context,
+                                        level: 0, pulse: nil, hrv: nil, coherence: nil, isPlaying: true)
+                avatar = AvatarFilm(stage: options.stage, frames: samples, endBar: end.bars)
+            }
             var ink: LayerReelInk?
             if options.layerReel != nil, options.reelText == nil, let range = options.range {
                 ink = LayerReelInk(project: project, range: range, peaks: peaks)
             }
             let lettering = options.reelText.map { ReelLettering(track: $0) }
-            return FieldLayerFilm(pass: pass, layer: options.fieldLayer, film: shown, ink: ink, lettering: lettering)
+            return FieldLayerFilm(pass: pass, layer: options.fieldLayer, film: shown, ink: ink, lettering: lettering, avatar: avatar)
         }
     }
 
@@ -182,6 +190,14 @@ enum VideoExport {
     static func write(segments: [VideoPlan.Segment], files: [MediaID: URL], grades: [RegionID: ColorGrade] = [:],
                       mix: URL?, duration: Double, options: Options, field: FieldOverPicture?,
                       immersiveFrames: Int? = nil, requireCompletePicture: Bool = false, to url: URL) async throws {
+        if options.stage.enabled {
+            guard options.stage.isValid, options.layerReel == nil, options.reelText == nil,
+                  field != nil, mix != nil, requireCompletePicture,
+                  duration.isFinite, duration > 0, duration <= MusicClipTiming.maximumSeconds,
+                  !options.immersive, options.shape != .spherical, options.codec == .h264 else {
+                throw ExportError.cannotEncode
+            }
+        }
         if options.immersive != (immersiveFrames != nil) { throw IAMFMovie.Failure.video }
         if immersiveFrames != nil {
             guard mix == nil, options.codec == .h264, options.shape != .spherical,
@@ -301,7 +317,7 @@ enum VideoExport {
             black(until: total)
         }
 
-        let layered = options.fieldLayer.isVisible ? field : nil
+        let layered = (options.fieldLayer.isVisible || options.stage.enabled) ? field : nil
         // The film's flash limit (2026-11-19): every frame of the footage measured small, in order,
         // before the film is written; a frame that flashes is drawn darker, as the video window
         // shows it. Footage that never flashes leaves the film as it was.

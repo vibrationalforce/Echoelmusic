@@ -25,6 +25,9 @@ public enum SynthEngine: String, CaseIterable, Codable, Sendable {
     /// their tilt from dark to bright, the patch's rule, density, rate and seed the rest
     /// (`TextureSource`).
     case texture
+    /// The band-limited main oscillator with continuous input drive. The voice couples its
+    /// accents to the filter separately, so a slide can open it even after the ADSR has decayed.
+    case acid
 
     /// A gain inside the voice, so the same patch sounds about as loud on every engine. Without it
     /// a preset jumped by up to 16 LU when only its engine changed ("Sub Bass": FM −26.4, Sub
@@ -58,6 +61,7 @@ public enum SynthEngine: String, CaseIterable, Codable, Sendable {
         // Measured like the held engines, with the patch's texture defaults (−20.1 LUFS before,
         // 2026-11-04): a row is rarely all alive, so it sits below a full sine.
         case .texture: 1.429   // +3.1 dB
+        case .acid: 0.49       // Allow headroom for the driven oscillator.
         }
     }
 }
@@ -274,6 +278,10 @@ struct EngineSource: Sendable {
         switch engine {
         case .classic:
             return main.next(increment: dt)
+        case .acid:
+            // No second oscillator. Character is smoothed by SynthVoice before this transfer.
+            let tone = main.next(increment: dt)
+            return LadderFilter.softClip(tone * (1 + 1.8 * c))
         case .supersaw:
             let spread = c * Self.maximumSpreadSemitones / 12
             let p = Self.spreadPositions

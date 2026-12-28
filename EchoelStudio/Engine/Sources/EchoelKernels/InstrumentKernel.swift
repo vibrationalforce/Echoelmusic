@@ -85,6 +85,8 @@ public protocol EngineInstrumentKernel: InstrumentKernel {
     /// A live note from a named MIDI 2.0 source. Zero is the ordinary unaddressed path.
     func liveNoteOn(pitch: UInt8, velocity: UInt8, owner: UInt64)
     func liveNoteOff(pitch: UInt8, source: UInt8)
+    /// The plan preserves the original overlap before normalising same-pitch MIDI pairs.
+    func sequencedNoteOff(pitch: UInt8, continuesIntoOverlap: Bool)
     func releasePedalledSource(_ source: UInt8)
     func bendLiveNote(pitch: UInt8, owner: UInt64, value: UInt32, detach: Bool)
     func applyLiveNoteExpression(_ expression: SynthNoteExpression, pitch: UInt8, owner: UInt64)
@@ -113,6 +115,10 @@ extension EngineInstrumentKernel {
     }
 
     public func liveNoteOff(pitch: UInt8, source: UInt8) {
+        receive(status: 0x80, pitch, 0)
+    }
+
+    public func sequencedNoteOff(pitch: UInt8, continuesIntoOverlap: Bool) {
         receive(status: 0x80, pitch, 0)
     }
 

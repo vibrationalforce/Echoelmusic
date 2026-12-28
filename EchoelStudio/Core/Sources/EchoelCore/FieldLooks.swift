@@ -487,11 +487,12 @@ public struct FieldLookChoice: Hashable, Sendable {
     }
 }
 
-/// Nine original starting looks built from the existing Field renderers. They are choices,
-/// not another renderer, clock, song format or entitlement. All are available without sensors.
+/// Starting looks built from the existing Field renderers, available without sensors.
 /// A musician can edit every parameter afterwards and retain a custom look in the deck's A/B slot.
 public enum FieldLookPreset: String, CaseIterable, Sendable {
-    case pulse, colourClouds, liquid, aurora, resonance, prism, weave, deep, tuning
+    case pulse, colourClouds, liquid, aurora, resonance, prism, weave, deep
+    case weltatem, elbe, genesis, infinity
+    case tuning
 
     public var title: String {
         switch self {
@@ -503,6 +504,10 @@ public enum FieldLookPreset: String, CaseIterable, Sendable {
         case .prism: "Prism"
         case .weave: "Key Weave"
         case .deep: "Deep Water"
+        case .weltatem: "Weltatem"
+        case .elbe: "Elbe"
+        case .genesis: "Genesis"
+        case .infinity: "Infinity"
         case .tuning: "Tuning Lines"
         }
     }
@@ -517,6 +522,10 @@ public enum FieldLookPreset: String, CaseIterable, Sendable {
         case .prism: "Sixfold thin film and water"
         case .weave: "Key and bar patterns with tuning lines"
         case .deep: "Depth and water lattice"
+        case .weltatem: "Eight petals of aurora and rings, with optional breath control"
+        case .elbe: "Open water with thin-film reflections"
+        case .genesis: "Sixfold standing waves with iridescent edges"
+        case .infinity: "Concentric rings over twelve mirrored shafts of light"
         case .tuning: "Musical interval interference"
         }
     }
@@ -531,7 +540,28 @@ public enum FieldLookPreset: String, CaseIterable, Sendable {
         case .prism: FieldLookChoice(primary: .film, partner: .water, mix: 0.35, fold: 6)
         case .weave: FieldLookChoice(primary: .weave, partner: .moire, mix: 0.25)
         case .deep: FieldLookChoice(primary: .depth, partner: .dish, mix: 0.40)
+        case .weltatem: FieldLookChoice(primary: .aurora, partner: .rings, mix: 0.35, fold: 8)
+        case .elbe: FieldLookChoice(primary: .water, partner: .film, mix: 0.24)
+        case .genesis: FieldLookChoice(primary: .dish, partner: .film, mix: 0.42, fold: 6)
+        case .infinity: FieldLookChoice(primary: .rings, partner: .depth, mix: 0.38, fold: 12)
         case .tuning: FieldLookChoice(primary: .moire)
+        }
+    }
+
+    /// Only the ID of an exact world selection can be offered to the film editor.
+    /// Check the stored values before the Field's normal fallback to rings or no fold.
+    public static func directorWorld(storedPattern: String, storedPartner: String, mixPercent: Int,
+                                     storedFold: Int, storedMeter: String) -> String? {
+        guard storedMeter == FieldMeter.off.rawValue,
+              let primary = FieldPattern(rawValue: storedPattern),
+              let partner = FieldPattern(rawValue: storedPartner),
+              (0...100).contains(mixPercent), FieldFold.choices.contains(storedFold) else { return nil }
+        let choice = FieldLookChoice(primary: primary, partner: partner,
+                                     mix: Double(mixPercent) / 100, fold: storedFold)
+        guard let preset = matching(choice) else { return nil }
+        switch preset {
+        case .weltatem, .elbe, .genesis, .infinity: return preset.rawValue
+        default: return nil
         }
     }
 

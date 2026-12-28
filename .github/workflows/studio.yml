@@ -20,15 +20,15 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  XCODE_VERSION: '26.2'
+  XCODE_VERSION: ${{ ((github.ref == 'refs/heads/codex/lambda-convergence-776-xcode27' || github.head_ref == 'codex/lambda-convergence-776-xcode27') && github.repository == 'vibrationalforce/Echoelmusic' && github.event.repository.private == false) && '27.3' || '26.2' }}
 
 jobs:
   # On the internal candidate the actual simulator film must decode before
   # the Studio workflow can pass the TestFlight gate. This job has no ASC key.
   media-export:
-    if: github.ref == 'refs/heads/codex/studio-internal-10107' || github.head_ref == 'codex/studio-internal-10107' || github.ref == 'refs/heads/codex/studio-internal-10106' || github.head_ref == 'codex/studio-internal-10106' || github.ref == 'refs/heads/codex/studio-internal-10105' || github.head_ref == 'codex/studio-internal-10105' || github.ref == 'refs/heads/codex/studio-internal-10104' || github.ref == 'refs/heads/codex/studio-internal-10103' || github.ref == 'refs/heads/codex/studio-video-pads' || github.ref == 'refs/heads/codex/video-pad-performance'
+    if: github.ref == 'refs/heads/codex/studio-internal-10107' || github.head_ref == 'codex/studio-internal-10107' || github.ref == 'refs/heads/codex/studio-internal-10106' || github.head_ref == 'codex/studio-internal-10106' || github.ref == 'refs/heads/codex/studio-internal-10105' || github.head_ref == 'codex/studio-internal-10105' || github.ref == 'refs/heads/codex/studio-internal-10104' || github.ref == 'refs/heads/codex/studio-internal-10103' || github.ref == 'refs/heads/codex/studio-video-pads' || github.ref == 'refs/heads/codex/video-pad-performance' || ((github.ref == 'refs/heads/codex/lambda-convergence-776-xcode27' || github.head_ref == 'codex/lambda-convergence-776-xcode27') && github.repository == 'vibrationalforce/Echoelmusic' && github.event.repository.private == false)
     name: Apple media export and decoded reference (unsigned)
-    runs-on: macos-26
+    runs-on: ${{ ((github.ref == 'refs/heads/codex/lambda-convergence-776-xcode27' || github.head_ref == 'codex/lambda-convergence-776-xcode27') && github.repository == 'vibrationalforce/Echoelmusic' && github.event.repository.private == false) && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -37,7 +37,7 @@ jobs:
           persist-credentials: false
       - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
         with:
-          xcode-version: '26.2'
+          xcode-version: ${{ env.XCODE_VERSION }}
       - uses: ./.github/actions/setup-xcodegen
       - name: Prepare the decoder and identify iOS simulators
         env:
@@ -100,7 +100,7 @@ jobs:
 
   core:
     name: Core + DSP
-    runs-on: macos-26
+    runs-on: ${{ ((github.ref == 'refs/heads/codex/lambda-convergence-776-xcode27' || github.head_ref == 'codex/lambda-convergence-776-xcode27') && github.repository == 'vibrationalforce/Echoelmusic' && github.event.repository.private == false) && 'xcode-27' || 'macos-26' }}
     # The serial macOS job timed out twice on the same sources. Keep all suites
     # and build destinations mandatory, with Engine on its own independent runner.
     timeout-minutes: 60
@@ -226,6 +226,10 @@ jobs:
         run: |
           xcodebuild -version
           swift --version
+          if [ "$XCODE_VERSION" = '27.3' ]; then
+            xcodebuild -version | grep -Fx 'Xcode 27.3'
+            xcrun --sdk iphoneos --show-sdk-version | grep -Fx '27.3'
+          fi
 
       - name: Test (macOS host)
         run: |
@@ -256,7 +260,7 @@ jobs:
 
   engine:
     name: Engine + Audio Unit host
-    runs-on: macos-26
+    runs-on: ${{ ((github.ref == 'refs/heads/codex/lambda-convergence-776-xcode27' || github.head_ref == 'codex/lambda-convergence-776-xcode27') && github.repository == 'vibrationalforce/Echoelmusic' && github.event.repository.private == false) && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 60
     permissions:
       contents: read
@@ -274,6 +278,10 @@ jobs:
         run: |
           xcodebuild -version
           swift --version
+          if [ "$XCODE_VERSION" = '27.3' ]; then
+            xcodebuild -version | grep -Fx 'Xcode 27.3'
+            xcrun --sdk iphoneos --show-sdk-version | grep -Fx '27.3'
+          fi
 
       - name: Test Engine (macOS host)
         run: |
@@ -335,10 +343,10 @@ jobs:
 
   app_simulator:
     name: App simulator (build and launch)
-    runs-on: macos-26
+    runs-on: ${{ ((github.ref == 'refs/heads/codex/lambda-convergence-776-xcode27' || github.head_ref == 'codex/lambda-convergence-776-xcode27') && github.repository == 'vibrationalforce/Echoelmusic' && github.event.repository.private == false) && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 40
     env:
-      MASTERING_SIM: ${{ github.event_name == 'push' && github.ref == 'refs/heads/codex/phase-headroom-776' && github.repository == 'vibrationalforce/Echoelmusic' && github.event.repository.private == false }}
+      MASTERING_SIM: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/codex/phase-headroom-776') || ((github.ref == 'refs/heads/codex/lambda-convergence-776-xcode27' || github.head_ref == 'codex/lambda-convergence-776-xcode27') && github.repository == 'vibrationalforce/Echoelmusic' && github.event.repository.private == false)) && github.repository == 'vibrationalforce/Echoelmusic' && github.event.repository.private == false }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -346,6 +354,16 @@ jobs:
         uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
         with:
           xcode-version: ${{ env.XCODE_VERSION }}
+
+      - name: Confirm exact Apple toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+          xcrun --sdk iphonesimulator --show-sdk-version
+          if [ "$XCODE_VERSION" = '27.3' ]; then
+            xcodebuild -version | grep -Fx 'Xcode 27.3'
+            xcrun --sdk iphonesimulator --show-sdk-version | grep -Fx '27.3'
+          fi
 
       - name: Setup XcodeGen
         uses: ./.github/actions/setup-xcodegen
@@ -539,7 +557,7 @@ jobs:
 
   app_device:
     name: App device (unsigned Release)
-    runs-on: macos-26
+    runs-on: ${{ ((github.ref == 'refs/heads/codex/lambda-convergence-776-xcode27' || github.head_ref == 'codex/lambda-convergence-776-xcode27') && github.repository == 'vibrationalforce/Echoelmusic' && github.event.repository.private == false) && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

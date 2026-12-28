@@ -19,6 +19,7 @@ struct MusicClipsView: View {
     @State private var brief = MusicClipPlan.Brief()
     @State private var fit = VideoExportPlan.Fit.fit
     @State private var field = false
+    @State private var stage = AvatarStage()
     @State private var opening = false
     @State private var arranged = false
     @State private var headphones = false
@@ -54,6 +55,9 @@ struct MusicClipsView: View {
             }
             layerReel.disabled(busy || blocked)
             if reelOptions == nil { settings.disabled(busy) }
+            if MetalField.isAvailable {
+                AvatarStageEditor(stage: $stage, shape: brief.frame).disabled(busy || blocked)
+            }
             if !plan.isEmpty {
                 if current {
                     proposals
@@ -92,6 +96,7 @@ struct MusicClipsView: View {
         .onChange(of: brief) { _, _ in reset() }
         .onChange(of: fit) { _, _ in reset() }
         .onChange(of: field) { _, _ in reset() }
+        .onChange(of: stage) { _, _ in reset() }
         .onChange(of: blocked) { _, value in if value { work?.cancel() } }
         .onChange(of: phase) { _, value in if value == .background { work?.cancel() } }
         .onDisappear { work?.cancel(); reset() }
@@ -352,6 +357,7 @@ struct MusicClipsView: View {
                 message = "Preparing clip \(index + 1) of \(queue.count)…"
                 var options = VideoExport.Options()
                 options.shape = brief.frame
+                options.stage = stage
                 options.fit = fit
                 options.range = clip.range
                 options.loudness = .off
@@ -387,6 +393,12 @@ struct MusicClipReview: View {
     @State private var monitor = VideoMonitor()
     @State private var files: [URL] = []
     @State private var problem: String?
+    @State private var visuals: VisualRequest?
+
+    private struct VisualRequest: Identifiable {
+        let id = UUID()
+        let srt: String
+    }
 
     init(movie: URL, clip: MusicClipPlan.Clip, project: Project, shape: VideoExportPlan.Shape,
          lyrics: (srt: String, vtt: String)? = nil) {
@@ -417,6 +429,13 @@ struct MusicClipReview: View {
             }
             Button("Stop", systemImage: "stop.fill") { monitor.stop() }
             ShareLink("Share MP4", item: movie)
+            Button(clip.cues > 0 ? "Visuals · captions from first 12.8 s" : "Visuals") {
+                monitor.stop()
+                let text = clip.cues > 0 ? Subtitles.srt(for: project, within: clip.range) : ""
+                visuals = VisualRequest(srt: text)
+            }
+            .accessibilityHint("Open a silent visual draft. Only complete captions are offered. The movie and song stay here.")
+            .accessibilityIdentifier("studio.clips.visuals")
             if clip.cues > 0 {
                 if files.isEmpty {
                     Button("Prepare Subtitle Files") { prepareText() }
@@ -429,6 +448,17 @@ struct MusicClipReview: View {
         }
         .onChange(of: phase) { _, next in if next != .active { monitor.stop() } }
         .onDisappear { monitor.stop() }
+        // A push would trigger the parent’s onDisappear and discard its verified previews.
+        .sheet(item: $visuals) { request in
+            NavigationStack {
+                DirectorVisualsView(brief: "", srt: request.srt)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Done") { visuals = nil }
+                        }
+                    }
+            }
+        }
     }
 
     private func prepareText() {

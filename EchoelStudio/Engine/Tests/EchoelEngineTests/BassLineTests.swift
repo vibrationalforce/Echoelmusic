@@ -101,8 +101,63 @@ final class BassLineTests: XCTestCase {
         }
     }
 
+    func testAcidOverlapTiesButTouchingNotesAttackAndMIDIStaysBalanced() throws {
+        func take(_ firstLength: Tick, slide: Double = 0.065) throws -> Project {
+            var project = Project(tempo: 150)
+            let track = TrackID(), clip = ClipID()
+            try Command.addTrack(id: track, name: "Bass", kind: .instrument, index: nil).apply(to: &project)
+            try Command.loadInstrumentPreset(track, name: "Echoel Acid").apply(to: &project)
+            try Command.setInstrumentParameter(track, key: SynthParameter.slide.key.rawValue, value: slide).apply(to: &project)
+            try Command.createClip(track: track, id: clip, name: "Gate", length: bar).apply(to: &project)
+            var notes = [Note(pitch: 36, velocity: 86, start: 0, length: firstLength)]
+            if firstLength < quarter {
+                notes.append(Note(pitch: 36, velocity: 86, start: quarter / 2, length: quarter / 2))
+            }
+            try Command.addNotes(clip, notes).apply(to: &project)
+            try Command.placeClip(track: track, id: PlacementID(), clip: clip, start: 0).apply(to: &project)
+            return project
+        }
+        let tied = try take(quarter * 3 / 4)
+        let lane = try XCTUnwrap(PlaybackPlan(compiling: tied).tracks.first)
+        for events in [lane.events, try XCTUnwrap(lane.clips.first).events] {
+            XCTAssertEqual(events.map(\.kind), [.noteOn(velocity: 86), .noteOff, .noteOn(velocity: 86), .noteOff])
+            XCTAssertEqual(events.map(\.continuesIntoOverlap), [false, true, false, false])
+        }
+        let reference = live(try take(quarter), frames: 28_800, block: 256)
+        let played = live(tied, frames: reference.count, block: 333)
+        XCTAssertTrue(played == reference, "a tied pitch holds through the first physical note-off")
+        XCTAssertTrue(played[15_000..<18_000].contains { abs($0) > 0.001 })
+        XCTAssertTrue(played.suffix(4_000).allSatisfy { abs($0) < 1e-6 })
+        let separate = live(try take(quarter / 2), frames: reference.count, block: 256)
+        XCTAssertFalse(separate == reference)
+        let disabled = live(try take(quarter * 3 / 4, slide: 0), frames: reference.count, block: 256)
+        XCTAssertTrue(disabled == separate)
+    }
+
+    func testJoiningClipsAndReopeningKeepsAcidTiesAndNewAttacksDistinct() throws {
+        for overlap: Tick in [0, 1, quarter / 4] {
+            var song = Project(tempo: 150)
+            let track = TrackID(), clip = ClipID(), merged = ClipID()
+            let first = PlacementID(), second = PlacementID()
+            try Command.addTrack(id: track, name: "Bass", kind: .instrument, index: nil).apply(to: &song)
+            try Command.loadInstrumentPreset(track, name: "Echoel Acid").apply(to: &song)
+            try Command.createClip(track: track, id: clip, name: "Gate", length: bar).apply(to: &song)
+            let note = Note(pitch: 36, velocity: 86, start: 0, length: quarter / 2 + overlap)
+            try Command.addNotes(clip, [note]).apply(to: &song)
+            try Command.placeClip(track: track, id: first, clip: clip, start: 0).apply(to: &song)
+            try Command.placeClip(track: track, id: second, clip: clip, start: quarter / 2).apply(to: &song)
+            let before = live(song, frames: 28_800, block: 256)
+            try Command.consolidatePlacements(track: track, [second, first], clip: merged).apply(to: &song)
+            let reopened = try ProjectCodec.decode(ProjectCodec.encode(song))
+            let lane = try XCTUnwrap(PlaybackPlan(compiling: reopened).tracks.first)
+            XCTAssertEqual(lane.events.filter(\.continuesIntoOverlap).count, overlap > 0 ? 1 : 0)
+            XCTAssertEqual(lane.events, try XCTUnwrap(lane.clips.first).events)
+            XCTAssertTrue(before == live(reopened, frames: before.count, block: 333))
+        }
+    }
+
     func testABassLinePlaysTheSameLiveAndInTheExport() throws {
-        for preset in ["808 Glide", "Reese Bass", "Pocket Pulse"] {
+        for preset in ["808 Glide", "Reese Bass", "Pocket Pulse", "Echoel Acid"] {
             let project = try line(preset)
             let export = OfflineRender.render(project, sampleRate: rate, tailSeconds: 0.5, ringOutSeconds: 0)
             let played = live(project, frames: export.frameCount, block: 333)
@@ -113,7 +168,7 @@ final class BassLineTests: XCTestCase {
     }
 
     func testABassLineDoesNotClick() throws {
-        for preset in ["808 Glide", "Reese Bass", "Pocket Pulse"] {
+        for preset in ["808 Glide", "Reese Bass", "Pocket Pulse", "Echoel Acid"] {
             let out = live(try line(preset), frames: 96_000, block: 256)
             XCTAssertGreaterThan(out.map { abs($0) }.max() ?? 0, 0.02, preset)
             let clicks = ClickDetector().clicks(in: out)

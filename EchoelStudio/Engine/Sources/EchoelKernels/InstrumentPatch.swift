@@ -60,6 +60,7 @@ extension SynthParameter.Name {
             case 8: patch.engine = .pluck
             case 9: patch.engine = .wavetable
             case 10: patch.engine = .texture
+            case 11: patch.engine = .acid
             default: patch.engine = .classic
             }
         case .character: patch.character = v
