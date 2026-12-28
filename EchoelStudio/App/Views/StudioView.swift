@@ -1614,7 +1614,6 @@ struct SongMenu: View {
                     .accessibilityHint("Includes saved movement control curves in the shared project. Other recorded body sources stay out.")
                     .disabled(documents.isExporting)
                 }
-                // Every sound, video and picture the device holds for Echoel, to hear and place (Recovery 7).
                 Button("Browser…", systemImage: "square.grid.2x2") { router.sheet = .browser }
                     .accessibilityIdentifier("studio.song.mediaBrowser")
                 // A Standard MIDI File as new instrument tracks; an empty song takes its tempo and meter.
