@@ -268,6 +268,12 @@ private struct MusicClipReview: View {
     @State private var monitor = VideoMonitor()
     @State private var files: [URL] = []
     @State private var problem: String?
+    @State private var visuals: VisualRequest?
+
+    private struct VisualRequest: Identifiable {
+        let id = UUID()
+        let srt: String
+    }
 
     init(movie: URL, clip: MusicClipPlan.Clip, project: Project, shape: VideoExportPlan.Shape) {
         self.movie = movie
@@ -296,6 +302,13 @@ private struct MusicClipReview: View {
             }
             Button("Stop", systemImage: "stop.fill") { monitor.stop() }
             ShareLink("Share MP4", item: movie)
+            Button(clip.cues > 0 ? "Visuals · captions from first 12.8 s" : "Visuals") {
+                monitor.stop()
+                let text = clip.cues > 0 ? Subtitles.srt(for: project, within: clip.range) : ""
+                visuals = VisualRequest(srt: text)
+            }
+            .accessibilityHint("Open a silent visual draft. Only complete captions are offered. The movie and song stay here.")
+            .accessibilityIdentifier("studio.clips.visuals")
             if clip.cues > 0 {
                 if files.isEmpty {
                     Button("Prepare Subtitle Files") { prepareText() }
@@ -308,6 +321,17 @@ private struct MusicClipReview: View {
         }
         .onChange(of: phase) { _, next in if next != .active { monitor.stop() } }
         .onDisappear { monitor.stop() }
+        // A push would trigger the parent’s onDisappear and discard its verified previews.
+        .sheet(item: $visuals) { request in
+            NavigationStack {
+                DirectorVisualsView(brief: "", srt: request.srt)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Done") { visuals = nil }
+                        }
+                    }
+            }
+        }
     }
 
     private func prepareText() {

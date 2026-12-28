@@ -10,7 +10,7 @@ struct AvatarStageEditor: View {
     var shape: VideoExportPlan.Shape = .vertical
     var focus: Binding<Int>? = nil
     // Fixed-frame guide only. Music Clips intentionally conforms paths to bars.
-    var shotFrames: [Int]? = nil
+    var guide: MotionGuide? = nil
     @State private var localSelection = 0
     private var selected: Int {
         get { focus?.wrappedValue ?? localSelection }
@@ -23,12 +23,9 @@ struct AvatarStageEditor: View {
     @State private var feedback = ""
 
     private func fits(_ candidate: AvatarStage) -> Bool {
-        guard let shotFrames else { return true }
-        guard shotFrames.count == candidate.shots.count else { return false }
-        return candidate.shots.indices.allSatisfy { i in
-            guard let track = candidate.shots[i].track else { return true }
-            return track.frames == shotFrames[i]
-        }
+        guard var candidateGuide = guide else { return true }
+        candidateGuide.stage = candidate
+        return candidateGuide.isValid
     }
 
     private func canSwap(with index: Int) -> Bool {
@@ -47,6 +44,16 @@ struct AvatarStageEditor: View {
             if stage.enabled {
                 direction
                 if stage.shots.count == 4, stage.shots.indices.contains(selected) {
+                    if stage.isValid, fits(stage) {
+                        DisclosureGroup("Shorts · direction and 3D view") {
+                            AvatarPlanReview(source: stage, shape: shape, guide: guide) { next in
+                                guard next.isValid, fits(next) else { return }
+                                previous = stage
+                                stage = next
+                                selected = 0
+                            }
+                        }
+                    }
                     storyboard
                     if focus == nil {
                         AvatarRehearsal(stage: stage, index: selected, shape: shape, tempo: store.project.tempo)
@@ -112,7 +119,7 @@ struct AvatarStageEditor: View {
                 let shot = stage.shots[i]
                 Button { selected = i } label: {
                     VStack(spacing: Theme.Space.xs) {
-                        AvatarStill(stage: stage, shape: shape, index: i, fraction: 0.32)
+                        AvatarStill(stage: stage, shape: shape, index: i, fraction: 0.32, guide: guide)
                             .frame(height: 76)
                         Text("\(i + 1)").font(.headline)
                     }
@@ -244,6 +251,138 @@ struct AvatarStageEditor: View {
     }
 }
 
+/// Horizontal paging and direct buttons operate a private preview. Only the
+/// explicit apply action replaces staging in the song or fixed-frame guide.
+private struct AvatarPlanReview: View {
+    let source: AvatarStage
+    let shape: VideoExportPlan.Shape
+    let guide: MotionGuide?
+    let apply: (AvatarStage) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var choice = ""
+    @State private var page: Int? = 0
+    @State private var inspect = false
+    @State private var degrees = 0.0
+    @State private var fraction = 0.32
+
+    var body: some View {
+        let options = source.shortPlans()
+        let plan = options.first { $0.name == choice }
+        let shown = plan?.stage ?? source
+        let index = min(3, max(0, page ?? 0))
+        VStack(alignment: .leading, spacing: Theme.Space.xs) {
+            Picker("Compare direction", selection: $choice) {
+                Text("Original").tag("")
+                ForEach(options, id: \.name) { option in
+                    Text(option.name).tag(option.name)
+                }
+            }
+            .pickerStyle(.menu)
+            .frame(minHeight: Theme.Size.touch)
+            .accessibilityIdentifier("studio.avatar.direction")
+            if let plan {
+                Text("Difference · \(plan.difference) of 24. A new camera counts 3, movement 2 and prop 1 per shot.")
+                    .font(.footnote)
+            } else {
+                Text("Concept keywords guide movement and props. The most different sequence comes first. Swipe through the four shots.")
+                    .font(.footnote)
+            }
+            strip(shown)
+            Stepper("Shot \(index + 1) of 4", value: Binding(
+                get: { index }, set: { page = $0 }
+            ), in: 0...3)
+            .frame(minHeight: Theme.Size.touch)
+            let shot = shown.shots[index]
+            Text("\(shot.camera.title) · \(shot.move.title) · \(shot.prop.title) · Take \(shot.take.title)")
+            Text(explanation(shot.camera)).font(.footnote)
+            positionControl(index)
+            Toggle("Inspect from another angle", isOn: $inspect)
+                .frame(minHeight: Theme.Size.touch)
+            if inspect {
+                Text("View angle · \(Int(degrees))°").monospacedDigit()
+                Slider(value: $degrees, in: -70...70, step: 1)
+                    .frame(minHeight: Theme.Size.touch)
+                    .accessibilityLabel("Inspection angle")
+                    .accessibilityValue("\(Int(degrees)) degrees")
+                Text("Turn the view to see how nearer parts move against the background. Only the preview angle changes.")
+                    .font(.footnote)
+                if shown.performer == .stack {
+                    Text("Stack builds each limb from seven depth slices. The visor sits in front of nine helmet layers.")
+                        .font(.footnote)
+                }
+            }
+            if let plan {
+                Button("Use all four shots · \(plan.name)") {
+                    apply(plan.stage)
+                    choice = ""
+                    inspect = false
+                }
+                .frame(minHeight: Theme.Size.touch)
+                .buttonStyle(.borderless)
+                .accessibilityHint("Keep your notes, performer and paths. Restore previous setup reverses this edit.")
+                .accessibilityIdentifier("studio.avatar.applyDirection")
+            }
+        }
+        .onChange(of: source) { _, _ in choice = "" }
+    }
+
+    @ViewBuilder private func positionControl(_ index: Int) -> some View {
+        if let guide {
+            let span = guide.frames(for: index)
+            if span.count > 1, let frame = guide.reviewFrame(for: index, fraction: fraction) {
+                let last = Double(span.count - 1)
+                Slider(value: Binding(
+                    get: { Double(frame - span.lowerBound) },
+                    set: { fraction = $0 / last }
+                ), in: 0...last, step: 1)
+                .frame(minHeight: Theme.Size.touch)
+                .accessibilityLabel("Guide frame")
+                .accessibilityValue("\(frame + 1) of \(guide.frameCount)")
+                Text("Frame \(frame + 1) · shot frames \(span.lowerBound + 1)–\(span.upperBound) · \(guide.bars) bars at \(guide.bpm) BPM")
+                    .font(.footnote).monospacedDigit()
+            }
+        } else {
+            Slider(value: $fraction, in: 0...0.999)
+                .frame(minHeight: Theme.Size.touch)
+                .accessibilityLabel("Illustrative shot position")
+                .accessibilityValue("\(Int(fraction * 100)) percent")
+            Text("Pose study · two illustrative bars per shot. The final cut follows your song.")
+                .font(.footnote)
+        }
+    }
+
+    private func strip(_ stage: AvatarStage) -> some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 0) {
+                ForEach(stage.shots.indices, id: \.self) { i in
+                    AvatarStill(stage: stage, shape: shape, index: i, fraction: fraction, guide: guide,
+                                inspectionDegrees: inspect ? degrees : nil)
+                        .frame(height: 210)
+                        .containerRelativeFrame(.horizontal)
+                        .scrollTransition(.interactive, axis: .horizontal) { [reduceMotion] view, phase in
+                            view.scaleEffect(reduceMotion || phase.isIdentity ? 1 : 0.9)
+                        }
+                        .id(i)
+                        .accessibilityHidden(true)
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.paging)
+        .scrollPosition(id: $page)
+        .scrollIndicators(.hidden)
+    }
+
+    private func explanation(_ camera: AvatarStage.Camera) -> String {
+        switch camera {
+        case .wide: return "Wide keeps the full movement and foot contacts in view."
+        case .arc: return "Arc turns around the performer. The shoulder nearest the camera changes across the shot."
+        case .push: return "Push moves closer while lifting the focus from the body toward the face."
+        case .portrait: return "Portrait holds attention on the helmet. Check the edges before exporting."
+        }
+    }
+}
+
 /// Two silent, illustrative 4/4 bars per shot at the initial project tempo. The clock stays inside this leaf.
 private struct AvatarRehearsal: View {
     let stage: AvatarStage
@@ -312,14 +451,23 @@ private struct AvatarStill: View {
     let shape: VideoExportPlan.Shape
     let index: Int
     let fraction: Double
+    var guide: MotionGuide? = nil
+    var inspectionDegrees: Double? = nil
 
     var body: some View {
-        let localBeat = (fraction * 8).truncatingRemainder(dividingBy: 1)
-        let progress = (Double(index) + fraction) / 4
         Canvas { canvas, size in
             canvas.withCGContext { context in
-                AvatarDrawing.draw(stage, progress: progress, beat: localBeat,
-                                   level: 0.3 + 0.5 * (1 - localBeat), in: context, size: size)
+                if let guide {
+                    guard let frame = guide.reviewFrame(for: index, fraction: fraction) else { return }
+                    AvatarDrawing.paint(stage, guide.moment(at: frame), in: context, size: size,
+                                        inspectionDegrees: inspectionDegrees)
+                } else {
+                    let localBeat = (fraction * 8).truncatingRemainder(dividingBy: 1)
+                    let progress = (Double(index) + fraction) / 4
+                    AvatarDrawing.draw(stage, progress: progress, beat: localBeat,
+                                       level: 0.3 + 0.5 * (1 - localBeat), in: context, size: size,
+                                       inspectionDegrees: inspectionDegrees)
+                }
             }
         }
         .aspectRatio(CGFloat(shape.width) / CGFloat(shape.height), contentMode: .fit)

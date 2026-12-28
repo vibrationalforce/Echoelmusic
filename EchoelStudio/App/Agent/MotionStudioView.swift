@@ -19,6 +19,7 @@ private struct MotionSheet: FileDocument {
 }
 
 struct MotionStudioView: View {
+    let filmBrief: String
     @Environment(AudioEngine.self) private var engine
     @Environment(ProjectStore.self) private var store
     @Environment(RecordController.self) private var recording
@@ -40,6 +41,11 @@ struct MotionStudioView: View {
     @State private var renderedShot: Int?
     @State private var progress = 0.0
     @State private var token = UUID()
+
+    init(reviewing plan: MotionGuide? = nil, filmBrief: String = "") {
+        self.filmBrief = filmBrief
+        _pending = State(initialValue: plan)
+    }
 
     private var blocked: Bool {
         recording.isRecording || recording.isCommitting || streaming?.isOn == true ||
@@ -77,8 +83,14 @@ struct MotionStudioView: View {
                     Text(summary(guide)).font(.footnote).monospacedDigit()
                 }
                 settings
-                AvatarStageEditor(stage: $guide.stage, shape: guide.aspect.shape, focus: $focus,
-                                  shotFrames: (0..<4).map { guide.frames(for: $0).count })
+                if guide.stage.concept.isEmpty, !filmBrief.isEmpty, filmBrief.utf8.count <= 1280 {
+                    Button("Use the opening of the film brief as the concept") {
+                        guide.stage.concept = filmBrief
+                    }
+                    .frame(minHeight: Theme.Size.touch)
+                    .accessibilityHint("Copy up to 160 characters for local shot planning. This text stays out of the motion file.")
+                }
+                AvatarStageEditor(stage: $guide.stage, shape: guide.aspect.shape, focus: $focus, guide: guide)
                     .id(editorID)
             }
             .disabled(work != nil || pending != nil || blocked)

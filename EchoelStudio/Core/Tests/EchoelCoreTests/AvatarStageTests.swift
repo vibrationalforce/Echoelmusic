@@ -91,6 +91,93 @@ final class AvatarStageTests: XCTestCase {
         XCTAssertEqual(AvatarScene.suggestedCut(stage, shape: .vertical), stage)
     }
 
+    func testLocalDirectionIsDeterministicAndKeepsTheArtistsData() throws {
+        var stage = AvatarStage()
+        XCTAssertTrue(stage.shortPlans().isEmpty)
+        stage.enabled = true
+        stage.concept = "Flight Home"
+        stage.performer = .stack
+        stage.shots[2].note = "Leave this here"
+        stage.shots[2].track = .init(target: .camera, frames: 96, keys: [[0, 0, 0], [95, 10_000, 900]])
+        let plans = stage.shortPlans()
+        XCTAssertEqual(plans, stage.shortPlans())
+        XCTAssertEqual(plans.map(\.name), ["Flut", "Signal", "Drift"])
+        XCTAssertEqual(plans.map(\.difference), [22, 20, 17])
+        XCTAssertEqual(Set(plans.map { $0.stage.shots }).count, 3)
+        for plan in plans {
+            XCTAssertTrue(plan.stage.isValid)
+            XCTAssertEqual(plan.stage.concept, stage.concept)
+            XCTAssertEqual(plan.stage.performer, .stack)
+            XCTAssertEqual(plan.stage.shots.map(\.note), stage.shots.map(\.note))
+            XCTAssertEqual(plan.stage.shots.map(\.track), stage.shots.map(\.track))
+            let repeated = try XCTUnwrap(plan.stage.shortPlans().first { $0.name == plan.name })
+            XCTAssertNotEqual(repeated.stage.shots.map(\.move), plan.stage.shots.map(\.move))
+        }
+        let first = try XCTUnwrap(plans.first).stage
+        XCTAssertEqual(first.shots.map(\.move), [.conduct, .rise, .sway, .step])
+        XCTAssertEqual(first.shots.map(\.camera), [.push, .portrait, .wide, .arc])
+        XCTAssertEqual(first.shots.map(\.prop), [.halo, .ribbons, .none, .moons])
+        XCTAssertEqual(first.shots.map(\.take), [.c, .a, .b, .a])
+        stage.shots.removeLast()
+        XCTAssertTrue(stage.shortPlans().isEmpty)
+    }
+
+    func testReviewSliderRoundTripsEveryFrameAtUnevenCuts() throws {
+        var guide = MotionGuide()
+        XCTAssertNil(guide.reviewFrame(for: -1, fraction: 0))
+        XCTAssertNil(guide.reviewFrame(for: 4, fraction: 0))
+        XCTAssertNil(guide.reviewFrame(for: 0, fraction: .nan))
+        for bars in [4, 8, 16] {
+            guide.bars = bars
+            for bpm in [40, 111, 150, 239, 240] {
+                guide.bpm = bpm
+                for i in 0..<4 {
+                    let span = guide.frames(for: i)
+                    for n in span {
+                        let f = Double(n - span.lowerBound) / Double(span.count - 1)
+                        let frame = try XCTUnwrap(guide.reviewFrame(for: i, fraction: f))
+                        XCTAssertEqual(frame, n)
+                        XCTAssertEqual(guide.moment(at: frame).index, i)
+                    }
+                }
+            }
+        }
+    }
+
+    func testStackMotionBridgeAndOrbitStayIndependent() throws {
+        let wire = """
+        {"kind":"echoel.motion.v1","bpm":150,"bars":8,"fps":30,"aspect":"9:16","quality":"hd","performer":"stack","strength":78,
+         "shots":[{"move":"conduct","camera":"push","prop":"halo","take":"c"},
+                  {"move":"rise","camera":"portrait","prop":"ribbons","take":"a"},
+                  {"move":"sway","camera":"wide","prop":"none","take":"b"},
+                  {"move":"step","camera":"arc","prop":"moons","take":"a"}]}
+        """
+        let plan = try MotionGuide.read(Data(wire.utf8))
+        var local = MotionGuide()
+        local.stage.performer = .stack
+        local.stage.concept = "Flight Home"
+        local.quality = .hd
+        local.stage = try XCTUnwrap(local.stage.shortPlans().first).stage
+        XCTAssertEqual(try local.encoded(), try plan.encoded())
+        XCTAssertEqual(plan.frameCount, 384)
+        var original = plan
+        original.stage.performer = .tide
+        for i in 0..<4 {
+            XCTAssertNotEqual(original.cacheKey(for: i), plan.cacheKey(for: i))
+            let time = plan.moment(at: i * 96 + 32)
+            let reference = AvatarScene.paths(for: plan.stage, at: time)
+            XCTAssertNotEqual(reference, AvatarScene.paths(for: original.stage, at: time))
+            let left = AvatarScene.inspection(plan.stage, at: time, degrees: -70)
+            let right = AvatarScene.inspection(plan.stage, at: time, degrees: 70)
+            XCTAssertFalse(left.isEmpty)
+            XCTAssertNotEqual(left, right)
+            XCTAssertEqual(right, AvatarScene.inspection(plan.stage, at: time, degrees: 900))
+            XCTAssertTrue(AvatarScene.inspection(plan.stage, at: time, degrees: .nan).isEmpty)
+            XCTAssertEqual(reference, AvatarScene.paths(for: plan.stage, at: time))
+        }
+        XCTAssertEqual(try MotionGuide.read(plan.encoded()), plan)
+    }
+
     func testEveryPerformerArcAndTakeProducesFiniteBoundedPaths() {
         var stage = AvatarStage()
         stage.enabled = true

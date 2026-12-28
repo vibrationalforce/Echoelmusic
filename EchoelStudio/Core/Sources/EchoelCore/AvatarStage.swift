@@ -8,7 +8,7 @@ public struct AvatarStage: Hashable, Codable, Sendable {
         public var title: String { rawValue.capitalized }
     }
     public enum Performer: String, CaseIterable, Codable, Sendable {
-        case tide, ember, prism
+        case tide, ember, prism, stack
         public var title: String { rawValue.capitalized }
     }
     public enum Move: String, CaseIterable, Codable, Sendable {
@@ -112,6 +112,59 @@ public struct AvatarStage: Hashable, Codable, Sendable {
                      Shot(.conduct, .arc, .moons), Shot(.step, .wide, .ribbons)]
         }
         for i in shots.indices where old.indices.contains(i) { shots[i].note = old[i].note }
+    }
+
+    /// Staging alternatives keep paths attached to their original shot lengths.
+    /// Rank by edit distance, not by predictions of audience response.
+    public struct Proposal: Equatable, Sendable {
+        public let name: String
+        public let difference: Int
+        public let stage: AvatarStage
+    }
+
+    private var motif: (move: Int, prop: Int) {
+        let text = concept.lowercased()
+        func matches(_ terms: [String]) -> Bool { terms.contains { text.contains($0) } }
+        if matches(["unterwasser", "tauch", "underwater", "tiefsee", "korall"]) { return (1, 3) }
+        if matches(["flug", "flieg", "start", "flight", "fly", "flügel"]) { return (3, 1) }
+        if matches(["raumklang", "spatial", "audio", "klang", "beat", "bass"]) { return (2, 2) }
+        if matches(["hafen", "hamburg", "kran", "brücke", "container", "harbou", "harbor"]) { return (1, 1) }
+        if matches(["elbe", "bille", "wasser", "fluss", "welle", "meer", "tide", "sea", "river"]) { return (0, 2) }
+        return (0, 0)
+    }
+
+    public func shortPlans() -> [Proposal] {
+        guard enabled, isValid else { return [] }
+        let offset = motif
+        func plan(_ name: String, _ cameras: [Camera], _ moves: [Move],
+                  _ props: [Prop], _ takes: [Take]) -> Proposal {
+            var next = self
+            let sameCameras = shots.indices.filter { shots[$0].camera == cameras[$0] }.count
+            let sameMoves = shots.indices.filter { shots[$0].move == moves[($0 + offset.move) % 4] }.count
+            let rotation = offset.move + (sameCameras >= 3 && sameMoves >= 3 ? 1 : 0)
+            var difference = 0
+            for i in shots.indices {
+                var shot = shots[i]
+                shot.camera = cameras[i]
+                shot.move = moves[(i + rotation) % 4]
+                shot.prop = props[(i + offset.prop) % 4]
+                shot.take = takes[i]
+                if shot.camera != shots[i].camera { difference += 3 }
+                if shot.move != shots[i].move { difference += 2 }
+                if shot.prop != shots[i].prop { difference += 1 }
+                next.shots[i] = shot
+            }
+            return Proposal(name: name, difference: difference, stage: next)
+        }
+        let plans = [
+            plan("Drift", [.wide, .arc, .push, .portrait], [.sway, .step, .conduct, .rise],
+                 [.none, .ribbons, .halo, .moons], [.a, .b, .a, .c]),
+            plan("Signal", [.portrait, .wide, .arc, .push], [.conduct, .rise, .sway, .step],
+                 [.halo, .none, .moons, .ribbons], [.b, .c, .a, .b]),
+            plan("Flut", [.push, .portrait, .wide, .arc], [.rise, .sway, .step, .conduct],
+                 [.moons, .halo, .ribbons, .none], [.c, .a, .b, .a])
+        ]
+        return plans.sorted { $0.difference > $1.difference }
     }
 
     public var isValid: Bool {

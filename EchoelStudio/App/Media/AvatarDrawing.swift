@@ -7,12 +7,13 @@ import Foundation
 /// Rasterize identical paths on the editor canvas and on the completed Metal frame.
 enum AvatarDrawing {
     static func draw(_ stage: AvatarStage, progress: Double, beat: Double, level: Double,
-                     in context: CGContext, size: CGSize) {
+                     in context: CGContext, size: CGSize, inspectionDegrees: Double? = nil) {
         let moment = AvatarStage.Moment(progress: progress, beat: beat, level: level)
-        paint(stage, moment, in: context, size: size)
+        paint(stage, moment, in: context, size: size, inspectionDegrees: inspectionDegrees)
     }
 
-    static func paint(_ stage: AvatarStage, _ moment: AvatarStage.Moment, in context: CGContext, size: CGSize) {
+    static func paint(_ stage: AvatarStage, _ moment: AvatarStage.Moment, in context: CGContext, size: CGSize,
+                      inspectionDegrees: Double? = nil) {
         context.saveGState()
         defer { context.restoreGState() }
         let scale = min(size.width / 800, size.height / 1080)
@@ -20,7 +21,9 @@ enum AvatarDrawing {
         context.scaleBy(x: scale, y: scale)
         context.setLineJoin(.round)
         context.setLineCap(.round)
-        for path in AvatarScene.paths(for: stage, at: moment) {
+        let paths = inspectionDegrees.map { AvatarScene.inspection(stage, at: moment, degrees: $0) }
+            ?? AvatarScene.paths(for: stage, at: moment)
+        for path in paths {
             guard let first = path.points.first else { continue }
             let r = CGFloat((path.rgb >> 16) & 255) / 255
             let g = CGFloat((path.rgb >> 8) & 255) / 255

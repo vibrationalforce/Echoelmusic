@@ -1,5 +1,10 @@
+import EchoelCore
+import Foundation
 import SwiftUI
 import WebKit
+#if ECHOEL_MEDIA_ACCEPTANCE && targetEnvironment(simulator)
+import UIKit
+#endif
 
 struct StreamMonitorShare: View {
     var body: some View {
@@ -45,6 +50,14 @@ struct AssistantMonitorView: View {
     }
 }
 
+/// Each bundled tool gets a fresh configuration. Never share script handlers,
+/// navigation delegates or page stores between the monitor and the film editor.
+@MainActor private func localToolConfiguration() -> WKWebViewConfiguration {
+    let configuration = WKWebViewConfiguration()
+    configuration.websiteDataStore = .nonPersistent()
+    return configuration
+}
+
 private struct LocalToolPage: UIViewRepresentable {
     let file: URL
 
@@ -53,9 +66,7 @@ private struct LocalToolPage: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(owner: self) }
 
     func makeUIView(context: Context) -> WKWebView {
-        let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .nonPersistent()
-        let view = WKWebView(frame: .zero, configuration: configuration)
+        let view = WKWebView(frame: .zero, configuration: localToolConfiguration())
         view.navigationDelegate = context.coordinator
         view.loadFileURL(file, allowingReadAccessTo: file)
         return view
@@ -80,3 +91,235 @@ private struct LocalToolPage: UIViewRepresentable {
         }
     }
 }
+
+/// The film editor accepts exactly one bundled page. It cannot inherit the
+/// monitor's link handling or forward a media URL to another application.
+struct DirectorVisualPage: UIViewRepresentable {
+    let brief, srt: String
+    let active, hold: Bool
+    @Binding var output: DirectorVisualFile?
+    @Binding var problem: String
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let config = localToolConfiguration()
+        config.preferences.javaScriptCanOpenWindowsAutomatically = false
+        config.mediaTypesRequiringUserActionForPlayback = .all
+        config.userContentController.addScriptMessageHandler(context.coordinator, contentWorld: .page, name: "filmFile")
+        let view = WKWebView(frame: .zero, configuration: config)
+        view.navigationDelegate = context.coordinator
+        view.allowsLinkPreview = false
+        view.allowsBackForwardNavigationGestures = false
+        if let page = context.coordinator.page {
+            view.loadFileURL(page, allowingReadAccessTo: page)
+        } else {
+            Task { @MainActor in problem = "The local Visuals page is missing." }
+        }
+        return view
+    }
+
+    func updateUIView(_ view: WKWebView, context: Context) {
+        context.coordinator.update(self, in: view)
+    }
+
+    static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
+        view.configuration.userContentController.removeScriptMessageHandler(forName: "filmFile", contentWorld: .page)
+        view.navigationDelegate = nil
+        view.stopLoading()
+        coordinator.close()
+    }
+
+    @MainActor final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandlerWithReply {
+        let page = Bundle.main.url(forResource: "DirectorVisuals", withExtension: "html")?.standardizedFileURL
+        private let receiver = DirectorFileReceiver()
+        private var owner: DirectorVisualPage
+        private var loading = true
+        private var ready = false
+        private var closed = false
+        private var receiving = false
+
+        init(_ owner: DirectorVisualPage) { self.owner = owner }
+
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+            guard loading, !closed, let page, action.targetFrame?.isMainFrame == true,
+                  action.request.url?.standardizedFileURL == page else { return .cancel }
+            loading = false
+            return .allow
+        }
+
+        // This is the app's own Subtitles.srt output, ordered and zero-padded.
+        // Do not truncate a phrase or pass captions belonging to the next shot.
+        private func excerpt(_ srt: String) -> String {
+            let limit = Subtitles.timestamp(12_800, separator: ",")
+            var result = ""
+            for block in srt.components(separatedBy: "\n\n") where !block.isEmpty {
+                let lines = block.split(separator: "\n")
+                guard lines.count >= 3, let end = lines[1].split(separator: " ").last,
+                      String(end) <= limit else { break }
+                result += block + "\n\n"
+                if result.utf8.count > 65_536 {
+                    owner.problem = "Too many captions for this draft. Use a shorter excerpt."
+                    return ""
+                }
+            }
+            return result
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            guard !closed, let page, webView.url?.standardizedFileURL == page else { return }
+            let args: [String: Any] = ["brief": String(owner.brief.prefix(1_200)), "srt": excerpt(owner.srt), "hold": owner.hold]
+            // Only literal program text. All user data crosses as WebKit arguments.
+            ready = true
+            webView.callAsyncJavaScript("await window.echoelStart(brief,srt,hold); return true", arguments: args, in: nil, in: .page) {
+                [weak self, weak webView] result in
+                if case .failure = result {
+                    webView?.isHidden = true
+                    self?.failed()
+                }
+            }
+        }
+
+        func update(_ next: DirectorVisualPage, in webView: WKWebView) {
+            let previous = owner
+            owner = next
+            if previous.active && !next.active { Task { await receiver.abort() } }
+            guard ready, !closed, previous.hold != next.hold else { return }
+            webView.callAsyncJavaScript("await window.echoelHold(hold); return true", arguments: ["hold": next.hold], in: nil, in: .page) {
+                [weak self, weak webView] result in
+                if case .failure = result {
+                    webView?.isHidden = true
+                    self?.failed()
+                }
+            }
+        }
+
+        func userContentController(_ controller: WKUserContentController,
+                                   didReceive message: WKScriptMessage) async -> (Any?, String?) {
+            guard ready, !closed, owner.active, !receiving, message.name == "filmFile",
+                  message.frameInfo.isMainFrame, let page,
+                  message.webView?.url?.standardizedFileURL == page else { return (nil, "Export unavailable.") }
+            receiving = true
+            defer { receiving = false }
+            do {
+                if let file = try await receiver.receive(message.body), !closed {
+                    owner.output = file
+                    owner.problem = ""
+                }
+                return (true, nil)
+            } catch {
+                await receiver.abort()
+                if !closed { owner.problem = "Export interrupted or invalid. Any previous completed export is unchanged." }
+                return (nil, "Invalid or interrupted export.")
+            }
+        }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed() }
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed() }
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { failed() }
+
+        private func failed() {
+            guard !closed else { return }
+            ready = false
+            owner.problem = "Visuals stopped. Close the editor and reopen it to try again."
+            Task { await receiver.abort() }
+        }
+
+        func close() {
+            closed = true
+            Task { await receiver.close() }
+        }
+    }
+}
+
+#if ECHOEL_MEDIA_ACCEPTANCE && targetEnvironment(simulator)
+/// The media probe hosts the actual view and observes two transfers.
+/// This entry point is absent from both shipping and ordinary debug builds.
+extension DirectorVisualPage {
+    @MainActor private final class ResultBox {
+        var file: DirectorVisualFile?
+        var problem = ""
+    }
+
+    @MainActor static func runFilmProbe() async throws {
+        let box = ResultBox()
+        let editor = DirectorVisualPage(brief: "Flight Home", srt: "", active: true, hold: true,
+            output: Binding(get: { box.file }, set: { box.file = $0 }),
+            problem: Binding(get: { box.problem }, set: { box.problem = $0 }))
+        let host = UIHostingController(rootView: editor)
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
+              let root = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController else {
+            throw CocoaError(.fileReadUnknown)
+        }
+        root.addChild(host)
+        host.view.frame = root.view.bounds
+        root.view.addSubview(host.view)
+        host.didMove(toParent: root)
+        defer {
+            host.willMove(toParent: nil)
+            host.view.removeFromSuperview()
+            host.removeFromParent()
+        }
+        @MainActor func surface(_ node: UIView) -> WKWebView? {
+            if let web = node as? WKWebView { return web }
+            for child in node.subviews {
+                if let web = surface(child) { return web }
+            }
+            return nil
+        }
+        @MainActor func run(_ script: String, on web: WKWebView) async throws -> String {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<String, Error>) in
+                web.evaluateJavaScript(script) { result, error in
+                    if let error { continuation.resume(throwing: error) }
+                    else if let result = result as? String { continuation.resume(returning: result) }
+                    else { continuation.resume(throwing: CocoaError(.fileReadCorruptFile)) }
+                }
+            }
+        }
+        @MainActor func receive(_ filename: String) async throws -> DirectorVisualFile {
+            for _ in 0..<150 {
+                if !box.problem.isEmpty { throw CocoaError(.fileWriteUnknown) }
+                if let file = box.file, file.url.lastPathComponent == filename { return file }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            throw CocoaError(.fileReadUnknown)
+        }
+        var ready: WKWebView?
+        for _ in 0..<150 {
+            if !box.problem.isEmpty { throw CocoaError(.fileReadUnknown) }
+            if let web = surface(host.view), !web.isLoading, web.url?.isFileURL == true,
+               try await run("document.getElementById('ecBriefD')?.value || ''", on: web) == "Flight Home" {
+                ready = web
+                break
+            }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        guard let web = ready else { throw CocoaError(.fileReadUnknown) }
+        guard try await run(FilmDirectorAcceptance.exercise, on: web) == "scroll-requested" else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        let page = try await receive("Echoel-Scrollfilm.html")
+        let html = try String(contentsOf: page.url, encoding: .utf8)
+        guard html.contains("connect-src 'none'"), html.contains(#""look":"stack""#) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        // Await the native reply before starting the next transfer.
+        var transferDone = false
+        for _ in 0..<100 {
+            if try await run("document.getElementById('ecStatus').textContent", on: web).hasPrefix("Bereit.") {
+                transferDone = true
+                break
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        guard transferDone else { throw CocoaError(.fileWriteUnknown) }
+        _ = try await run("document.getElementById('ecMotionD').click(); 'motion-requested'", on: web)
+        let motion = try await receive("Echoel-Motion.json")
+        guard let plan = motion.motion, plan.stage.performer == .stack,
+              plan.frameCount == 384, plan.stage.shots.count == 4 else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        print("Film Director WKWebView verified three proposals, orbit, stack, cuts, scroll HTML and Motion Guide.")
+    }
+}
+#endif

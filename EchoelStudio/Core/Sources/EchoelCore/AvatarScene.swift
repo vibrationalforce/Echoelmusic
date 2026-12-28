@@ -21,6 +21,16 @@ public enum AvatarScene {
         return rig.paths
     }
 
+    /// Orbit the same pose for inspection without altering the shot, timing,
+    /// saved camera or cache key. Keep the front-facing cutouts in view.
+    public static func inspection(_ stage: AvatarStage, at moment: AvatarStage.Moment, degrees: Double) -> [Path] {
+        guard stage.enabled, stage.isValid, degrees.isFinite else { return [] }
+        var rig = Rig(stage: stage, time: moment)
+        rig.angle = min(70, max(-70, degrees)) * .pi / 180
+        rig.perform()
+        return rig.paths
+    }
+
     /// Rehearse all 3^4 edits, including the cut back to the opening. Prefer short
     /// horizontal eye-line jumps and keep the helmet in frame. A musician can
     /// replace any take. This evaluates framing, never the meaning of the notes.
@@ -83,7 +93,7 @@ public enum AvatarScene {
         let dark = 0x091426
         let black = 0x030916
         let ice = 0xe9ffff
-        let angle: Double
+        var angle: Double
         var zoom: Double
         let focusY: Double
         let bar: Double
@@ -100,6 +110,7 @@ public enum AvatarScene {
             switch performer {
             case .tide: (light, edge, mid, accent) = (0x80fff4, 0x278fb0, 0x164264, 0xffb36e)
             case .ember: (light, edge, mid, accent) = (0xffd69a, 0xea684c, 0x722e48, 0x8affef)
+            case .stack: (light, edge, mid, accent) = (0x8cfff0, 0x3394aa, 0x17496c, 0xff7454)
             case .prism: (light, edge, mid, accent) = (0xffb8fa, 0x9878e8, 0x463373, 0xffefad)
             }
             let take = shot.take == .a ? 0.0 : (shot.take == .b ? 1.0 : -1.0)
@@ -145,8 +156,70 @@ public enum AvatarScene {
             line(points, color, width, opacity)
         }
 
+        // Draw seven pixel-cut slices from back to front in model space.
+        // Taper both ends separately so foreshortening follows the solved rig.
+        mutating func stackLink(_ a: V, _ b: V, _ r: Double, _ s: Double, bright: Bool) {
+            let axis = b - a
+            let length = max(0.001, hypot(axis.x, axis.y))
+            let across = V(axis.y, -axis.x, 0) / length
+            let along = V(axis.x, axis.y, 0) / length
+            for i in -3...3 {
+                let t = Double(i) * 0.3
+                let slice = sqrt(1 - t * t)
+                let start = a + V(0, 0, t * r)
+                let end = b + V(0, 0, t * s)
+                let u = across * (r * slice), v = across * (s * slice)
+                let shoulder = along * min(10, length * 0.24)
+                let tip = end + along * min(5, s * 0.3)
+                let color: Int
+                switch i {
+                case -3, -2: color = black
+                case -1: color = dark
+                case 0: color = bright ? accent : mid
+                case 1: color = bright ? 0xcd3d36 : edge
+                case 2: color = bright ? 0xfb573b : mid
+                default: color = bright ? 0xff906a : edge
+                }
+                let corners: [V] = [start - u * 0.65, start + u * 0.65, start + u * 0.65 + shoulder,
+                               start + u + shoulder, end + v, tip + v * 0.6,
+                               tip - v * 0.6, end - v, start - u + shoulder, start - u * 0.65 + shoulder]
+                line(corners.map { project($0) }, color)
+            }
+        }
+
+        mutating func stackHelmet(_ head: V, tilt: Double) {
+            func layer(_ z: Double, _ width: Double, _ height: Double, _ color: Int) -> Path {
+                let centre = head + V(z * tilt, 0, z)
+                let corners = [Point(-1,-0.6), Point(-0.65,-0.6), Point(-0.65,-1), Point(0.65,-1),
+                               Point(0.65,-0.6), Point(1,-0.6), Point(1,0.6), Point(0.65,0.6),
+                               Point(0.65,1), Point(-0.65,1), Point(-0.65,0.6), Point(-1,0.6)]
+                let face = corners.map { point in project(centre + V(point.x * width, point.y * height, 0)) }
+                return Path(points: face, rgb: color, alpha: 1, width: 0)
+            }
+            for i in -4...4 {
+                let scale = 1 - 0.025 * Double(i * i)
+                let tint = i < -1 ? black : (i == 0 ? accent : (i.isMultiple(of: 2) ? mid : edge))
+                let slice = layer(Double(i) * 12, 72 * scale, 74 * scale, tint)
+                paths.append(slice)
+            }
+            let rim = layer(50, 56, 34, light)
+            let visor = layer(54, 51, 29, black)
+            paths.append(rim)
+            paths.append(visor)
+            let front = head + V(56 * tilt, 0, 56)
+            for i in -3...3 {
+                let c = front + V(Double(i) * 11, 0, 0)
+                let h = 3 + energy * (9 + 7 * cos(Double(i) + bar * 2))
+                line([project(c - V(0,h,0)), project(c + V(0,h,0))], i == 0 ? accent : light, 6)
+            }
+        }
+
         /// A tapered armoured link with a lit bevel, a dark bevel and a thin seam.
         mutating func link(_ a: V, _ b: V, _ r: Double, _ s: Double, bright: Bool = false) {
+            if performer == .stack {
+                stackLink(a, b, r, s, bright: bright)
+                return
+            }
             let u = project(a), v = project(b)
             let d = v - u
             let n = Point(d.y, -d.x) * (zoom / max(0.001, hypot(d.x, d.y)))
@@ -341,7 +414,11 @@ public enum AvatarScene {
             oval(core, 30, 30, black)
             oval(core, 24 + 3 * energy, 24 + 3 * energy, light, 2.8)
             oval(core, 10 + 7 * energy, 10 + 7 * energy, accent)
-            helmet(head, tilt: turn)
+            if performer == .stack {
+                stackHelmet(head, tilt: turn)
+            } else {
+                helmet(head, tilt: turn)
+            }
         }
     }
 }

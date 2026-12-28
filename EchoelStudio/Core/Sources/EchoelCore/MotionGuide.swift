@@ -47,6 +47,15 @@ public struct MotionGuide: Hashable, Sendable {
         guard (0..<4).contains(shot) else { return 0..<0 }
         return boundary(shot)..<boundary(shot + 1)
     }
+    /// Align the review slider with the first and last included frames.
+    /// A page change preserves the position even for unequal shot lengths.
+    public func reviewFrame(for shot: Int, fraction: Double) -> Int? {
+        let span = frames(for: shot)
+        guard !span.isEmpty, fraction.isFinite else { return nil }
+        let position = min(1, max(0, fraction)) * Double(span.count - 1)
+        return span.lowerBound + Int(position.rounded())
+    }
+
     public func moment(at frame: Int) -> AvatarStage.Moment {
         guard frameCount > 0 else { return .init(progress: 0, beat: 0, level: 0) }
         let n = min(max(0, frame), frameCount - 1)

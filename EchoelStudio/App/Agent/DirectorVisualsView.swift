@@ -1,0 +1,207 @@
+import CoreFoundation
+import EchoelCore
+import Foundation
+import SwiftUI
+
+/// One local page shared by the director and the avatar editor. The only native inputs are a draft and
+/// optional, clip-relative subtitles. There is no project or media URL bridge.
+struct DirectorVisualsView: View {
+    let brief: String
+    let srt: String
+    private var display = DisplayFlickerPreference()
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.accessibilityDimFlashingLights) private var dimFlashes
+    @Environment(\.scenePhase) private var phase
+    @State private var output: DirectorVisualFile?
+    @State private var problem = ""
+    @State private var reviewing = false
+    @State private var visible = false
+
+    init(brief: String, srt: String = "") {
+        self.brief = brief
+        self.srt = srt
+    }
+
+    var body: some View {
+        let active = visible && phase == .active && !reviewing
+        let hold = !active || reduced || dimFlashes || display.holdsPicture() || display.lowFlicker
+        VStack(spacing: 4) {
+            DirectorVisualPage(brief: brief, srt: srt, active: active, hold: hold, output: $output, problem: $problem)
+            if !problem.isEmpty {
+                Text(problem).font(.footnote).accessibilityIdentifier("studio.visuals.status")
+            }
+            if let output {
+                ShareLink(item: output.url) {
+                    Label("Share last export · \(output.url.lastPathComponent)", systemImage: "square.and.arrow.up")
+                }
+                .frame(minHeight: Theme.Size.touch)
+                .accessibilityIdentifier("studio.visuals.share")
+                if output.motion != nil {
+                    Button("Review in Avatar Studio") { reviewing = true }
+                        .frame(minHeight: Theme.Size.touch)
+                }
+            }
+        }
+        .navigationTitle("Visuals")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { visible = true }
+        .onDisappear { visible = false }
+        .sheet(isPresented: $reviewing) {
+            if let motion = output?.motion {
+                NavigationStack {
+                    MotionStudioView(reviewing: motion)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Done") { reviewing = false }
+                            }
+                        }
+                }
+            }
+        }
+    }
+}
+
+/// Keep the file protocol private. Validate each main-frame message on the
+/// main actor before handing typed, bounded bytes to the background writer.
+@MainActor final class DirectorFileReceiver {
+    private let writer = VisualWriter()
+
+    func receive(_ body: Any) async throws -> DirectorVisualFile? {
+        let part = try VisualPart(body)
+        return try await writer.accept(part)
+    }
+
+    func abort() async { await writer.abort() }
+    func close() async { await writer.close() }
+}
+
+struct DirectorVisualFile: Sendable {
+    let url: URL
+    let motion: MotionGuide?
+}
+
+private enum VisualTransferError: Error { case invalid }
+
+private enum VisualPart: Sendable {
+    case begin(String, Int), part(String), end, abort
+    static let chunk = 256 * 1024
+
+    init(_ body: Any) throws {
+        guard let fields = body as? [String: Any], let op = fields["op"] as? String else {
+            throw VisualTransferError.invalid
+        }
+        switch op {
+        case "begin":
+            guard fields.count == 3, let name = fields["name"] as? String,
+                  let n = fields["size"] as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(),
+                  let size = fields["size"] as? Int, size > 0 else { throw VisualTransferError.invalid }
+            let limit: Int
+            switch name {
+            case "Echoel-Film.mp4": limit = 97 * 1024 * 1024
+            case "Echoel-Film.json", "Echoel-Film.srt", "Echoel-Film.vtt": limit = 65_536
+            case "Echoel-Scrollfilm.html": limit = 256 * 1024
+            case "Echoel-Motion.json": limit = MotionGuide.byteLimit
+            default: throw VisualTransferError.invalid
+            }
+            guard size <= limit else { throw VisualTransferError.invalid }
+            self = .begin(name, size)
+        case "part":
+            guard fields.count == 2, let data = fields["data"] as? String,
+                  data.utf8.count <= ((Self.chunk + 2) / 3) * 4 else { throw VisualTransferError.invalid }
+            self = .part(data)
+        case "end" where fields.count == 1: self = .end
+        case "abort" where fields.count == 1: self = .abort
+        default: throw VisualTransferError.invalid
+        }
+    }
+}
+
+/// Write bounded chunks off the main actor. No client path, partial ShareLink
+/// or unreviewed motion plan ever enters the editor.
+private actor VisualWriter {
+    private struct Transfer {
+        let file: URL
+        let handle: FileHandle
+        var remaining: Int
+    }
+    private var pending: Transfer?
+    private var last: URL?
+    private var closed = false
+
+    func accept(_ message: VisualPart) throws -> DirectorVisualFile? {
+        guard !closed else { throw VisualTransferError.invalid }
+        switch message {
+        case .begin(let name, let size):
+            guard pending == nil else { throw VisualTransferError.invalid }
+            let manager = FileManager.default
+            let dir = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            try manager.createDirectory(at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+            let url = dir.appendingPathComponent(name)
+            do {
+                try Data().write(to: url, options: [.withoutOverwriting, .completeFileProtection])
+                pending = Transfer(file: url, handle: try FileHandle(forWritingTo: url), remaining: size)
+            } catch {
+                try? manager.removeItem(at: dir)
+                throw error
+            }
+        case .part(let encoded):
+            guard var progress = pending, let data = Data(base64Encoded: encoded),
+                  !data.isEmpty, data.count <= VisualPart.chunk, data.count <= progress.remaining else {
+                throw VisualTransferError.invalid
+            }
+            try progress.handle.write(contentsOf: data)
+            progress.remaining -= data.count
+            pending = progress
+        case .end:
+            guard let complete = pending, complete.remaining == 0 else { throw VisualTransferError.invalid }
+            try complete.handle.close()
+            let url = complete.file
+            var plan: MotionGuide?
+            switch url.lastPathComponent {
+            case "Echoel-Motion.json": plan = try MotionGuide.read(Data(contentsOf: url))
+            case "Echoel-Film.mp4":
+                let input = try FileHandle(forReadingFrom: url)
+                defer { try? input.close() }
+                guard let header = try input.read(upToCount: 12), header.count == 12,
+                      header[4..<8].elementsEqual("ftyp".utf8) else { throw VisualTransferError.invalid }
+            case "Echoel-Film.json":
+                guard try JSONSerialization.jsonObject(with: Data(contentsOf: url)) is [String: Any] else {
+                    throw VisualTransferError.invalid
+                }
+            case "Echoel-Film.srt": _ = try String(contentsOf: url, encoding: .utf8)
+            case "Echoel-Film.vtt":
+                let text = try String(contentsOf: url, encoding: .utf8)
+                guard text.hasPrefix("WEBVTT\n") else { throw VisualTransferError.invalid }
+            case "Echoel-Scrollfilm.html":
+                // Export only. Never open an exported page in the app's privileged web view.
+                let text = try String(contentsOf: url, encoding: .utf8)
+                guard text.hasPrefix("<!doctype html>"), text.contains("connect-src 'none'"),
+                      text.contains("default-src 'none'"), text.contains("id=\"poster\"") else {
+                    throw VisualTransferError.invalid
+                }
+            default: throw VisualTransferError.invalid
+            }
+            pending = nil
+            if let last { try? FileManager.default.removeItem(at: last.deletingLastPathComponent()) }
+            last = url
+            return DirectorVisualFile(url: url, motion: plan)
+        case .abort: abort()
+        }
+        return nil
+    }
+
+    func abort() {
+        if let pending {
+            try? pending.handle.close()
+            try? FileManager.default.removeItem(at: pending.file.deletingLastPathComponent())
+            self.pending = nil
+        }
+    }
+
+    func close() {
+        closed = true
+        abort()
+        if let last { try? FileManager.default.removeItem(at: last.deletingLastPathComponent()) }
+        last = nil
+    }
+}

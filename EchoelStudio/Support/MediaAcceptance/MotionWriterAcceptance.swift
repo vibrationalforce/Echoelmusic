@@ -49,6 +49,19 @@ enum MotionWriterAcceptance {
             throw Failure.invalidPlan
         } catch MotionWriter.Failure.invalid {}
 
+        // Render the complete Stack short after the same staging-only exchange as the editor.
+        var short = MotionGuide()
+        short.stage.performer = .stack
+        short.stage.concept = "Flight Home"
+        guard let proposal = short.stage.shortPlans().first else { throw Failure.invalidPlan }
+        short.stage = proposal.stage
+        let stack = try MotionGuide.read(short.encoded())
+        guard stack.stage.performer == .stack, stack.stage.shots == short.stage.shots,
+              stack.stage.concept.isEmpty, stack.frameCount == 384 else { throw Failure.mutation }
+        let stacked = try await writer.render(stack) { _, _ in }
+        defer { try? fm.removeItem(at: stacked) }
+        guard await writer.reusedShots.isEmpty else { throw Failure.cache }
+
         guard first != changed, first != isolated, changed != isolated,
               try Data(contentsOf: first) == snapshot else { throw Failure.mutation }
         try fm.copyItem(at: first, to: root.appendingPathComponent("motion-original.mp4"))
