@@ -27,6 +27,7 @@ const STATIC_ASSETS = [
   '/artist.html',
   '/site-menu.css',
   '/studio.css',
+  '/products.css',
   '/beta.html',
   '/faq.html',
   '/support.html',
@@ -55,7 +56,9 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
       console.log('[SW] Caching static assets');
-      return cache.addAll(STATIC_ASSETS);
+      // Fetch fresh copies once. addAll commits the batch only if every request succeeds.
+      const requests = STATIC_ASSETS.map(url => new Request(url, { cache: 'no-store' }));
+      return cache.addAll(requests);
     })
   );
   self.skipWaiting();
@@ -84,19 +87,6 @@ self.addEventListener('activate', (event) => {
           }).map((r) => cache.delete(r))
         ))
       );
-    }).then(() => {
-      // Re-cache fresh copies of all static assets (network fetch, bypass old cache)
-      return caches.open(CACHE_NAME).then((cache) => {
-        return Promise.all(
-          STATIC_ASSETS.map((url) =>
-            fetch(url, { cache: 'no-store' })
-              .then((response) => {
-                if (response.ok) return cache.put(url, response);
-              })
-              .catch(() => {}) // Offline: skip, install already cached these
-          )
-        );
-      });
     }).then(() => {
       return trimCache(CACHE_NAME, MAX_CACHE_ITEMS);
     })
