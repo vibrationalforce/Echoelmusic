@@ -30,7 +30,8 @@ private actor VoicePitchWorker {
 final class VoiceSession {
     enum Phase { case idle, opening, speaking, humming, finishing }
     private(set) var phase: Phase = .idle
-    private(set) var spokenRevision = 0
+    private(set) var sampleCount = 0
+    private(set) var filterReady = false
     private(set) var partial = ""
     private(set) var pitch: Int?
     private(set) var seconds = 0
@@ -40,12 +41,23 @@ final class VoiceSession {
     var message: String?
     var busy: Bool { phase != .idle }
 
+    // Sample-rate updates are only read by the small foreground Field timeline.
+    @ObservationIgnored private var activation = VoiceActivation()
     @ObservationIgnored private let speech = StudioSpeech()
     @ObservationIgnored private var token = UUID()
     @ObservationIgnored private var capture: Task<Void, Never>?
     @ObservationIgnored private weak var input: AudioEngine?
     @ObservationIgnored private var inputID: UInt64?
     @ObservationIgnored private var ending = false
+
+    func localField(_ frame: FieldFrame) -> FieldFrame { activation.localField(frame) }
+
+    func forgetVoice() {
+        if busy { cancel() }
+        activation.forget()
+        sampleCount = 0
+        filterReady = false
+    }
 
     func clearMelody() {
         guard !busy else { return }
@@ -54,9 +66,17 @@ final class VoiceSession {
     }
 
     func begin(engine: AudioEngine, store: ProjectStore, locale: Locale?, monitor: TrackID?,
+               mode: VoiceActivation.Mode, onRequest: @escaping @MainActor () -> Void,
                available: @escaping @MainActor () -> Bool) {
         guard !busy, available() else { return }
+        if locale != nil {
+            guard activation.begin(mode) else {
+                message = "Check your voice filter and try again."
+                return
+            }
+        }
         guard let owner = engine.reserveVoiceInput() else {
+            activation.cancel()
             message = "Input is in use. Finish the other recording or USB check first."
             return
         }
@@ -65,7 +85,8 @@ final class VoiceSession {
         let current = UUID()
         token = current
         let document = store.documentGeneration
-        let reference = store.project.context.concertPitch
+        let original = store.project
+        let reference = original.context.concertPitch
         phase = .opening
         ending = false
         seconds = 0
@@ -117,11 +138,32 @@ final class VoiceSession {
                             self.cancel("The input or song changed. Please speak again.")
                             return
                         }
-                        if final {
+                        guard !final || store.project == original else {
+                            self.cancel("The song changed. Please speak again.")
+                            return
+                        }
+                        switch self.activation.receive(text, final: final) {
+                        case .pending:
+                            // An unverified speaker's partial transcript is never shown.
+                            if mode == .direct { self.partial = text }
+                        case .cancelled:
+                            self.cancel("Listening cancelled. No changes were made.")
+                        case .ignored:
+                            self.cancel(mode == .learn ? "Say just “Hey Echoel” clearly and try again."
+                                        : "No request accepted. Check the phrase and try again.")
+                        case .mismatch:
+                            self.cancel("Voice too different or unclear. Try again or type your request.")
+                        case .learned:
+                            self.sampleCount = self.activation.count
+                            self.filterReady = self.activation.ready
+                            self.cancel(self.filterReady ? "Voice filter ready." : "Sample accepted.")
+                        case .request(let command):
                             self.cancel()
-                            self.request = text
-                            self.spokenRevision &+= 1
-                        } else { self.partial = text }
+                            self.request = command
+                            // Deliver immediately under this gesture's token. A later view update
+                            // cannot accidentally preview a different, newly typed request.
+                            onRequest()
+                        }
                     }, onError: { [weak self] reason in
                         guard self?.token == current else { return }
                         self?.cancel(reason)
@@ -131,7 +173,7 @@ final class VoiceSession {
                 worker = VoicePitchWorker(rate: rate, reference: reference)
                 phase = .humming
             }
-            let limit = locale == nil ? HumTracker.maximumSeconds : 30
+            let limit = locale == nil ? HumTracker.maximumSeconds : (mode == .learn ? 6 : 30)
             let started = ContinuousClock.now
             var received = 0
             var lastFrame = started
@@ -163,6 +205,7 @@ final class VoiceSession {
                             else { engine.stopAudition() }
                         }
                     } else {
+                        activation.append(samples, sampleRate: rate)
                         speech.append(samples)
                         guard token == current else { return }
                     }
@@ -212,6 +255,7 @@ final class VoiceSession {
         capture?.cancel()
         capture = nil
         speech.cancel()
+        activation.cancel()
         releaseInput()
         partial = ""
         phase = .idle
