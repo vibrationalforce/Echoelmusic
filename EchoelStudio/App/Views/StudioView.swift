@@ -953,6 +953,7 @@ struct TransportBar: View {
                 Text(Self.exportText(loudness))
                     .font(Theme.Font.caption.monospacedDigit())
                     .foregroundStyle(loudness.truePeak > -1 || !loudness.reachedTarget
+                                     || loudness.clippedSamples > 0 || loudness.silencedSamples > 0
                                      ? Theme.Color.warning : Theme.Color.textSecondary)
                     .padding(.bottom, Theme.Space.xxs)
                 if !loudness.sections.isEmpty { sectionsList(loudness.sections) }
@@ -1035,6 +1036,13 @@ struct TransportBar: View {
         }
         if !report.reachedTarget, report.integrated.isFinite {
             text += " — it could not reach " + report.loudness.title
+        }
+        if report.clippedSamples > 0 {
+            text += separator + "Clipped samples: " + NumberText.string(Double(report.clippedSamples), decimals: 0)
+        }
+        if report.silencedSamples > 0 {
+            text += separator + "Invalid samples replaced with silence: "
+                + NumberText.string(Double(report.silencedSamples), decimals: 0)
         }
         if report.truePeak > -1 { text += " — peaks above −1 dBTP may distort when encoded" }
         return text

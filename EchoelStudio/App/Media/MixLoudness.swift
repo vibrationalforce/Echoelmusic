@@ -51,6 +51,18 @@ enum MixLoudness {
         /// empty where the song has no markers, for a film's mix, and where the file could not be read back.
         var sections: [SectionReading] = []
 
+        private(set) var clippedSamples = 0
+        private(set) var silencedSamples = 0
+
+        /// Include each written pass once. Invalid samples replaced in the float render
+        /// are already zero by the time the final integer writer receives them.
+        func includingChanges(from writer: WAVWriter) -> Self {
+            var result = self
+            result.clippedSamples += writer.clippedSamples
+            result.silencedSamples += writer.silencedSamples
+            return result
+        }
+
         /// The file is on its target — always at Off. A mix whose peaks held it down is not, and
         /// the status line says so.
         var reachedTarget: Bool { loudness.isReached(by: integrated) }
@@ -122,12 +134,13 @@ enum MixLoudness {
                 try writer.append(left: left, right: right, count: count)
             }
             return Report(after: after, loudness: loudness, before: measured, settings: settings)
+                .includingChanges(from: writer)
         }
         guard let target = loudness.target else {
             try forEachBlock(of: file, from: first, to: last) { left, right, count in
                 try writer.append(left: left, right: right, count: count)
             }
-            return Report(measured)
+            return Report(measured).includingChanges(from: writer)
         }
         let settings = try LoudnessNormalizer.settings(target: target, ceiling: ExportLoudness.truePeakCeiling,
                                                        measured: measured, sampleRate: rate, replay: replay)
@@ -135,6 +148,7 @@ enum MixLoudness {
             try writer.append(left: left, right: right, count: count)
         }
         return Report(after: after, loudness: loudness, before: measured, settings: settings)
+            .includingChanges(from: writer)
     }
 
     /// The file at `source` as a 24-bit WAV at `url`, every sample through `gain` dB, down only — the
