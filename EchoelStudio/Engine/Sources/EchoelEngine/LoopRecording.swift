@@ -11,6 +11,21 @@ import Foundation
 /// regions of that one file at different offsets — no new file, no gap in the writing. A MIDI take
 /// is cut into one clip per pass.
 public enum LoopRecording {
+    /// A take can start with no loop. Keep that distinct from no take at all.
+    public struct Capture: Sendable {
+        public let loop: Range<Tick>?
+
+        public init(loop: Range<Tick>?) {
+            self.loop = loop
+        }
+    }
+
+    public static func playedLoop(region: Range<Tick>?, song: Range<Tick>?, capture: Capture?) -> Range<Tick>? {
+        // A nil loop on a free take is a decision, not a fallback to the next snapshot.
+        if let capture { return capture.loop }
+        return region ?? song
+    }
+
     /// The shortest loop a take is cut into passes over. A song's loop is not set by the musician:
     /// it runs from bar 1 to the end of the song's last bar (`Arranging.songLoop`), and a new, empty
     /// song loops ONE bar. A take on that is a first recording, not a loop record: an audio take

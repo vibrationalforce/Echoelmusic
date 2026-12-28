@@ -129,14 +129,14 @@ final class AudioEngine {
     /// its file drains from its own ring.
     @ObservationIgnored private var take: (url: URL, writer: TakeWriter, recorder: InputRecorder,
                                            sampleRate: Double, latency: Int64, tempoMap: TempoMap,
-                                           core: EngineCore, loop: Range<Tick>?)?
+                                           core: EngineCore, capture: LoopRecording.Capture)?
     @ObservationIgnored private var drainTask: Task<Void, Never>?
     /// Where the take stands between Record, an end from outside, the stop and the closed file.
     /// What a pause, a jump or a rebuild does to it is decided there and tested in the package.
     @ObservationIgnored private var takeLife = TakeLifecycle()
     /// The loop a MIDI take began over (`beginLoopCapture`): its passes are cut on it even when the
     /// loop rests before the take ends — a chased timecode that starts running, say.
-    @ObservationIgnored private var captureLoop: Range<Tick>?
+    @ObservationIgnored private var midiCapture: LoopRecording.Capture?
     /// Which reading of the engine's meters shows each track, as of the last snapshot.
     @ObservationIgnored private var meterIndices: [TrackID: Int] = [:]
     /// The master meter's recent readings, so a picture or a light can read it as the speaker
@@ -398,8 +398,6 @@ final class AudioEngine {
     @ObservationIgnored private var songMeter = Project().meterMap
     /// The last published song plays something: a note or audio (`LoopRecording.midiTakeRunsFreely`).
     @ObservationIgnored private var songSounds = false
-    /// A MIDI take runs freely over the short loop of a song that played nothing when it began.
-    @ObservationIgnored private var freeMIDITake = false
 
     func setLoopsSong(_ on: Bool) {
         loopsSong = on
@@ -427,17 +425,17 @@ final class AudioEngine {
         DiagnosticLog.app.noteArrangementLoop(loopRegion, meter: meter, source: source)
     }
 
-    /// What plays round while the loop is on: the drawn region, else bar 1 to the song's end.
-    private var playedLoop: Range<Tick>? { loopRegion ?? songLoop }
+    /// Publishing an edit updates the next loop. This take still plays the span used to cut it.
+    private var playedLoop: Range<Tick>? {
+        LoopRecording.playedLoop(region: loopRegion, song: songLoop, capture: midiCapture ?? take?.capture)
+    }
 
-    /// The loop runs while it is on — except under a free take when it is shorter than a loop
-    /// record takes (`LoopRecording.minimumBars`): an audio take (one file cannot be placed twice,
-    /// so it runs freely, as every audio take did before loop record) or a first MIDI take on a
-    /// song that plays nothing yet — and except while a chased timecode runs
-    /// (`LoopRecording.loopRuns`).
-    private var loopRuns: Bool {
-        LoopRecording.loopRuns(isOn: loopsSong, freeTake: take != nil, freeMIDITake: freeMIDITake, over: playedLoop,
-                               meter: songMeter, timecodeRuns: timecodeRuns)
+    /// Decide once at Record, including a free take over a short or silent song.
+    private func captureAtStart(audio: Bool) -> LoopRecording.Capture {
+        let freeMIDI = !audio && LoopRecording.midiTakeRunsFreely(songSounds: songSounds, recordsPasses: recordsLoopPasses)
+        let runs = LoopRecording.loopRuns(isOn: loopsSong, freeTake: audio, freeMIDITake: freeMIDI,
+                                         over: playedLoop, meter: songMeter, timecodeRuns: timecodeRuns)
+        return .init(loop: runs ? playedLoop : nil)
     }
 
     /// Whether a take started now is cut into passes of the loop.
@@ -460,12 +458,12 @@ final class AudioEngine {
     private func applyLoop() {
         // Follow changes to the document meter, never a guest clock's temporary
         // meter. Keep the span on which an active take was started until it ends.
-        if take == nil, captureLoop == nil, !freeMIDITake, let region = loopRegion,
+        if take == nil, midiCapture == nil, let region = loopRegion,
            let old = drawnMeter, let current = project?.meterMap, current != old {
             loopRegion = ArrangementLoopBars.rebase(region, from: old, to: current)
             drawnMeter = loopRegion == nil ? nil : current
         }
-        core?.setLoop(loopRuns ? playedLoop : nil, wholeSong: loopRegion == nil)
+        core?.setLoop(activeLoop, wholeSong: loopRegion == nil)
     }
 
     /// Bar 1 to the end of the last bar a clip, a note or an audio region reaches, in the bars of
@@ -1577,7 +1575,7 @@ final class AudioEngine {
         // file after the stop (Loop record).
         core.setReportsLoopWraps(true)
         take = (url, writer, recorder, core.sampleRate, Swift.max(0, latency), tempoMap, core,
-                recordsLoopPasses ? activeLoop : nil)
+                captureAtStart(audio: true))
         takeLife.begin()
         recorder.arm(channel: channel, pair: pair, second: other?.channel)
         applyLoop()
@@ -1684,18 +1682,15 @@ final class AudioEngine {
         return RecordedTake(url: current.url, sampleRate: current.sampleRate, startSample: firstSample,
                             channels: current.writer.channels, startPlayed: recorder.startPlayed,
                             latency: current.latency, tempoMap: current.tempoMap,
-                            loop: current.loop, wraps: wraps, isCutShort: cutShort)
+                            loop: current.capture.loop, wraps: wraps, isCutShort: cutShort)
     }
 
     /// A MIDI take starts: from now on the core reports each wrap of the loop, and the moment the
     /// take began on both of its clocks (Loop record).
     func beginLoopCapture() -> LoopRecording.Moment {
-        // Decided once, when the take begins: its own notes make the song sound, and a take
-        // that runs freely keeps running freely to its end.
-        freeMIDITake = LoopRecording.midiTakeRunsFreely(songSounds: songSounds, recordsPasses: recordsLoopPasses)
+        midiCapture = captureAtStart(audio: false)
         applyLoop()
         core?.setReportsLoopWraps(true)
-        captureLoop = activeLoop
         core?.beginMIDITiming()
         return currentMoment
     }
@@ -1705,16 +1700,15 @@ final class AudioEngine {
                                 history: LoopRecording.TempoHistory?)
 
     /// A MIDI take ends: the wraps since `beginLoopCapture`, the loop it began over (as an audio
-    /// take keeps `take.loop`) and the moment it ended. Synchronous, against the core the take was
+    /// take keeps `take.capture`) and the moment it ended. Synchronous, against the core the take was
     /// played on.
     func endLoopCapture() -> MIDICaptureEnd {
         let end = currentMoment
         let history = core?.endMIDITiming()
         let wraps = core?.takeLoopWraps() ?? []
         core?.setReportsLoopWraps(false)
-        let loop = captureLoop
-        captureLoop = nil
-        freeMIDITake = false
+        let loop = midiCapture?.loop
+        midiCapture = nil
         applyLoop()
         return (wraps, loop, end, history)
     }
@@ -1809,7 +1803,7 @@ final class AudioEngine {
     /// time signature); nil while the loop is off. A jam's guest comes in on
     /// the bar of its own loop that matches the host's (`JamStart.songTick`).
     var activeLoop: Range<Tick>? {
-        loopRuns ? playedLoop : nil
+        loopsSong && !timecodeRuns ? playedLoop : nil
     }
 
     /// The decoded audio files sampler tracks play. Republishes the current project with them.
