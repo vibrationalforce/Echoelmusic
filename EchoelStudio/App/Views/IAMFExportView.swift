@@ -70,8 +70,13 @@ struct IAMFExportView: View {
         Task {
             if let url = await documents.exportImmersive(.iamf, plugins: engine.plugins, rotation: rotation) {
                 if TransportBar.notices(engine.notice, engine.plugins.notice) == standing { engine.clearNotices() }
-                router.share(url)
-                dismiss()
+                let zip = UserDefaults.standard.bool(forKey: SongMenu.zipExportsKey)
+                if let shareURL = await documents.shareExport(url, asZIP: zip) {
+                    router.share(shareURL)
+                    dismiss()
+                } else {
+                    failure = documents.lastError
+                }
             } else {
                 failure = documents.lastError
             }

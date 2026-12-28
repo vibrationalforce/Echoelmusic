@@ -956,7 +956,7 @@
       "entry_pin": {
         "verdict": "PINNED",
         "tree": "pr601",
-        "found": "entry=StudioView.swift:2038/2042 MIDI 2.0 (UMP) toggles path=MIDIInput -> RecordController -> keepMPEPerformance tests=MIDI2PerformanceTests, MPEPerformanceTests, UMPTests, MPELiveThruTests, MPEZoneTests",
+        "found": "entry=StudioView.swift:2058/2062 MIDI 2.0 (UMP) toggles path=MIDIInput -> RecordController -> keepMPEPerformance tests=MIDI2PerformanceTests, MPEPerformanceTests, UMPTests, MPELiveThruTests, MPEZoneTests",
         "remaining": ""
       },
       "dimensions": {
@@ -1201,7 +1201,7 @@
       "entry_pin": {
         "verdict": "PARTIAL",
         "tree": "pr601",
-        "found": "entry=StudioView.swift:1608 Export WAV, :1625 Export Stems, :1629 Export MIDI tests=ExportTests",
+        "found": "entry=StudioView.swift:1611 Export WAV, :1628 Export Stems, :1632 Export MIDI tests=ExportTests",
         "remaining": "loudness and true peak not decoded by an independent tool"
       },
       "dimensions": {
@@ -1252,7 +1252,7 @@
       "entry_pin": {
         "verdict": "PARTIAL",
         "tree": "pr601",
-        "found": "entry=StudioView.swift:1608 Export WAV, :1625 Export Stems, ArrangeView Bake path=DocumentController.exportWAV, bakeEffects :2678 -> RegionBake.render tests=ExportTests, RegionBakeTests, RegionBakingTests",
+        "found": "entry=StudioView.swift:1611 Export WAV, :1628 Export Stems, ArrangeView Bake path=DocumentController.exportWAV, bakeEffects :2716 -> RegionBake.render tests=ExportTests, RegionBakeTests, RegionBakingTests",
         "remaining": "no reopen-baked sample equality; no freeze action"
       },
       "dimensions": {
@@ -1305,7 +1305,7 @@
       "entry_pin": {
         "verdict": "PINNED_CORE",
         "tree": "pr601",
-        "found": "entry=StudioView.swift:582/588 undo/redo, :1512 open path=ProjectStore.undo/redo, DocumentController.open, saveNow tests=ProjectStoreTests, ProjectLibraryTests, ProjectCodecTests",
+        "found": "entry=StudioView.swift:582/588 undo/redo, :1515 open path=ProjectStore.undo/redo, DocumentController.open, saveNow tests=ProjectStoreTests, ProjectLibraryTests, ProjectCodecTests",
         "remaining": "DocumentController only via harness"
       },
       "dimensions": {
@@ -2246,7 +2246,7 @@
       "entry_pin": {
         "verdict": "PARTIAL",
         "tree": "pr601",
-        "found": "entry=App/Views/StudioView.swift:1722 path=DocumentController.exportImmersive :1413 tests=ADMExportTests",
+        "found": "entry=App/Views/StudioView.swift:1736 path=DocumentController.exportImmersive :1451 tests=ADMExportTests",
         "remaining": "the Apple iamfdec reference decode runs only in the macOS media job and failed on #569"
       },
       "dimensions": {
@@ -2409,7 +2409,7 @@
       "entry_pin": {
         "verdict": "PARTIAL",
         "tree": "pr569",
-        "found": "entry=VideoExportView.swift:61/81, StreamingView.swift:48 tests=StreamLifecycleTests, StreamingTests, harness ffprobe decode of field-h264/hevc.mp4; no RTMP server receive test",
+        "found": "entry=VideoExportView.swift:68/88, StreamingView.swift:48 tests=StreamLifecycleTests, StreamingTests, harness ffprobe decode of field-h264/hevc.mp4; no RTMP server receive test",
         "remaining": ""
       },
       "dimensions": {
@@ -3730,7 +3730,7 @@
       "entry_pin": {
         "verdict": "PINNED",
         "tree": "pr601",
-        "found": "entry=StudioView.swift:2038/2042 MIDI 2.0 (UMP) toggles tests=MIDI2PerformanceTests",
+        "found": "entry=StudioView.swift:2058/2062 MIDI 2.0 (UMP) toggles tests=MIDI2PerformanceTests",
         "remaining": "same owner and entry as ST-017"
       },
       "dimensions": {
@@ -3781,7 +3781,7 @@
       "entry_pin": {
         "verdict": "PARTIAL",
         "tree": "pr601",
-        "found": "entry=App/Views/StudioView.swift:1763 Export DAWproject tests=DAWprojectExportTests",
+        "found": "entry=App/Views/StudioView.swift:1781 Export DAWproject tests=DAWprojectExportTests",
         "remaining": "no host import of the exported file recorded"
       },
       "dimensions": {
@@ -4699,7 +4699,7 @@
       "entry_pin": {
         "verdict": "PARTIAL",
         "tree": "pr601",
-        "found": "entry=App/Views/StudioView.swift:1763 Export DAWproject tests=DAWprojectExportTests",
+        "found": "entry=App/Views/StudioView.swift:1781 Export DAWproject tests=DAWprojectExportTests",
         "remaining": "no host import recorded"
       },
       "dimensions": {
@@ -4750,7 +4750,7 @@
       "entry_pin": {
         "verdict": "PARTIAL",
         "tree": "pr601",
-        "found": "entry=App/Views/StudioView.swift:1739 tests=EDLExportTests",
+        "found": "entry=App/Views/StudioView.swift:1753 tests=EDLExportTests",
         "remaining": "Resolve import not observed"
       },
       "dimensions": {
@@ -4802,7 +4802,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/StudioView.swift:1739, App/Views/StudioView.swift:1749",
+        "found": "door=App/Views/StudioView.swift:1753, App/Views/StudioView.swift:1765",
         "remaining": "Resolve import of the exported files not observed"
       },
       "dimensions": {
@@ -6425,7 +6425,7 @@
       "entry_pin": {
         "verdict": "NOT_FOUND",
         "tree": "pr601",
-        "found": "door=App/Views/StudioView.swift:1640 lists the plugins; Buy and Restore Purchases sit inside if sale.isOn and never show while PluginUnlock.isOnSale is false",
+        "found": "door=App/Views/StudioView.swift:1648 lists the plugins; Buy and Restore Purchases sit inside if sale.isOn and never show while PluginUnlock.isOnSale is false",
         "remaining": "not on sale"
       },
       "id": "ST-133",
@@ -6719,7 +6719,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/StudioView.swift:1575, App/Views/TempoCalculatorView.swift:126",
+        "found": "door=App/Views/StudioView.swift:1578, App/Views/TempoCalculatorView.swift:126",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-139",
@@ -6817,7 +6817,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/StudioView.swift:1599",
+        "found": "door=App/Views/StudioView.swift:1602",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-141",
@@ -6875,7 +6875,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/StudioView.swift:1590",
+        "found": "door=App/Views/StudioView.swift:1593",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-142",
@@ -6924,7 +6924,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/StudioView.swift:1593",
+        "found": "door=App/Views/StudioView.swift:1596",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-143",
@@ -6990,7 +6990,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/StudioView.swift:1824, App/Views/StudioView.swift:1831",
+        "found": "door=App/Views/StudioView.swift:1844, App/Views/StudioView.swift:1851",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-144",
@@ -7039,7 +7039,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/StudioView.swift:1577, App/Views/KeyFinderView.swift:67",
+        "found": "door=App/Views/StudioView.swift:1580, App/Views/KeyFinderView.swift:67",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-145",
@@ -7333,7 +7333,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/StudioView.swift:1970, App/Views/TimecodeMenu.swift:60",
+        "found": "door=App/Views/StudioView.swift:1990, App/Views/TimecodeMenu.swift:60",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-151",
@@ -7382,7 +7382,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/StudioView.swift:1990, App/Views/StudioView.swift:2003",
+        "found": "door=App/Views/StudioView.swift:2010, App/Views/StudioView.swift:2023",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-152",
@@ -7431,7 +7431,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/StudioView.swift:2054",
+        "found": "door=App/Views/StudioView.swift:2074",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-153",
@@ -8330,7 +8330,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/StudioView.swift:1710",
+        "found": "door=App/Views/StudioView.swift:1724",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-171",
@@ -8477,7 +8477,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/StudioView.swift:1749",
+        "found": "door=App/Views/StudioView.swift:1765",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-174",
@@ -8526,7 +8526,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/StudioView.swift:1768, App/Views/StudioView.swift:1772",
+        "found": "door=App/Views/StudioView.swift:1788, App/Views/StudioView.swift:1792",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-175",
@@ -8575,7 +8575,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/StudioView.swift:1532, App/Views/StudioView.swift:1540",
+        "found": "door=App/Views/StudioView.swift:1535, App/Views/StudioView.swift:1543",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-176",
@@ -8673,7 +8673,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Intents/StudioIntents.swift:192, App/Intents/StudioIntents.swift:218",
+        "found": "door=App/Intents/StudioIntents.swift:189, App/Intents/StudioIntents.swift:215",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-178",
@@ -8771,7 +8771,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/StudioView.swift:1642",
+        "found": "door=App/Views/StudioView.swift:1650",
         "remaining": "path and LearnGuideTests not traced to this door"
       },
       "id": "ST-180",

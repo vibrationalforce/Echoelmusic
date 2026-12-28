@@ -38,6 +38,7 @@ public struct EchoelAIRequest {
         Scales: \(Scale.allCases.map(\.title).joined(separator: ", ")).
         Use a supported existing effect and instrument sound name; if uncertain, leave the proposal invalid rather than inventing one.
         If the user did not request a supported operation, return {"operation":"unsupported","arguments":[]}.
+        Use Add Video Caption only for explicitly requested on-screen text. Supply Caption, Start bar and Bars. This adds a subtitle without exporting a file.
         Do not remove tracks, notes or effects unless the musician explicitly requests that change.
         Do not request sensors, network connections, files or system actions. The musician will review and may discard the proposal.
         \(tools)

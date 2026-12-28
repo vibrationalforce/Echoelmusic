@@ -1403,6 +1403,44 @@ final class DocumentController {
         return folder
     }
 
+    /// Returns an export directly, or packages it for sharing when ZIP exports are enabled.
+    /// OTIOZ and DAWproject already are ZIP containers and are not wrapped a second time.
+    func shareExport(_ url: URL, asZIP: Bool) async -> URL? {
+        let extensionName = url.pathExtension.lowercased()
+        guard asZIP, !["zip", "otioz", "dawproject"].contains(extensionName) else { return url }
+        guard !isExporting else {
+            lastError = "Another export is under way. Try sharing this file again when it is done."
+            return nil
+        }
+        isExporting = true
+        exportProgress = "Packaging the export as ZIP…"
+        defer {
+            isExporting = false
+            exportProgress = nil
+        }
+
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
+        let name = ProjectLibrary.safeFileName(for: url.deletingPathExtension().lastPathComponent)
+        let destination = folder.appendingPathComponent(name + "-" + UUID().uuidString).appendingPathExtension("zip")
+        let result: Result<URL, Error> = await Task.detached(priority: .userInitiated) {
+            Result {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try ExportBundleWriter.archive(url, to: destination)
+                return destination
+            }
+        }.value
+        switch result {
+        case .success(let archive):
+            return archive
+        case .failure(let error):
+            log.error("ZIP export failed — \(error.localizedDescription, privacy: .private)")
+            lastError = (error as? ZipArchive.Failure) == .tooLarge
+                ? "This export is larger than 4 GB and cannot be packaged as ZIP. Turn off Share Exports as ZIP and export again."
+                : "Could not package this export as ZIP. Turn off Share Exports as ZIP and try again."
+            return nil
+        }
+    }
+
     enum ImmersiveFormat: String, CaseIterable, Sendable {
         case adm = "ADM", iamf = "IAMF"
         var menuTitle: String { self == .adm ? "Export ADM BWF (immersive)…" : "Export IAMF (first-order scene)…" }
@@ -2042,7 +2080,7 @@ final class DocumentController {
             return (source, inside)
         }
         let bundle = exports.appendingPathComponent(name).appendingPathExtension("otioz")
-        let folder = exports.appendingPathComponent(name + " OTIO", isDirectory: true)
+        let folder = exports.appendingPathComponent(name + " OTIO-" + UUID().uuidString, isDirectory: true)
         let result: Result<URL, Error> = await Task.detached(priority: .userInitiated) {
             Result {
                 let files = FileManager.default
@@ -2058,7 +2096,9 @@ final class DocumentController {
                     try ExportBundleWriter.write(parts, to: bundle)
                     return bundle
                 } catch ZipArchive.Failure.tooLarge {
-                    if files.fileExists(atPath: folder.path) { try files.removeItem(at: folder) }
+                    try files.createDirectory(at: folder, withIntermediateDirectories: false)
+                    var complete = false
+                    defer { if !complete { try? files.removeItem(at: folder) } }
                     let mediaFolder = folder.appendingPathComponent(OTIOExport.bundleMediaFolder, isDirectory: true)
                     try files.createDirectory(at: mediaFolder, withIntermediateDirectories: true)
                     try Data(json.utf8).write(to: folder.appendingPathComponent(name).appendingPathExtension("otio"),
@@ -2066,6 +2106,7 @@ final class DocumentController {
                     for item in present {
                         try files.copyItem(at: item.source, to: folder.appendingPathComponent(item.name))
                     }
+                    complete = true
                     return folder
                 }
             }
@@ -2076,8 +2117,6 @@ final class DocumentController {
             return url
         case .failure(let error):
             log.error("OTIO export failed — \(error.localizedDescription, privacy: .private)")
-            try? FileManager.default.removeItem(at: bundle)
-            try? FileManager.default.removeItem(at: folder)
             lastError = "Could not export the timeline for Resolve. Try again."
             return nil
         }
@@ -2222,7 +2261,6 @@ final class DocumentController {
             return url
         case .failure(let error):
             log.error("DAWproject export failed — \(error.localizedDescription, privacy: .private)")
-            try? FileManager.default.removeItem(at: bundle)
             lastError = (error as? ZipArchive.Failure) == .tooLarge
                 ? "The song's audio is larger than 4 GB, more than a DAWproject can hold. Export stems instead."
                 : "Could not export the DAWproject. Try again."
