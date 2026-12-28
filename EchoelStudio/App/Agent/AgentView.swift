@@ -8,15 +8,20 @@ struct AgentView: View {
     var body: some View {
         NavigationStack {
             List {
-                #if canImport(FoundationModels)
-                if #available(iOS 26.0, *) {
-                    Section {
+                Section {
+                    Text(OnDeviceModel.status.sentence)
+                        .accessibilityIdentifier("studio.echoelAI.status")
+                    #if canImport(FoundationModels)
+                    if #available(iOS 26.0, *) {
                         NavigationLink("Ask EchoelAI") { EchoelAILanguageView() }
-                    } footer: {
-                        Text("Propose a song change with the on-device language model and review it before applying.")
+                            .accessibilityIdentifier("studio.echoelAI.ask")
                     }
+                    #endif
+                } header: {
+                    Text("On-device assistant")
+                } footer: {
+                    Text("Review song changes before applying. Composition Plan and Song Tools below work without the language model.")
                 }
-                #endif
                 Section {
                     NavigationLink("Continue a MIDI Phrase") { PhraseContinuationView() }
                 } footer: {

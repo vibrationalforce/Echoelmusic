@@ -17,7 +17,9 @@ enum OnDeviceModel {
             if case .unavailable(.modelNotReady) = availability { return .modelNotReady }
             return .otherReason
         }
-        #endif
         return .systemTooOld
+        #else
+        return .frameworkAbsent
+        #endif
     }
 }
