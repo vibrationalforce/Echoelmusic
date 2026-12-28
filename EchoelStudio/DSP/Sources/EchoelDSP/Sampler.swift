@@ -441,7 +441,8 @@ public struct Sampler: Sendable {
     /// Starts a note and names the voice it sounds on; nil when nothing starts (no sample, or
     /// velocity 0). `key` is the one that was played where a root key moved it to `pitch`: the tone
     /// system places the played key.
-    public mutating func startNote(pitch: UInt8, velocity: UInt8, key: UInt8? = nil) -> SamplerVoiceHandle? {
+    public mutating func startNote(pitch: UInt8, velocity: UInt8, key: UInt8? = nil,
+                                   keyboardShift: Int? = nil) -> SamplerVoiceHandle? {
         guard let sample, velocity > 0 else { return nil }
         var increment = sample.sampleRate / Double(sampleRate)
         var from = 0, to = Int.max, backwards = false
@@ -454,8 +455,13 @@ public struct Sampler: Sendable {
             if tune != 0 { increment *= Double(exp2f(tune / 12)) }
             backwards = slices.reversed[pad] != 0
         } else {
-            increment *= temperament.ratio(of: Int(Swift.min(pitch, 127)), from: Int(sample.rootPitch),
-                                           placing: Int(key ?? pitch))
+            // The voice identifier is a MIDI byte. An absolute map can place a low physical
+            // key near a high sample root or vice versa. Preserve the full interval for pitch.
+            var transposed = Int(Swift.min(pitch, 127))
+            if temperament.isStrike, let key, key < 128, let shift = keyboardShift, (-67...60).contains(shift) {
+                transposed = Int(key) + shift
+            }
+            increment *= temperament.ratio(of: transposed, from: Int(sample.rootPitch), placing: Int(key ?? pitch))
             if patch.fineCents.isFinite && patch.fineCents != 0 {
                 let fine = Swift.min(50, Swift.max(-50, patch.fineCents))
                 increment *= Double(exp2f(fine / 1_200))

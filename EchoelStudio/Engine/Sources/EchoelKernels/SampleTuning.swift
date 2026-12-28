@@ -36,8 +36,10 @@ public struct SampleTuning: Sendable {
         var tuned = original
         tuned.values[SynthParameter.samplerRoot.key.rawValue] = Double(note)
         tuned.values[SynthParameter.samplerFine.key.rawValue] = correction
-        guard let before = render(buffer, settings: original, temperament: temperament, note: note),
-              let after = render(buffer, settings: tuned, temperament: temperament, note: note) else { return nil }
+        // A single scratch block for both auditions, prepared before starting either voice.
+        var right = [Float](repeating: 0, count: 4_096)
+        guard let before = render(buffer, settings: original, temperament: temperament, note: note, right: &right),
+              let after = render(buffer, settings: tuned, temperament: temperament, note: note, right: &right) else { return nil }
         return SampleTuning(reading: reading, before: before, after: after, correction: correction,
                             target: target, original: original, context: context, source: buffer)
     }
@@ -64,9 +66,9 @@ public struct SampleTuning: Sendable {
     }
 
     private static func render(_ input: SampleBuffer, settings: InstrumentSettings,
-                               temperament: Temperament, note: UInt8) -> SampleBuffer? {
+                               temperament: Temperament, note: UInt8, right: inout [Float]) -> SampleBuffer? {
         let rate = 48_000.0
-        let kernel = SamplerKernel(sampleRate: rate)
+        let kernel = SamplerKernel(sampleRate: rate, maximumFrames: right.count)
         kernel.assign(input)
         kernel.retune(temperament)
         for (index, row) in InstrumentDevice.sampler.parameters.enumerated() {
@@ -75,7 +77,6 @@ public struct SampleTuning: Sendable {
         kernel.receive(status: 0x90, note, 127)
         let count = Int(rate * SamplePitch.analysedSeconds)
         let block = kernel.maximumFrames
-        var right = [Float](repeating: 0, count: block)
         return try? SampleBuffer(capacity: count, sampleRate: rate) { output in
             right.withUnsafeMutableBufferPointer { scratch in
                 guard let left = output.baseAddress, let other = scratch.baseAddress else { return 0 }

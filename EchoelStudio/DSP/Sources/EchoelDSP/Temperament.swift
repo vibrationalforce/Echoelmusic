@@ -13,6 +13,8 @@ public struct Temperament: Equatable, Sendable {
 
     /// The cents of each pitch class from twelve equal steps at A = 440 Hz.
     public let cents: SIMD16<Float>
+    /// True only for a one-note absolute map. A regular song keeps its historical key limits.
+    let isStrike: Bool
 
     /// The farthest a pitch class may sit from its equal-tempered place, either way. A concert
     /// pitch of 400…480 Hz moves every class by −165…+151 cents and a tone system by at most a
@@ -28,13 +30,15 @@ public struct Temperament: Equatable, Sendable {
             lanes[index] = value.isFinite ? Swift.min(Swift.max(value, -Self.limit), Self.limit) : 0
         }
         self.cents = lanes
+        isStrike = false
     }
 
     /// A one-strike override for an already checked 128-key map. The map can move a key
     /// more than an octave. Only the struck lane is read, and only at voice start.
     public init(strike key: UInt8, target: Double) {
         var lanes = SIMD16<Float>.zero
-        if key < 128, (-15...140).contains(target) {
+        isStrike = key < 128 && (-15...140).contains(target)
+        if isStrike {
             lanes[Int(key) % 12] = Float((target - Double(key)) * 100)
         }
         self.cents = lanes

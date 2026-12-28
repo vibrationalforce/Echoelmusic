@@ -1,13 +1,13 @@
 {
   "schema": "echoelmusic-plugin-format-targets-v1",
-  "audit_date": "2026-12-25",
+  "audit_date": "2026-12-28",
   "source": {
     "commit": "acb2fb9bc21abaa2029485c94a1aae71ce22157e",
-    "feature_matrix_blob": "eede108f143c7fde15d851a171add63ae4671a11",
+    "feature_matrix_blob": "c704c1634ec429c22e73756e105db975b303f6ce",
     "auv3_plist_blob": "71a54dfef83b567f00532d0d1df958fa158745b5",
     "feature_snapshot": "2026-12-22"
   },
-  "note": "Rechecked StudioView controls after the Arrange and silent WAV changes. Only source locations moved. All 196 assignments and 45 registered Audio Unit identities are unchanged. Proposed modules need implementation and host testing.",
+  "note": "Rechecked existing controls after session tuning and sample audition moved their source lines. All 196 assignments and 45 registered Audio Unit identities remain unchanged. Proposed modules need implementation and host testing.",
   "formats": [
     {
       "id": "AUv3",

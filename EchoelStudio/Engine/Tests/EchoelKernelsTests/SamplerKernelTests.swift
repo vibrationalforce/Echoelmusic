@@ -276,6 +276,27 @@ final class SamplerKernelTests: XCTestCase {
     /// The song's tone system places the key that is played, whatever the sample's root key: E above a
     /// root of D with the class E lowered 50 cents is the same interval as D above a root of C with
     /// the class D lowered 50 cents.
+    func testAbsoluteMapsKeepTheTrueIntervalPastBothMIDIEdges() throws {
+        let signal = (0..<8192).map { Float(sin(Double($0) * 0.1)) }
+        let audio = try XCTUnwrap(SampleBuffer(samples: signal, sampleRate: 48_000))
+        let root = try address("sampler_root")
+        func strike(_ key: UInt8, rootNote: UInt8) -> [Float] {
+            let kernel = SamplerKernel(sampleRate: 48_000)
+            kernel.assign(audio)
+            kernel.setParameter(root, Float(rootNote))
+            kernel.retune(Temperament(strike: key, target: Double(rootNote)))
+            kernel.receive(status: 0x90, key, 100)
+            return render(kernel, frames: 2_048)
+        }
+        let middle = strike(60, rootNote: 60)
+        XCTAssertGreaterThan(peak(middle), 0.1)
+        for notes: (UInt8, UInt8) in [(10, 107), (120, 35)] {
+            let extreme = strike(notes.0, rootNote: notes.1)
+            let error = zip(middle, extreme).map { abs($0 - $1) }.max() ?? 1
+            XCTAssertLessThan(error, 0.0001)
+        }
+    }
+
     func testARootKeyOtherThanCPlaysTheToneSystemOfThePlayedKey() throws {
         let samples = (0..<48_000).map { (i: Int) -> Float in
             Float(sin(Double(i) * 2 * Double.pi * 440 / 48_000)) * 0.5
