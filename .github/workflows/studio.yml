@@ -336,7 +336,8 @@ jobs:
   app_simulator:
     name: App simulator (build and launch)
     runs-on: macos-26
-    timeout-minutes: 40
+    # Both test bundles share the original simulator and runner.
+    timeout-minutes: ${{ github.ref == 'refs/heads/codex/phase-headroom-776' && 55 || 40 }}
     env:
       MASTERING_SIM: ${{ github.event_name == 'push' && github.ref == 'refs/heads/codex/phase-headroom-776' && github.repository == 'vibrationalforce/Echoelmusic' && github.event.repository.private == false }}
     steps:
@@ -396,14 +397,21 @@ jobs:
       - name: Build for iOS Simulator
         run: |
           set -o pipefail
+          # Use the same settings for the app, its launch and the tests.
+          destination='generic/platform=iOS Simulator'
+          opts=(CODE_SIGNING_ALLOWED=NO)
+          if [ "$MASTERING_SIM" = true ]; then
+            destination="platform=iOS Simulator,id=$SIM_UDID"
+            opts+=(ENABLE_TESTABILITY=YES ONLY_ACTIVE_ARCH=YES ARCHS=arm64 EXCLUDED_ARCHS=x86_64)
+          fi
           xcodebuild build -jobs 2 \
             -project "EchoelStudio/$SIM_PROJECT.xcodeproj" \
             -scheme EchoelStudio \
-            -destination 'generic/platform=iOS Simulator' \
+            -destination "$destination" \
             -configuration Debug \
             -resultBundlePath "$RUNNER_TEMP/studio-simulator.xcresult" \
             -derivedDataPath build/sim \
-            CODE_SIGNING_ALLOWED=NO \
+            "${opts[@]}" \
             2>&1 | tee app-sim.log | tail -30
 
       # The extension links no engine code (S-26 D4.2). Read from the built Mach-O files, not the

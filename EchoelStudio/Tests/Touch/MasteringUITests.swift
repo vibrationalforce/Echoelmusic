@@ -49,11 +49,7 @@ final class MasteringUITests: XCTestCase {
         if !mixer.isSelected { mixer.tap() }
         XCTAssertTrue(mixer.wait(for: \.isSelected, toEqual: true, timeout: 5))
 
-        // The channel strips live in a non-lazy two-axis ScrollView. Let XCTest
-        // scroll directly to the named button instead of dragging over live levels.
-        let master = app.buttons["Master Effects"]
-        XCTAssertTrue(master.waitForExistence(timeout: 10))
-        master.tap()
+        openMaster(in: app)
         XCTAssertTrue(app.navigationBars["Master Effects"].waitForExistence(timeout: 8))
         let analysis = app.buttons["Mix Analysis…"]
         reveal(analysis, in: app)
@@ -89,6 +85,46 @@ final class MasteringUITests: XCTestCase {
         XCTAssertEqual(start.label, "Analyse Mix")
         XCTAssertFalse(app.buttons["Apply to Master"].exists)
         return app
+    }
+
+    /// XCTest can find an offscreen control but cannot always scroll in two
+    /// directions with one tap. Pan along the headings to the final channel
+    /// and scroll along the margin if needed, away from the mixer faders.
+    @MainActor
+    private func openMaster(in app: XCUIApplication) {
+        let master = app.buttons["Master Effects"]
+        XCTAssertTrue(master.waitForExistence(timeout: 10))
+        let strips = app.scrollViews.containing(.button, identifier: "Master Effects").firstMatch
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        for _ in 0..<18 {
+            let frame = master.frame
+            let screen = app.frame
+            if master.isHittable && screen.contains(CGPoint(x: frame.midX, y: frame.midY)) {
+                master.tap()
+                return
+            }
+            let viewport = strips.exists ? strips.frame.intersection(screen) : screen
+            XCTAssertFalse(viewport.isEmpty)
+            let left = viewport.minX + 0.10 * viewport.width
+            let right = viewport.maxX - 0.10 * viewport.width
+            let top = viewport.minY + (strips.exists ? 18 : 0.25 * viewport.height)
+            let bottom = viewport.maxY - 0.16 * viewport.height
+            let from: CGPoint, to: CGPoint
+            if frame.midX >= viewport.maxX - 2 || frame.midX <= viewport.minX + 2 {
+                let forward = frame.midX > viewport.midX
+                from = CGPoint(x: forward ? right : left, y: top)
+                to = CGPoint(x: forward ? left : right, y: top)
+            } else {
+                let x = viewport.minX + 10
+                let up = frame.midY >= viewport.midY
+                from = CGPoint(x: x, y: up ? bottom : top)
+                to = CGPoint(x: x, y: up ? top : bottom)
+            }
+            let start = origin.withOffset(CGVector(dx: from.x, dy: from.y))
+            let end = origin.withOffset(CGVector(dx: to.x, dy: to.y))
+            start.press(forDuration: 0.02, thenDragTo: end)
+        }
+        XCTFail("Master Effects did not become hittable. Button \(master.frame), screen \(app.frame)")
     }
 
     /// Lists can virtualize rows below the fold, especially at accessibility XXXL.
