@@ -1155,7 +1155,7 @@
       "entry_pin": {
         "verdict": "PARTIAL",
         "tree": "pr601",
-        "found": "entry=App/Views/ClipEditorView.swift:611 Lasso tests=NoteSelectionTests, NoteEditingTests, StepEditingTests, AutomationTests, AutomationPointEditsTests",
+        "found": "entry=App/Views/ClipEditorView.swift:619 Lasso tests=NoteSelectionTests, NoteEditingTests, StepEditingTests, AutomationTests, AutomationPointEditsTests",
         "remaining": "keyboard bindings untested"
       },
       "dimensions": {
@@ -7360,7 +7360,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/ClipEditorView.swift:664, App/Views/ClipEditorView.swift:892",
+        "found": "door=App/Views/ClipEditorView.swift:680, App/Views/ClipEditorView.swift:908",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-148",
@@ -7409,7 +7409,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/StepGridView.swift:128, App/Views/StepGridView.swift:148",
+        "found": "door=App/Views/StepGridView.swift:146, App/Views/StepGridView.swift:166",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-149",
@@ -9043,7 +9043,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/ClipEditorView.swift:630, App/Views/ClipEditorView.swift:1454",
+        "found": "door=App/Views/ClipEditorView.swift:646, App/Views/ClipEditorView.swift:1470",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-182",
