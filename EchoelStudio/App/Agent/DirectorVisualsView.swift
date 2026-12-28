@@ -1,6 +1,7 @@
 import CoreFoundation
 import EchoelCore
 import Foundation
+import ImageIO
 import SwiftUI
 
 /// One local page shared by the director and the avatar editor. The only native inputs are a draft and
@@ -99,6 +100,7 @@ private enum VisualPart: Sendable {
             switch name {
             case "Echoel-Film.mp4": limit = 97 * 1024 * 1024
             case "Echoel-Film.json", "Echoel-Film.srt", "Echoel-Film.vtt": limit = 65_536
+            case "Echoel-Standbild.png": limit = 12 * 1024 * 1024
             case "Echoel-Scrollfilm.html": limit = 256 * 1024
             case "Echoel-Motion.json": limit = MotionGuide.byteLimit
             default: throw VisualTransferError.invalid
@@ -165,7 +167,44 @@ private actor VisualWriter {
                 guard let header = try input.read(upToCount: 12), header.count == 12,
                       header[4..<8].elementsEqual("ftyp".utf8) else { throw VisualTransferError.invalid }
             case "Echoel-Film.json":
-                guard try JSONSerialization.jsonObject(with: Data(contentsOf: url)) is [String: Any] else {
+                // Keep the full nested validator in the shared editor. The native
+                // hand-off only admits the known top-level document shapes.
+                let data = try Data(contentsOf: url)
+                guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let kind = object["kind"] as? String else { throw VisualTransferError.invalid }
+                let base: Set<String> = ["kind", "frames", "fps", "artist", "titles", "figure", "avatar"]
+                let keys = Set(object.keys)
+                switch kind {
+                case "echoel.director.v1" where keys == base: break
+                case "echoel.director.v2" where keys == base.union(["stage"]) || keys == base.union(["fx"]): break
+                case "echoel.director.v3" where keys == base.union(["stage"]) || keys == base.union(["stage", "fx"]): break
+                case "echoel.director.v4" where keys == base.union(["stage", "object", "heading"]) ||
+                        keys == base.union(["stage", "fx", "object", "heading"]):
+                    guard let prop = object["object"] as? String, ["tug", "buoy"].contains(prop),
+                          let number = object["heading"] as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+                          let heading = object["heading"] as? Int, (-180...180).contains(heading) else {
+                        throw VisualTransferError.invalid
+                    }
+                default:
+                    throw VisualTransferError.invalid
+                }
+            case "Echoel-Standbild.png":
+                let png = try FileHandle(forReadingFrom: url)
+                defer { try? png.close() }
+                let prefix: [UInt8] = [137,80,78,71,13,10,26,10, 0,0,0,13, 73,72,68,82, 0,0,4,56, 0,0,7,128]
+                let suffix: [UInt8] = [0,0,0,0,73,69,78,68,174,66,96,130]
+                guard let header = try png.read(upToCount: prefix.count), header.elementsEqual(prefix) else {
+                    throw VisualTransferError.invalid
+                }
+                let length = try png.seekToEnd()
+                guard length >= 57 else { throw VisualTransferError.invalid }
+                try png.seek(toOffset: length - UInt64(suffix.count))
+                guard let end = try png.read(upToCount: suffix.count), end.elementsEqual(suffix),
+                      let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+                      CGImageSourceGetCount(source) == 1, CGImageSourceGetStatus(source) == .statusComplete,
+                      let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+                      image.width == 1080, image.height == 1920,
+                      CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete else {
                     throw VisualTransferError.invalid
                 }
             case "Echoel-Film.srt": _ = try String(contentsOf: url, encoding: .utf8)

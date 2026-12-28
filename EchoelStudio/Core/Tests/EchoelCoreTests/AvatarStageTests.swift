@@ -178,6 +178,37 @@ final class AvatarStageTests: XCTestCase {
         XCTAssertEqual(try MotionGuide.read(plan.encoded()), plan)
     }
 
+    func testStackReviewKeepsTrackedPlanAndBoundariesPrivate() throws {
+        var guide = MotionGuide()
+        guide.bpm = 111
+        guide.stage.performer = .stack
+        let span = guide.frames(for: 2)
+        guide.stage.shots[2].track = .init(target: .camera, frames: span.count,
+                                          keys: [[0, 0, 0], [span.count - 1, 1000, 3000]])
+        guide.stage.concept = "Hafen"
+        guide.stage.shots[2].note = "private staging"
+        let initial = guide
+        let proposals = guide.stage.shortPlans()
+        XCTAssertEqual(proposals.count, 3)
+        XCTAssertEqual(guide, initial)
+        for proposal in proposals {
+            var next = guide
+            next.stage = proposal.stage
+            XCTAssertEqual(next.reviewFrame(for: 2, fraction: -0.5), span.lowerBound)
+            XCTAssertEqual(next.reviewFrame(for: 2, fraction: 1.5), span.upperBound - 1)
+            let raw = try next.encoded()
+            let text = String(decoding: raw, as: UTF8.self)
+            XCTAssertFalse(text.contains("private staging"))
+            XCTAssertFalse(text.contains("Hafen"))
+            let loaded = try MotionGuide.read(raw)
+            XCTAssertEqual(loaded.stage.performer, .stack)
+            XCTAssertEqual(loaded.stage.shots[2].track, initial.stage.shots[2].track)
+            XCTAssertEqual(try loaded.encoded(), raw)
+            XCTAssertThrowsError(try MotionGuide.read(Data(text.replacingOccurrences(
+                of: "\"stack\"", with: "\"stack\",\"performer\":\"stack\"").utf8)))
+        }
+    }
+
     func testEveryPerformerArcAndTakeProducesFiniteBoundedPaths() {
         var stage = AvatarStage()
         stage.enabled = true

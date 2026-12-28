@@ -94,8 +94,10 @@ struct AvatarStageEditor: View {
         .frame(minHeight: Theme.Size.touch)
         .accessibilityHint("Replace the staging and clear reference paths. Keep your performer and notes.")
         Button("Suggest takes for the cut", systemImage: "film.stack") {
+            let revision = AvatarScene.suggestedCut(stage, shape: shape)
+            guard revision != stage else { return }
             previous = stage
-            stage = AvatarScene.suggestedCut(stage, shape: shape)
+            stage = revision
         }
         .frame(minHeight: Theme.Size.touch)
         .disabled(!stage.isValid)
@@ -259,6 +261,7 @@ private struct AvatarPlanReview: View {
     let guide: MotionGuide?
     let apply: (AvatarStage) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityDimFlashingLights) private var dimFlashes
     @State private var choice = ""
     @State private var page: Int? = 0
     @State private var inspect = false
@@ -359,8 +362,8 @@ private struct AvatarPlanReview: View {
                                 inspectionDegrees: inspect ? degrees : nil)
                         .frame(height: 210)
                         .containerRelativeFrame(.horizontal)
-                        .scrollTransition(.interactive, axis: .horizontal) { [reduceMotion] view, phase in
-                            view.scaleEffect(reduceMotion || phase.isIdentity ? 1 : 0.9)
+                        .scrollTransition(.interactive, axis: .horizontal) { [reduceMotion, dimFlashes] view, phase in
+                            view.scaleEffect(reduceMotion || dimFlashes || phase.isIdentity ? 1 : 0.9)
                         }
                         .id(i)
                         .accessibilityHidden(true)

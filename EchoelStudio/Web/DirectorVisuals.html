@@ -1,4 +1,4 @@
-<!doctype html><html lang="de"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-hSKoxkjMOfVx14CqOLKo9Ga8c9XQlVrkzmmKwrvwvQg='; style-src 'sha256-EscKedY+CRDXE1/jz0jjKU9UH0xdhnB9bRCtcEMCl4Y='; media-src blob:; base-uri 'none'; form-action 'none'; connect-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex"><title>Echoel · Film Director</title><style>#ecOffice{--ink:#f1f5f2;--muted:#a3b5b4;--sea:#91ebcf;--surface:#152021;--rim:#2e4141;--ground:#0e1617;display:block;box-sizing:border-box;width:100%;min-width:0;max-width:100%;margin:12px auto;color:var(--ink);background:var(--ground);border-radius:22px;border:1px solid var(--rim);font:16px/1.45 Atkinson,system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;overflow-wrap:anywhere;container:echo / inline-size;color-scheme:dark;scroll-margin-top:12px}
+<!doctype html><html lang="de"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-RVcK+t9ENYmPpMcw7hM+XeFMdx9srewqzLq9sR+N/Mc='; style-src 'sha256-EscKedY+CRDXE1/jz0jjKU9UH0xdhnB9bRCtcEMCl4Y='; media-src blob:; base-uri 'none'; form-action 'none'; connect-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex"><title>Echoel · Film Director</title><style>#ecOffice{--ink:#f1f5f2;--muted:#a3b5b4;--sea:#91ebcf;--surface:#152021;--rim:#2e4141;--ground:#0e1617;display:block;box-sizing:border-box;width:100%;min-width:0;max-width:100%;margin:12px auto;color:var(--ink);background:var(--ground);border-radius:22px;border:1px solid var(--rim);font:16px/1.45 Atkinson,system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;overflow-wrap:anywhere;container:echo / inline-size;color-scheme:dark;scroll-margin-top:12px}
 #ecOffice *,#ecOffice *:before,#ecOffice *:after{box-sizing:border-box}
 #ecOffice [hidden],#ecOffice[hidden]{display:none!important}
 #ecOffice :where(p,h2,h3,pre,label,article,section){margin:0;padding:0;max-width:100%;border:0;background:none;color:inherit;text-align:left}
@@ -136,7 +136,7 @@ html{color-scheme:dark;background:#071011}body{max-width:1080px;padding:0 clamp(
             <details id="ecRegieD" open>
               <summary>Regie · vier Szenen</summary>
               <div class="ecBox">
-                <label>Motiv oder kurze Idee<input id="ecBriefD" maxlength="160" placeholder="z. B. Tauchgang an der Elbe" autocomplete="off"></label>
+                <label>Regieidee · bleibt privat<input id="ecBriefD" maxlength="160" placeholder="z. B. Tauchgang an der Elbe" autocomplete="off"></label>
                 <div class="ecDirections" role="group" aria-label="Regievariante">
                   <button type="button" id="ecIdea0D"></button><button type="button" id="ecIdea1D"></button><button type="button" id="ecIdea2D"></button>
                 </div>
@@ -159,11 +159,11 @@ html{color-scheme:dark;background:#071011}body{max-width:1080px;padding:0 clamp(
             <details id="ecComposeD">
               <summary>Titel, Untertitel und Motion Guide</summary>
               <div class="ecBox">
-                <label>Thema oder vier Szenen mit | getrennt<input type="text" id="ecTopicD" value="Flight Home" maxlength="200" autocomplete="off"></label>
-                <div class="ecRow ecModes"><button type="button" class="ecPrimary" id="ecLaunchD">Launch Video</button><button type="button" id="ecCineD">Cinematic Film</button></div>
-                <p class="ecSmall">Vier editierbare Titel ersetzen den Schnitt. Zwei Takte pro Szene bei 150 BPM. „Rückgängig“ stellt die letzte Fassung wieder her.</p>
+                <label>Filmtitel oder vier Einblendungen mit | getrennt<input type="text" id="ecTopicD" value="Flight Home" maxlength="200" autocomplete="off"></label>
+                <div class="ecRow ecModes"><button type="button" class="ecPrimary" id="ecLaunchD">Im Takt</button><button type="button" id="ecCineD">Erzählfilm</button></div>
+                <p class="ecSmall">Die vier Titel ersetzen den Schnitt. Der Hafen wechselt zu vier grafischen Motiven. Zwei Takte pro Szene bei 150 BPM. „Rückgängig“ stellt die letzte Fassung wieder her.</p>
                 <div class="ecRow"><label class="ecFile">SRT wählen<input type="file" id="ecCuesD" accept=".srt,text/plain"></label><button type="button" id="ecUntimeD">Zeitmarken lösen</button></div>
-                <p class="ecSmall">Cinematic Film folgt vollständigen Untertiteln der ersten 12,8 s. Bis 36 Zeichen pro Eintrag. Ohne Datei wird die Lesedauer geschätzt.</p>
+                <p class="ecSmall">Erzählfilm folgt vollständigen Untertiteln der ersten 12,8 s. Bis 36 Zeichen pro Eintrag. Ohne Datei wird die Lesedauer geschätzt.</p>
                 <div class="ecRow"><button type="button" id="ecMotionD">Motion Guide für #737</button><button type="button" id="ecFreeD" class="ecText">Freier Schnitt</button></div>
               </div>
             </details>
@@ -213,9 +213,11 @@ html{color-scheme:dark;background:#071011}body{max-width:1080px;padding:0 clamp(
             <details id="ecAvatarD">
               <summary>Avatarstudio</summary>
               <div class="ecBox">
-                <label>Figur<select id="ecFigureD"><option value="yes">Mit Figur</option><option value="no">Nur Hafen</option></select></label>
+                <label>Figur<select id="ecFigureD"><option value="yes">Mit Figur</option><option value="no">Ohne Figur</option></select></label>
                 <label>Darstellung<select id="ecStyleD"><option value="classic">Taucher · Original</option><option value="stack">Taucher · Pixelschichten</option></select></label>
                 <label id="ecYawLabelD" hidden><span>Figur drehen · <output id="ecYawValD"></output>°</span><input type="range" id="ecYawD" min="-180" max="180" value="0"></label>
+                <label>Objekt im Hafen<select id="ecObjectD"><option value="none">Keins</option><option value="tug">Schlepper</option><option value="buoy">Boje</option></select></label>
+                <label id="ecHeadingRowD" hidden><span>Objekt drehen · <output id="ecHeadingValD"></output>°</span><input id="ecHeadingD" type="range" min="-180" max="180" value="0"></label>
                 <label>Zum Schlüsselbild springen<select id="ecKeysD"></select></label>
                 <div class="ecMotion"><canvas id="ecMiniD" width="144" height="256" aria-hidden="true"></canvas><div id="ecPoseControlsD">
                   <label><span>Größe · <output id="ecHeightValD"></output> %</span><input id="ecHeightD" type="range" min="75" max="125"></label>
@@ -233,6 +235,7 @@ html{color-scheme:dark;background:#071011}body{max-width:1080px;padding:0 clamp(
                 <div class="ecRow"><button type="button" id="ecSaveD">JSON sichern</button><button type="button" id="ecSrtD">SRT sichern</button><label class="ecFile">JSON prüfen<input type="file" id="ecFileD" accept="application/json,.json"></label></div>
                 <div id="ecPendingD" hidden><p id="ecInspectD"></p><div class="ecRow"><button type="button" id="ecLoadD">Projekt übernehmen</button><button type="button" id="ecSkipD">Verwerfen</button></div></div>
                 <div class="ecRow"><button type="button" id="ecSiteD">Scrollfilm als HTML</button><button type="button" id="ecVttD">WebVTT sichern</button></div>
+                <div class="ecRow"><button type="button" id="ecCoverD">Standbild als PNG</button></div>
                 <p class="ecSmall" id="ecTransferD"></p>
                 <p class="ecSmall">Stumm · 1080 × 1920 · 30 Bilder/s · 12,8 s. Für MP4 braucht der Browser einen H.264-Encoder. Das Projekt bleibt als JSON bearbeitbar.</p>
                 <div class="ecRow"><button type="button" class="ecPrimary" id="ecRenderD">MP4 berechnen</button></div>
@@ -1328,6 +1331,199 @@ function createEchoStage(){
 }
 
 
+// Original silhouettes of a harbour tug and a lit channel buoy. All coordinates
+// are in pixels. X points to the bow, Z across the beam, H up from the water.
+// Public views are read top-to-bottom. The horizontal stack starts at the keel.
+function createHarborStack(){
+  const ink='#071f32',rubber='#0a2c41',teal='#1c5c6e',sea='#2c98a2',aqua='#8df7d8',
+    red='#cd3831',flame='#ff6444',amber='#ffb757',ivory='#fff1ce',light='#edfff1'
+  const repeat=(n,v)=>Array.from({length:n},()=>v)
+  // Half-widths in the two end elevations are sampled independently in
+  // the stern and bow halves. A negative value denotes an empty row.
+  const shapes={
+    tug:{
+      length:39,
+      // Half of the deck reflected across the centre line. The first pair
+      // is the port edge. Ranges include both endpoints.
+      deck:[[5,26],[3,30],[2,32],[1,34],[1,35],[0,36],[0,37],[0,38]],
+      side:[[3,33],[2,35],[1,36],[0,37],[0,38],[0,38],[0,38],[1,37],
+        [4,6,9,13,16,30,33,35],[9,13,16,30],[9,13,16,30],[9,13,16,30],
+        [9,13,15,31],[9,13,17,29],[9,13,17,29],[16,30],[16,30],
+        [15,31],[16,30],[22,23],[22,23],[18,27],[22,23],[22,23],[22,23]],
+      back:[3,4,5,6,7,7,7,6,3,3,3,3,4,3,3,4,4,5,4,0,0,0,0,0,0],
+      front:[4,5,6,6,7,7,7,6,4,4,4,4,5,3,3,4,4,5,4,0,0,0,0,0,0],
+      paint(x,z,h){
+        if(h<=1)return h?flame:red
+        if(h===2)return amber
+        if(h<=6){
+          if(Math.abs(z)>=5 && [5,6,14,15,23,24,30,31].includes(x))return ink
+          if(x>=34||x<3)return ink
+          return h===6?ink:h===5?teal:rubber
+        }
+        if(h===7)return Math.abs(z)>=5?ivory:sea
+        if(x<=6||x>=33)return ink
+        if(x>=9&&x<=13){
+          if(Math.abs(z)>1)return null
+          return h>=13?ink:h===11?ivory:flame
+        }
+        if(h<=11){
+          if(h===10&&[18,21,24,27].includes(x))return teal
+          if(x===30&&Math.abs(z)<2)return rubber
+          return ivory
+        }
+        if(h===12)return flame
+        if(h<17){
+          if(h===13)return ivory
+          if([16,20,25,30].includes(x)&&Math.abs(z)>=3||Math.abs(z)===1&&(x<=17||x>=29))return ivory
+          if(h===16)return x%4===2||z===0?light:aqua
+          return h===15?teal:rubber
+        }
+        if(h===17)return red
+        if(h===18)return flame
+        if(h===24)return amber
+        if(h===21)return x===18?flame:x===27?aqua:ivory
+        return rubber
+      }
+    },
+    buoy:{
+      length:21,
+      deck:[[8,12],[5,15],[4,16],[3,17],[2,18],[1,19],[1,19],[1,19],[0,20],[0,20],[0,20]],
+      side:[[3,17],[1,19],...repeat(3,[0,20]),[1,19],[3,17],[5,15],[6,14],[6,14],
+        [7,13],[7,13],[6,14],[8,12],[8,12],[8,12],[7,13],[9,11]],
+      back:[6,8,10,10,10,9,7,5,4,4,4,4,4,2,2,2,3,1],
+      front:[6,8,10,10,10,9,7,5,4,4,3,3,4,2,2,2,3,1],
+      paint(x,z,h){
+        if(h<2)return rubber
+        if(h<=4)return x===10?ivory:h===4?flame:red
+        if(h===5)return ivory
+        if(h===6)return flame
+        if(h<=11){
+          if(x===7&&z<0)return ink
+          if(Math.abs(z)===4&&h>9)return x===7?ink:null
+          return h===8||h===9?ivory:red
+        }
+        if(h===12||h===16)return ink
+        return h===17?flame:(x<10?light:amber)
+      }
+    }
+  }
+  const projections=new Map(),dye=new Map()
+  function tone(color,gain){
+    const key=color+gain
+    if(!dye.has(key))dye.set(key,'#'+[1,3,5].map(i=>Math.min(255,Math.round(parseInt(color.slice(i,i+2),16)*gain)).toString(16).padStart(2,'0')).join(''))
+    return dye.get(key)
+  }
+  function model(kind){
+    if(kind!=='tug'&&kind!=='buoy')throw new RangeError('Hafenmotiv prüfen.')
+    if(projections.has(kind))return projections.get(kind)
+    const shape=shapes[kind],w=shape.length,m=shape.deck.length-1,d=m*2+1,n=shape.side.length
+    const rows=(size,ranges)=>Object.freeze(ranges.map(r=>{
+      const a=Array(size).fill('.')
+      for(let i=0;i<r.length;i+=2)a.fill('#',r[i],r[i+1]+1)
+      return a.join('')
+    }))
+    const end=values=>rows(d,values.map(v=>[m-v,m+v]).reverse())
+    const views=Object.freeze({
+      top:rows(w,shape.deck.concat(shape.deck.slice(0,-1).reverse())),
+      side:rows(w,shape.side.slice().reverse()),front:end(shape.front),back:end(shape.back)
+    })
+    const layers=[]
+    for(let h=0;h<n;h++){
+      const layer=[]
+      for(let z=0;z<d;z++){
+        const row=[]
+        for(let x=0;x<w;x++){
+          const face=x<w/2?views.back:views.front
+          const occupied=views.top[z][x]==='#'&&views.side[n-1-h][x]==='#'&&face[n-1-h][z]==='#'
+          row.push(occupied?shape.paint(x,z-m,h):null)
+        }
+        layer.push(Object.freeze(row))
+      }
+      layers.push(Object.freeze(layer))
+    }
+    // Merge consecutive pixels of the same colour into strips once, never
+    // rebuild the volume or allocate an image per frame.
+    const strips=[],bounds=[]
+    let radius=0
+    for(let h=0;h<n;h++){
+      const layer=layers[h],stratum={left:[],right:[],near:[],far:[],top:[]}
+      function runs(key,count,size,cell){
+        for(let v=0;v<count;v++){
+          let start=0,last=null
+          for(let u=0;u<=size;u++){
+            const color=u===size?null:cell(u,v)
+            if(color!==last){
+              if(last)stratum[key].push([start,u,v,last])
+              last=color;start=u
+            }
+          }
+        }
+      }
+      runs('top',d,w,(x,z)=>{
+        if(layer[z][x])radius=Math.max(radius,Math.hypot(Math.abs(x+.5-w/2)+.5,Math.abs(z+.5-d/2)+.5))
+        return layers[h+1]?.[z][x]?null:layer[z][x]
+      })
+      for(const sign of [-1,1]){
+        runs(sign>0?'right':'left',w,d,(z,x)=>layer[z][x+sign]?null:layer[z][x])
+        runs(sign>0?'near':'far',d,w,(x,z)=>layer[z+sign]?.[x]?null:layer[z][x])
+      }
+      for(let z=0;z<d;z++){
+        const a=layer[z].findIndex(Boolean)
+        if(a<0)continue
+        let b=w-1
+        while(!layer[z][b])b--
+        bounds.push([a-w/2,b+1-w/2,z-d/2,h])
+      }
+      strips.push(stratum)
+    }
+    const result={views,layers:Object.freeze(layers),w,d,n,radius,strips,bounds}
+    projections.set(kind,result)
+    return result
+  }
+  // Draw into an existing Canvas2D transform. width is the size of a square
+  // centred at (x,y). Positive yaw turns the bow from right towards the viewer.
+  function draw(ctx,kind,x,y,width,angle){
+    if(![x,y,width,angle].every(Number.isFinite)||width<=0)throw new RangeError('Größe und Drehung prüfen.')
+    const {w,d,n,radius,strips,bounds}=model(kind)
+    const r=((angle%360+360)%360)*Math.PI/180,s=Math.sin(r),c=Math.cos(r),tilt=.295,lift=Math.sqrt(1-tilt*tilt)
+    const scale=width/Math.max(radius*2+.4,n*lift+2*radius*tilt+.4)
+    function quad(a,b,u,v,t,e,color){
+      ctx.fillStyle=color
+      ctx.beginPath();ctx.moveTo(a,b);ctx.lineTo(a+u,b+v);ctx.lineTo(a+u+t,b+v+e);ctx.lineTo(a+t,b+e)
+      ctx.closePath();ctx.fill()
+    }
+    let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity
+    for(const [a,b,z,h] of bounds){
+      const U=c*(a+b)/2-s*(z+.5),du=(Math.abs(c)*(b-a)+Math.abs(s))/2
+      const V=(n/2-h-.5)*lift+tilt*(s*(a+b)/2+c*(z+.5)),dv=(lift+tilt*(Math.abs(s)*(b-a)+Math.abs(c)))/2
+      minX=Math.min(minX,U-du);maxX=Math.max(maxX,U+du)
+      minY=Math.min(minY,V-dv);maxY=Math.max(maxY,V+dv)
+    }
+    ctx.save()
+    try{
+      ctx.translate(x-scale*(minX+maxX)/2,y-scale*(minY+maxY)/2);ctx.scale(scale,scale)
+      // Slight overdraw at seams keeps neighbouring scaled cells connected.
+      for(let h=0;h<n;h++){
+        const layer=strips[h],base=(n/2-h-1)*lift
+        if(Math.abs(s)>1e-8)for(const [a,b,v,color] of (s>0?layer.right:layer.left)){
+          const X=v+(s>0?1:0)-w/2,Z=a-d/2-.055
+          quad(c*X-s*Z,base+tilt*(s*X+c*Z)-.06,-s*(b-a+.11),tilt*c*(b-a+.11),0,lift+.14,tone(color,.72))
+        }
+        if(Math.abs(c)>1e-8)for(const [a,b,v,color] of (c>0?layer.near:layer.far)){
+          const X=a-w/2-.055,Z=v+(c>0?1:0)-d/2
+          quad(c*X-s*Z,base+tilt*(s*X+c*Z)-.06,c*(b-a+.11),tilt*s*(b-a+.11),0,lift+.14,tone(color,.95))
+        }
+        for(const [a,b,v,color] of layer.top){
+          const X=a-w/2-.06,Z=v-d/2-.06
+          quad(c*X-s*Z,base+tilt*(s*X+c*Z),c*(b-a+.12),tilt*s*(b-a+.12),-s*1.12,c*tilt*1.12,tone(color,1.12))
+        }
+      }
+    }finally{ctx.restore()}
+  }
+  return Object.freeze({draw,views:kind=>model(kind).views,stack:kind=>model(kind).layers})
+}
+
+
 // Fixed screen coordinates, no frame history. Only the current screen or type
 // masks are cached. A seek and a sequential render produce the same print.
 function createEchoPrint(){
@@ -2051,6 +2247,7 @@ function createEchoFootage(media){
 
 // Fixed 30/1 timebase. Frames are sampled independently, including after a seek.
 function createEchoDirector(){
+  const harbor=typeof createHarborStack==='function'?createHarborStack():require('./harbor.js')()
   const visual=typeof createEchoVisual==='function'?createEchoVisual():require('./visual.js')()
   const rig=typeof createEchoAvatar==='function'?createEchoAvatar():require('./avatar.js')()
   const stage=typeof createEchoStage==='function'?createEchoStage():require('./stage.js')()
@@ -2084,13 +2281,18 @@ function createEchoDirector(){
     // Two independent v2 drafts used the same tag. Their own data fields
     // disambiguate them. Only v3 can carry both stage and visual settings.
     const kind=Object.getOwnPropertyDescriptor(p||{},'kind')?.value
+    const v4=kind==='echoel.director.v4'
     const hasStage=Object.prototype.hasOwnProperty.call(p||{},'stage')
     const hasFX=Object.prototype.hasOwnProperty.call(p||{},'fx')
     check((kind==='echoel.director.v1'&&!hasStage&&!hasFX)||
           (kind==='echoel.director.v2'&&hasStage!==hasFX)||
-          (kind==='echoel.director.v3'&&hasStage))
-    record(p,['kind','fps','frames','artist','titles','figure','avatar',...(hasStage?['stage']:[]),...(hasFX?['fx']:[])])
+          ((kind==='echoel.director.v3'||v4)&&hasStage))
+    record(p,['kind','fps','frames','artist','titles','figure','avatar',...(hasStage?['stage']:[]),...(hasFX?['fx']:[]),...(v4?['object','heading']:[])])
     const extra={}
+    if(v4){
+      check(['tug','buoy'].includes(p.object)&&Number.isInteger(p.heading)&&Math.abs(p.heading)<=180,'Hafenobjekt oder Winkel prüfen.')
+      extra.object=p.object;extra.heading=p.heading
+    }
     if(hasStage){
       const v=p.stage
       record(v,['look','yaw','shots'])
@@ -2196,6 +2398,16 @@ function createEchoDirector(){
         fill(i%3?'#8fdfdc56':'#122d476b',x,y,22+(i%7)*13+176*d,1+6*d)
         if(i%3!==0)fill(i%5?'#ffbf825e':'#ffe6b4af',sun+(65+d*126)*sin(i*16+phase*2)-46,y,21+73*(1+wave)*.58+65*d,2+5*d)
       }
+      if((!plain||p.fx.source==='harbour')&&p.object&&p.object!=='none'){
+        const tug=p.object==='tug',x=(tug?191:695)+drift*(tug?21:15),y=908+6*sin(phase*4)
+        const yaw=p.heading+18*sin(phase)+(q?.yaw??0)*.4
+        const reach=tug?224:140
+        for(let i=0;i<5;i++){
+          const span=(.64-.09*i)*reach
+          fill(i%2?'#9dfce394':'#0d3449b2',x-span*.5+sin(phase*5+i)*12,y+(tug?66:76)+i*6,span,2+i%3)
+        }
+        harbor.draw(c,p.object,x,y,reach,yaw)
+      }
       }finally{c.restore()}
       c.save()
       try{
@@ -2265,8 +2477,8 @@ function createEchoScroll(project,nonce){
   if(p.fx?.mode==='free')p.fx.cues=[]
   if(typeof nonce!=='string'||!/^[0-9a-f]{32}$/.test(nonce))throw Error('Lokale Seitenkennung fehlt.')
   const sources=typeof createEchoAvatar==='function'?
-    [createEchoAvatar,createEchoStack,createEchoRegie,createEchoStage,createEchoPrint,createEchoMatch,createEchoStory,createEchoVisual,createEchoDirector]:
-    ['avatar','stack','regie','stage','print','match','story','visual','director'].map(k=>require('./'+k+'.js'))
+    [createEchoAvatar,createEchoStack,createEchoRegie,createEchoStage,createHarborStack,createEchoPrint,createEchoMatch,createEchoStory,createEchoVisual,createEchoDirector]:
+    ['avatar','stack','regie','stage','harbor','print','match','story','visual','director'].map(k=>require('./'+k+'.js'))
   function screen(p){
     const $=id=>document.getElementById(id),canvas=$('poster'),ctx=canvas.getContext('2d')
     const film=createEchoDirector(),stage=createEchoStage(),slider=$('frame'),lock=$('manual')
@@ -2361,7 +2573,7 @@ function createDirectorPanel({id,on,save,load,allowed,visible,tell}){
   const settings=()=>project.fx||fx.defaults()
   function change(fn,pos=frame,group=null){
     clean()
-    edit(p=>{p.kind=p.stage?'echoel.director.v3':'echoel.director.v2';p.fx=p.fx||fx.defaults();fn(p.fx,p)},pos,group)
+    edit(p=>{p.kind=p.object?'echoel.director.v4':p.stage?'echoel.director.v3':'echoel.director.v2';p.fx=p.fx||fx.defaults();fn(p.fx,p)},pos,group)
     notice()
   }
   function op(k,fn){
@@ -2549,6 +2761,7 @@ function createDirectorPanel({id,on,save,load,allowed,visible,tell}){
     get('Render').disabled=!!job||dirty
     get('Cancel').hidden=!job
     get('Job').hidden=!job&&!movie
+    get('Cover').disabled=dirty||settings().source==='video'||!!job
     get('Download').hidden=!movie||dirty
   }
   function invalidate(text=''){
@@ -2697,6 +2910,7 @@ function createDirectorPanel({id,on,save,load,allowed,visible,tell}){
   click('Prev',()=>seek(frame-1));click('Next',()=>seek(frame+1))
   click('Play',()=>{
     if(displayHeld)return
+    stopVoice()
     if(playing)return pause()
     clean()
     drag=null
@@ -2743,7 +2957,7 @@ function createDirectorPanel({id,on,save,load,allowed,visible,tell}){
   load('FileD',65536,raw=>{
     if(!live())return
     const v=film.validate(JSON.parse(raw))
-    if(v.stage)v.kind='echoel.director.v3'
+    if(v.stage&&!v.object)v.kind='echoel.director.v3'
     pause();staged=v
     put('Inspect',v.artist+' · '+v.titles[0].text+' · '+v.titles.length+' Titel · '+v.avatar.keys.length+' Posen. Übernahme ersetzt das Projekt und ist rückgängig zu machen.')
     get('Pending').hidden=false
@@ -2786,7 +3000,7 @@ function createDirectorPanel({id,on,save,load,allowed,visible,tell}){
   }
   const inForce=()=>mode==='active'&&!!getPlan()
   function setStage(p){
-    p.kind='echoel.director.v3'
+    p.kind=p.object?'echoel.director.v4':'echoel.director.v3'
     if(!p.stage)p.stage={look:'classic',yaw:0,shots:null}
     return p.stage
   }
@@ -2839,15 +3053,19 @@ function createDirectorPanel({id,on,save,load,allowed,visible,tell}){
     set('Style',st?.look||'classic');set('Yaw',st?.yaw||0);put('YawVal',st?.yaw||0)
     get('YawLabel').hidden=!pixel
     get('Yaw').disabled=get('Style').disabled=dirty||!project.figure
+    set('Object',project.object||'none');set('Heading',project.heading||0);put('HeadingVal',project.heading||0)
+    get('HeadingRow').hidden=!project.object
+    get('Object').disabled=get('Heading').disabled=dirty
+    get('Cover').disabled=dirty||settings().source==='video'||!!job
     const f=settings(),locked=f.mode!=='free',harbour=f.source==='harbour'
     get('Regie').hidden=!canDirect()
     get('Motion').disabled=dirty||(!locked&&(!getPlan()||!project.figure||!harbour))
     get('Srt').disabled=get('Vtt').disabled=dirty
     get('Site').disabled=dirty||!harbour
-    const hint=!harbour?'Für Scrollfilm und Figur „Hafen und Figur“ wählen. ':''
+    const hint=!harbour?'Für den Scrollfilm und die Figur den Hafen wählen. Übernommene Videos bleiben aus dem PNG-Export ausgeschlossen. ':''
     put('Transfer',hint+(locked?'Motion Guide mit Kameraspur. Für eigene Regie „Freier Schnitt“ wählen.':
       !project.figure?'Der Motion Guide benötigt eine Figur.':!getPlan()?'Übernimm eine Regie für den Motion Guide.':
-      'Vier Szenen für #737 · ohne Titel, Winkel und manuelle Posen.'+(pixel?' Pixelschichten erfordern den nativen Patch.':'')))
+      'Vier Szenen für #737 · ohne Titel, Hafenobjekte, Winkel und manuelle Posen.'+(pixel?' Pixelschichten erfordern den nativen Patch.':'')))
     const key=JSON.stringify([project,dirty,mode,variant])
     if(lastSource!==key){lastSource=key;showIdeas()}
     for(let i=0;i<4;i++)get('Card'+i).setAttribute('aria-current',String(i===Math.floor(frame/96)))
@@ -2873,6 +3091,19 @@ function createDirectorPanel({id,on,save,load,allowed,visible,tell}){
   click('ClearPlan',()=>{
     clean();stopVoice();mode='idea';variant=0;edit(p=>{setStage(p).shots=null})
   })
+  bind('Object','change',()=>{
+    clean()
+    edit(p=>{
+      if(value('Object')==='none'){delete p.object;delete p.heading}
+      else {p.object=value('Object');p.heading=p.heading||0}
+      setStage(p)
+    })
+  })
+  bind('Heading','input',()=>{
+    clean()
+    if(project.object)edit(p=>{p.heading=+value('Heading')},frame,'Heading')
+  })
+  get('Heading').onchange=get('Heading').onblur=()=>{drag=null}
   bind('Style','change',()=>{
     clean();edit(p=>{setStage(p).look=value('Style')})
   })
@@ -2914,6 +3145,20 @@ function createDirectorPanel({id,on,save,load,allowed,visible,tell}){
     clean()
     save('Echoel-Film.'+ext,fx.srt(project,ext),ext==='vtt'?'text/vtt':'application/x-subrip')
   })
+  click('Cover',()=>{
+    clean()
+    if(job||settings().source==='video')return
+    pause()
+    const out=document.createElement('canvas'),snapshot=project,at=frame,t=serial
+    out.width=1080;out.height=1920
+    film.draw(out.getContext('2d',{willReadFrequently:true}),at,snapshot)
+    out.toBlob(blob=>{
+      out.width=out.height=0
+      if(!live()||serial!==t||at!==frame||snapshot!==project||dirty)return
+      if(!blob)return tell('Standbild konnte nicht erstellt werden.',true)
+      save('Echoel-Standbild.png',blob,'image/png')
+    },'image/png')
+  })
   click('Site',()=>{
     clean()
     const nonce=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('')
@@ -2921,6 +3166,7 @@ function createDirectorPanel({id,on,save,load,allowed,visible,tell}){
   })
   function reset(){
     stop();release();notice();dirty=false;invalidate()
+    set('Object','none');set('Heading',0);set('Cues','');set('Style','classic');set('Yaw',0)
     set('Topic','Flight Home');get('Compose').open=false;get('Looks').open=get('Media').open=false
     history=[];project=film.defaults();frame=0
     get('Regie').open=true;get('Model').open=false;set('Brief','');set('Angle',-30);set('Travel',0);put('Voice','')

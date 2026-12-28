@@ -233,7 +233,7 @@ struct DirectorVisualPage: UIViewRepresentable {
 }
 
 #if ECHOEL_MEDIA_ACCEPTANCE && targetEnvironment(simulator)
-/// The media probe hosts the actual view and observes two transfers.
+/// The media probe hosts the actual view and observes three transfers.
 /// This entry point is absent from both shipping and ordinary debug builds.
 extension DirectorVisualPage {
     @MainActor private final class ResultBox {
@@ -319,16 +319,21 @@ extension DirectorVisualPage {
         }
         let page = try await receive("Echoel-Scrollfilm.html", on: web)
         let html = try String(contentsOf: page.url, encoding: .utf8)
-        guard html.contains("connect-src 'none'"), html.contains(#""look":"stack""#) else {
+        guard html.contains("connect-src 'none'"), html.contains(#""look":"stack""#),
+              html.contains(#""object":"buoy""#), html.contains("echoel.director.v4") else {
             throw CocoaError(.fileReadCorruptFile)
         }
+        _ = try await run("document.getElementById('ecCoverD').click(); 'png-requested'", on: web)
+        let png = try await receive("Echoel-Standbild.png", on: web)
+        guard png.motion == nil, let cover = UIImage(contentsOfFile: png.url.path)?.cgImage,
+              cover.width == 1080, cover.height == 1920 else { throw CocoaError(.fileReadCorruptFile) }
         _ = try await run("document.getElementById('ecMotionD').click(); 'motion-requested'", on: web)
         let motion = try await receive("Echoel-Motion.json", on: web)
         guard let plan = motion.motion, plan.stage.performer == .stack,
               plan.frameCount == 384, plan.stage.shots.count == 4 else {
             throw CocoaError(.fileReadCorruptFile)
         }
-        print("Film Director WKWebView verified three proposals, orbit, stack, cuts, scroll HTML and Motion Guide.")
+        print("Film Director WKWebView verified three proposals, orbit, stack, cuts, scroll HTML, PNG and Motion Guide.")
     }
 }
 #endif
