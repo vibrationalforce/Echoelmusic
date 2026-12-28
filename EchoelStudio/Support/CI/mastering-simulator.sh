@@ -18,7 +18,8 @@ xcodebuild test -project EchoelMastering.xcodeproj -scheme EchoelMastering \
   -only-testing:EchoelMasteringTests/MasterAssistantTests/testClubUsesExistingExportTargetAndDoesNotCutIntentionalSubBass \
   -only-testing:EchoelMasteringTests/StandardEffectUnitTests/testInsertPeaksTravelThroughTheHostedAudioUnit \
   -only-testing:EchoelSurfaceUITests/MasteringUITests \
-  ONLY_ACTIVE_ARCH=YES ARCHS=arm64 EXCLUDED_ARCHS=x86_64 CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$work/test.log" | tail -100 || {
+  ENABLE_TESTABILITY=YES ONLY_ACTIVE_ARCH=YES ARCHS=arm64 EXCLUDED_ARCHS=x86_64 CODE_SIGNING_ALLOWED=NO \
+  2>&1 | tee "$work/test.log" | tail -100 || {
     grep -E 'error:|failed|^Test Case .* passed' "$work/test.log" | tail -90 || true
     exit 1
   }

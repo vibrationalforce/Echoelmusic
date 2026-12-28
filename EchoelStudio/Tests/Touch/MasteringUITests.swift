@@ -67,13 +67,21 @@ final class MasteringUITests: XCTestCase {
         XCTAssertFalse(cutoff.exists)
         compare.tap()
         XCTAssertTrue(cutoff.waitForExistence(timeout: 5))
-        XCTAssertTrue(nodes.matching(NSPredicate(format: "label CONTAINS %@", "20 Hz"))
-            .firstMatch.waitForExistence(timeout: 5))
-        let increment = app.buttons["Increment"]
-        XCTAssertTrue(increment.wait(for: \.isHittable, toEqual: true, timeout: 5))
-        increment.tap()
-        XCTAssertTrue(nodes.matching(NSPredicate(format: "label CONTAINS %@", "21 Hz"))
-            .firstMatch.waitForExistence(timeout: 5))
+        // VoiceOver can expose the stepper text as a label or a value.
+        let original = nodes.matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "20 Hz", "20 Hz"))
+        XCTAssertTrue(original.firstMatch.waitForExistence(timeout: 5))
+        let increment = app.steppers.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "increment")).firstMatch
+        if increment.wait(for: \.isHittable, toEqual: true, timeout: 3) {
+            increment.tap()
+        } else {
+            // Some SwiftUI versions expose only one adjustable element.
+            // Tap the plus end of the visible stepper, then require the changed frequency.
+            let stepper = app.steppers.firstMatch
+            XCTAssertTrue(stepper.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            stepper.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        }
+        let changed = nodes.matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "21 Hz", "21 Hz"))
+        XCTAssertTrue(changed.firstMatch.waitForExistence(timeout: 5))
 
         let start = app.buttons["studio.mastering.start"]
         reveal(start, in: app)
