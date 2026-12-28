@@ -387,14 +387,61 @@ public enum ChordSuggest {
         }.sorted()
     }
 
+    /// Optional close-position choices for the note editor. Do not change the default voice-led insert.
+    public enum Inversion: String, CaseIterable, Identifiable, Sendable {
+        case root, first, second
+        public var id: Self { self }
+
+        public var title: String {
+            switch self {
+            case .root: "Root position"
+            case .first: "First inversion"
+            case .second: "Second inversion"
+            }
+        }
+
+        fileprivate var bassIndex: Int {
+            switch self {
+            case .root: 0
+            case .first: 1
+            case .second: 2
+            }
+        }
+    }
+
+    /// The exact ordered MIDI pitches both preview and insert use. Search only whole-octave
+    /// placements, and pick the one nearest the ordinary suggested voicing, lower on a tie.
+    public static func inversion(_ inversion: Inversion, of chord: Chord, after sounding: [Int]) -> [Int]? {
+        let classes = chord.pitchClasses
+        guard classes.count == 3, Set(classes).count == 3 else { return nil }
+        let bass = classes[inversion.bassIndex]
+        let offsets = classes.map { pitchClass($0 - bass) }.sorted()
+        let reference = voicing(of: chord, after: sounding)
+        var best: (notes: [Int], distance: Int)?
+        for pitch in Note.pitchRange where pitchClass(pitch) == bass {
+            let notes = offsets.map { pitch + $0 }
+            guard notes.allSatisfy(Note.pitchRange.contains) else { continue }
+            let distance = zip(notes, reference).reduce(0) { $0 + abs($1.0 - $1.1) }
+            if best == nil || distance < (best?.distance ?? .max) { best = (notes, distance) }
+        }
+        return best?.notes
+    }
+
     /// Places `chord` as the clip's next chord, `length` ticks long or to the clip's end — the
     /// command a pick in the note editor sends. Nil when the clip has no room after its last note.
     public static func insert(_ chord: Chord, in clip: Clip, context: MusicalContext, length: Tick,
-                              velocity: Int = 100) -> Command? {
+                              velocity: Int = 100, inversion choice: Inversion? = nil) -> Command? {
         let place = position(in: clip, context: context)
         guard length > 0, place.start < clip.length else { return nil }
         let duration = Swift.min(length, clip.length - place.start)
-        let notes = voicing(of: chord, after: place.sounding).map {
+        let pitches: [Int]
+        if let choice {
+            guard let voiced = inversion(choice, of: chord, after: place.sounding) else { return nil }
+            pitches = voiced
+        } else {
+            pitches = voicing(of: chord, after: place.sounding)
+        }
+        let notes = pitches.map {
             Note(pitch: $0, velocity: velocity, start: place.start, length: duration)
         }
         return .addNotes(clip.id, notes)

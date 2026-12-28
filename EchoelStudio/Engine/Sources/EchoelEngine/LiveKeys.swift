@@ -81,10 +81,11 @@ public struct LiveKeys: Sendable {
 
     // A separate holder for the editor. It cannot collide with a MIDI port or an on-screen key.
     private static let previewIndex = sourceCapacity * 16 * 128
+    private static let previewCapacity = 3
 
     // Native groups and endpoints have their own holders even when two strikes retrigger
     // the same sounding pitch. Only held keys occupy this preallocated controller-thread pool.
-    private static let nativeStart = previewIndex + 1
+    private static let nativeStart = previewIndex + previewCapacity
     static let nativeCapacity = 1_024
     private var nativeOwners = [UInt64](repeating: 0, count: LiveKeys.nativeCapacity)
 
@@ -102,6 +103,28 @@ public struct LiveKeys: Sendable {
 
     public mutating func endPreview() -> Output {
         release(at: Self.previewIndex, channel: 0)
+    }
+
+    /// Editor/UI only. The MIDI callback still uses the fixed-size key `Output`. All previous
+    /// preview holders release before the next notes strike, without releasing controller holds.
+    public mutating func replacePreview(pitches: [UInt8], velocity: UInt8, slot: Int) -> [Message] {
+        guard (1...Self.previewCapacity).contains(pitches.count),
+              Set(pitches).count == pitches.count, pitches.allSatisfy({ $0 < 128 }),
+              velocity > 0, velocity < 128, slot >= 0, slot <= Int(Int16.max) else { return [] }
+        var events = clearPreview()
+        for (index, pitch) in pitches.enumerated() {
+            events.append(contentsOf: press(at: Self.previewIndex + index, channel: 0,
+                                            pitch: pitch, velocity: velocity, slot: slot))
+        }
+        return events
+    }
+
+    public mutating func clearPreview() -> [Message] {
+        var events: [Message] = []
+        for index in 0..<Self.previewCapacity {
+            events.append(contentsOf: release(at: Self.previewIndex + index, channel: 0))
+        }
+        return events
     }
 
     public init(lock: [UInt8]? = nil) {
