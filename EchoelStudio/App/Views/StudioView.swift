@@ -952,9 +952,7 @@ struct TransportBar: View {
                 // Streaming services turn down what is louder than about -14 LUFS and ask for -1 dBTP.
                 Text(Self.exportText(loudness))
                     .font(Theme.Font.caption.monospacedDigit())
-                    .foregroundStyle(loudness.truePeak > -1 || !loudness.reachedTarget
-                                     || loudness.clippedSamples > 0 || loudness.silencedSamples > 0
-                                     ? Theme.Color.warning : Theme.Color.textSecondary)
+                    .foregroundStyle(loudness.needsAttention ? Theme.Color.warning : Theme.Color.textSecondary)
                     .padding(.bottom, Theme.Space.xxs)
                 if !loudness.sections.isEmpty { sectionsList(loudness.sections) }
             }
@@ -1037,13 +1035,7 @@ struct TransportBar: View {
         if !report.reachedTarget, report.integrated.isFinite {
             text += " — it could not reach " + report.loudness.title
         }
-        if report.clippedSamples > 0 {
-            text += separator + "Clipped samples: " + NumberText.string(Double(report.clippedSamples), decimals: 0)
-        }
-        if report.silencedSamples > 0 {
-            text += separator + "Invalid samples replaced with silence: "
-                + NumberText.string(Double(report.silencedSamples), decimals: 0)
-        }
+        text += report.sampleChanges(separator: separator)
         if report.truePeak > -1 { text += " — peaks above −1 dBTP may distort when encoded" }
         return text
     }
@@ -2532,5 +2524,24 @@ private extension SongMenu {
             engine.forgetCue()
             engine.stop()
         }
+    }
+}
+
+private extension MixLoudness.Report {
+    var needsAttention: Bool {
+        truePeak > -1 || !reachedTarget || clippedSamples > 0 || silencedSamples > 0
+    }
+
+    /// The export line and VoiceOver use the same counts with different separators.
+    func sampleChanges(separator: String) -> String {
+        var text = ""
+        if clippedSamples > 0 {
+            text += separator + "Clipped samples: " + NumberText.string(Double(clippedSamples), decimals: 0)
+        }
+        if silencedSamples > 0 {
+            text += separator + "Invalid samples replaced with silence: "
+                + NumberText.string(Double(silencedSamples), decimals: 0)
+        }
+        return text
     }
 }
