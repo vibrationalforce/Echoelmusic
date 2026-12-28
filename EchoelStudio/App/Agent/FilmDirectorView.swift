@@ -34,7 +34,7 @@ private struct WrittenFilm {
 }
 
 @available(iOS 26.0, *)
-@MainActor func draftFilmStoryboard(_ brief: String) async throws -> FilmStoryboard {
+@MainActor private func draftFilmStoryboard(_ brief: String) async throws -> FilmStoryboard {
     guard (1...1200).contains(brief.trimmingCharacters(in: .whitespacesAndNewlines).count) else { throw FilmDirectorError.brief }
     let session = LanguageModelSession(model: SystemLanguageModel.default, tools: [],
         instructions: "Write a practical short film in the user's language. Use short visual directions and short narration. The user will edit all shots before any footage is made.")
@@ -48,18 +48,29 @@ private struct WrittenFilm {
 
 /// Use the on-device model when it can answer. The alternative keeps the author's words editable.
 @MainActor
-func prepareFilmStoryboard(_ brief: String) async throws -> (board: FilmStoryboard, usedModel: Bool, modelStatus: String) {
+func prepareFilmStoryboard(
+    _ brief: String, check: @escaping OnDeviceModelStatus.Check = { OnDeviceModel.readiness(audioBusy: false) }
+) async throws -> (board: FilmStoryboard, usedModel: Bool, modelStatus: String) {
     try Task.checkCancellation()
-    let model = OnDeviceModel.status
+    let model = check()
+    switch model {
+    case .audioPriority, .thermalLimit, .powerLimit, .memoryLimit, .responseTimeout:
+        throw model
+    default: break
+    }
     var status = model.sentence
     #if canImport(FoundationModels)
     if #available(iOS 26.0, *), model.isAvailable {
         do {
-            let board = try await draftFilmStoryboard(brief)
+            let board = try await OnDeviceModelStatus.run(check: check) { try await draftFilmStoryboard(brief) }
             try Task.checkCancellation()
             return (board, true, "Validated model-generated storyboard.")
         } catch is CancellationError {
             throw CancellationError()
+        } catch let reason as OnDeviceModelStatus {
+            // An interrupted draft must leave the current shots and stills intact.
+            try Task.checkCancellation()
+            throw reason
         } catch {
             try Task.checkCancellation()
             status = error.localizedDescription
@@ -86,19 +97,36 @@ private struct FilmScriptFile: FileDocument {
     }
 }
 
-@Observable private final class FilmWorkingImages {
-    var files: [Int: URL] = [:]
-    deinit { for url in files.values { try? FileManager.default.removeItem(at: url) } }
+@MainActor @Observable private final class FilmWorkingImages {
+    // Keep cleanup independent of the UI executor on the iOS 18.0 deployment target.
+    private final class Storage {
+        var files: [Int: URL] = [:]
+        deinit { for url in files.values { try? FileManager.default.removeItem(at: url) } }
+    }
+
+    private let storage = Storage()
+    var files: [Int: URL] {
+        get { access(keyPath: \.files); return storage.files }
+        set { withMutation(keyPath: \.files) { storage.files = newValue } }
+    }
 }
 
 struct FilmDirectorView: View {
     @Environment(ProjectStore.self) private var store
     @Environment(DocumentController.self) private var documents
     @Environment(AudioEngine.self) private var engine
+    @Environment(RecordController.self) private var recording
+    @Environment(StreamingController.self) private var streaming: StreamingController?
+    @Environment(\.scenePhase) private var phase
 
-    @State private var film = FilmStoryboard(title: "Untitled Film", continuity: "", shots: [
-        .init(title: "Opening", visual: "", narration: "", durationSeconds: 5)
-    ])
+    private enum DraftSource { case model, text, script(FilmStoryboard) }
+    private struct DraftRequest {
+        let source: DraftSource
+        let original: FilmBriefDraft.Snapshot
+    }
+    @State private var film = FilmBriefDraft.initialStoryboard
+    @State private var pendingReplacement: DraftRequest?
+
     @State private var images = FilmWorkingImages()
     @State private var selected: [Int: MediaID] = [:]
     @State private var offsets: [Int: Int] = [:]
@@ -111,6 +139,7 @@ struct FilmDirectorView: View {
     @State private var score = false
     @State private var feedback = ""
     @State private var work: Task<Void, Never>?
+    @State private var drafting = false
     @State private var movieURL: URL?
     @State private var stageFiles: [URL] = []
     @State private var lastRange: ClosedRange<Tick>?
@@ -134,23 +163,7 @@ struct FilmDirectorView: View {
                         .accessibilityHint("Export eight bars with Echoel Layer or find clips in the arranged video and song mix.")
                         .accessibilityIdentifier("studio.film.musicClips")
                 }
-                Section {
-                    TextField("Describe your film", text: $brief, axis: .vertical)
-                    Button("Draft Storyboard with EchoelAI") {
-                        launch {
-                            let draft = try await prepareFilmStoryboard(brief)
-                            try Task.checkCancellation()
-                            clearStills()
-                            film = draft.board
-                            feedback = draft.usedModel ? "Review the proposed shots before rendering."
-                                : "Storyboard created from your wording. Review the shot lengths and add narration if needed."
-                        }
-                    }.disabled(brief.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                } header: {
-                    Text("Film brief")
-                } footer: {
-                    Text("EchoelAI uses the local language model when available. If it cannot draft the film, your own text becomes editable shots.")
-                }
+                filmBrief
                 Section("Storyboard") {
                     TextField("Film title", text: $film.title)
                     TextField("Continuity notes for all shots", text: $film.continuity, axis: .vertical)
@@ -238,8 +251,28 @@ struct FilmDirectorView: View {
             if !feedback.isEmpty { Text(feedback) }
         }
         .navigationTitle("Film Director")
+        .confirmationDialog("Replace the storyboard and remove its picture selections?",
+                            isPresented: Binding(get: { pendingReplacement != nil },
+                                                 set: { if !$0 { pendingReplacement = nil } }),
+                            titleVisibility: .visible, presenting: pendingReplacement) { request in
+            switch request.source {
+            case .model:
+                Button("Replace with EchoelAI Draft", role: .destructive) { startDraft(request) }
+            case .text:
+                Button("Replace with My Text", role: .destructive) { startDraft(request) }
+            case .script:
+                Button("Replace with Opened Script", role: .destructive) { startDraft(request) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Replacing deletes the current generated pictures and clears take selections. Original takes are kept.")
+        }
         .onAppear { voices = FilmNarrationRenderer.availableVoices() }
-        .onDisappear { work?.cancel() }
+        .onChange(of: phase) { _, value in
+            if value != .active { discardDraft() }
+        }
+        .onChange(of: store.documentGeneration) { discardDraft() }
+        .onDisappear { pendingReplacement = nil; work?.cancel() }
         .sheet(isPresented: $importingTake) {
             FilmMediaPicker { url in
                 if let take = await documents.importVideoFile(url, placement: nil) {
@@ -262,21 +295,95 @@ struct FilmDirectorView: View {
                 defer { try? handle.close() }
                 let content = try handle.read(upToCount: 32_769) ?? Data()
                 let read = try FilmStoryboard.read(content)
-                clearStills()
-                film = read
+                requestDraft(.script(read))
             } catch { feedback = error.localizedDescription }
         }
     }
 
-    private func launch(_ action: @escaping @MainActor () async throws -> Void) {
+    private var filmBrief: some View {
+        Section {
+            TextField("Describe your film", text: $brief, axis: .vertical)
+            Button("Draft Storyboard with EchoelAI") { requestDraft(.model) }
+                .disabled(brief.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            if !currentDraft.canFillAutomatically {
+                Button("Use My Text") { requestDraft(.text) }
+                    .disabled(brief.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        } header: {
+            Text("Film brief")
+        } footer: {
+            Text("If the local language model cannot draft the film, your words can fill an empty storyboard. To replace existing shots and pictures with your words, choose Use My Text.")
+        }
+    }
+
+    private func discardDraft() {
+        pendingReplacement = nil
+        if drafting { work?.cancel() }
+    }
+
+    private var currentDraft: FilmBriefDraft.Snapshot {
+        .init(document: store.documentGeneration, board: film, brief: brief,
+              pictures: images.files, takes: selected, offsets: offsets)
+    }
+
+    private func requestDraft(_ source: DraftSource) {
+        guard phase == .active, work == nil, pendingReplacement == nil else { return }
+        let request = DraftRequest(source: source, original: currentDraft)
+        if request.original.canFillAutomatically { startDraft(request) }
+        else { pendingReplacement = request }
+    }
+
+    private func startDraft(_ request: DraftRequest) {
+        guard phase == .active, request.original == currentDraft else { return }
+        launch(storyboard: true) {
+            try Task.checkCancellation()
+            guard phase == .active, request.original == currentDraft else { throw CancellationError() }
+            let board: FilmStoryboard, usedModel: Bool
+            switch request.source {
+            case .model:
+                let check = OnDeviceModel.check(engine: engine, recording: recording,
+                                               streaming: streaming, documents: documents)
+                let draft = try await prepareFilmStoryboard(request.original.brief, check: check)
+                try Task.checkCancellation()
+                guard draft.usedModel || request.original.canFillAutomatically else {
+                    feedback = "No model draft. Your storyboard and pictures are unchanged. Choose Use My Text to replace them."
+                    return
+                }
+                board = draft.board
+                usedModel = draft.usedModel
+            case .text:
+                board = try FilmBriefDraft.make(from: request.original.brief).storyboard
+                usedModel = false
+            case .script(let opened):
+                board = opened
+                usedModel = false
+            }
+            // A pending still can finish even while the form is disabled.
+            try Task.checkCancellation()
+            guard phase == .active, request.original == currentDraft else { throw CancellationError() }
+            replaceStoryboard(board, usedModel: usedModel)
+            if case .script = request.source { feedback = "Storyboard opened." }
+        }
+    }
+
+    private func launch(storyboard: Bool = false, _ action: @escaping @MainActor () async throws -> Void) {
         guard work == nil else { return }
         feedback = ""
+        drafting = storyboard
         work = Task { @MainActor in
-            defer { work = nil }
+            defer { drafting = false; work = nil }
             do { try await action() }
             catch is CancellationError { feedback = "Cancelled." }
+            catch let reason as OnDeviceModelStatus { feedback = reason.sentence }
             catch { feedback = error.localizedDescription }
         }
+    }
+
+    private func replaceStoryboard(_ board: FilmStoryboard, usedModel: Bool) {
+        clearStills()
+        film = board
+        feedback = usedModel ? "Review the proposed shots before rendering."
+            : "Storyboard created from your wording. Review the shot lengths and add narration if needed."
     }
 
     private func clearStills() {

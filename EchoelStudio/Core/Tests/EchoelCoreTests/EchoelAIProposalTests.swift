@@ -2,6 +2,53 @@ import XCTest
 @testable import EchoelCore
 
 final class EchoelAIProposalTests: XCTestCase {
+    @MainActor
+    func testLocalAdaptersShareResourceChecksAndCannotCommit() async throws {
+        let store = ProjectStore()
+        let song = store.project
+        let request = try EchoelAIRequest(request: "Tempo 125", store: store)
+        let expected = request.prompt
+        let result = try await request.localResponse(in: store, check: { .available }) { input in
+            XCTAssertEqual(input, expected)
+            return #"{"operation":"Set Tempo","arguments":[{"field":"BPM","value":"125"}]}"#
+        }
+        let detail = try request.prepare(response: result, in: store).preview.detail
+        XCTAssertTrue(detail.contains("125"))
+        let cue = try VoiceCue.parse("4 bars disco chords, bass, 122 BPM", hasHum: false)
+        let proposal = try cue.preview(in: store, selected: nil, bar: 1, tones: [], snap: false)
+        XCTAssertFalse(proposal.edit.detail.isEmpty)
+        XCTAssertEqual(store.project, song)
+        XCTAssertFalse(store.canUndo)
+        do {
+            _ = try await request.localResponse(in: store, check: { .memoryLimit }) { _ in
+                XCTFail("Blocked model was called")
+                return result
+            }
+            XCTFail("Memory pressure was ignored")
+        } catch { XCTAssertEqual(error as? OnDeviceModelStatus, .memoryLimit) }
+    }
+
+    @MainActor
+    func testChangingDocumentInvalidatesTheAdapterResponseBeforeDecoding() async throws {
+        let store = ProjectStore()
+        let request = try EchoelAIRequest(request: "Tempo 125", store: store)
+        do {
+            _ = try await request.localResponse(in: store, check: { .available }) { _ in
+                store.open(store.project)
+                return "stale"
+            }
+            XCTFail("Stale response reached a decoder")
+        } catch EchoelAIWire.Failure.staleProject {}
+        do {
+            _ = try await request.localResponse(in: store, check: { .available }) { _ in
+                XCTFail("A stale request reached the adapter")
+                return "stale"
+            }
+            XCTFail("A stale request delivered a reply")
+        } catch EchoelAIWire.Failure.staleProject {}
+        XCTAssertFalse(store.canUndo)
+    }
+
     func testFormAndLanguagePlanShareTheSameConfirmationRule() async throws {
         try await MainActor.run {
             let store = ProjectStore()

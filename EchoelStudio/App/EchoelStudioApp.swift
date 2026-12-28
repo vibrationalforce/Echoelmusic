@@ -42,6 +42,10 @@ struct EchoelStudioApp: App {
     init() {
         // First, so a launch that dies anywhere below still names its build (NEUPLANUNG §6).
         DiagnosticLog.beginApp()
+        #if canImport(MetalKit) && canImport(UIKit)
+        // A warning can precede both the first Field and the first on-device request.
+        FieldMemory.observe()
+        #endif
         // The system's reports on how earlier runs ended go into that log, never off the device.
         CrashReports.shared.start()
         // The standard effects load like any Audio Unit once they are registered in this process.

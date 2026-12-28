@@ -382,15 +382,16 @@ public enum LearnGuide {
             paths: [[.session, .addScene], [.session, .backToArrangement], [.session, .launchQuantization]],
             keywords: ["live", "perform", "gig", "trigger", "matrix", "quantization"]),
         LearnChapter(
-            id: "effects", title: "Effects and Mix Analysis",
-            summary: "Insert effects on any track or the master, then measure the mix.",
+            id: "effects", title: "Pan, Effects and Mix Analysis",
+            summary: "Try stereo pan without changing your song, add effects and measure the mix.",
             paragraphs: [
+                "On the “Mixer”, drag a track’s pan sideways. Tap to enter a value or double-tap to center it. With a mono source and the master centered, each channel gets half the signal power at the center. For stereo tracks, pan scales each side separately. Moving right fades the left channel without sending its sound to the right.",
                 "On the “Mixer”, “Effects” on a strip opens that track's insert chain; the master strip opens “Master Effects”. “Add Effect” offers the “Echoelmusic” effects — “EQ”, “Compressor”, “Delay”, “Reverb” and more — and installed “Audio Units”.",
                 "On an audio region in “Arrange”, touch and hold for “Pitch & Texture…”: “Pitch Correction” and “Granular Texture” are rendered into the region offline.",
                 "“Mix Analysis…” in the master's effects measures the song offline: loudness, true peak and stereo image under “Measured”, tracks that share their strongest octave under “Masking”, and a master chain under “Suggest Master”, with every number it comes from. Nothing changes until “Apply to Master”, which replaces the master's effects as one undo step.",
             ],
-            paths: [[.mixer, .effects, .addEffect], [.mixer, .masterEffects, .mixAnalysis]],
-            keywords: ["fx", "insert", "master", "loudness", "lufs", "pitch correction"]),
+            paths: [[.mixer], [.mixer, .effects, .addEffect], [.mixer, .masterEffects, .mixAnalysis]],
+            keywords: ["fx", "insert", "master", "loudness", "lufs", "pitch correction", "Stereopanorama", "balance"]),
         LearnChapter(
             id: "body", title: "Modulation and Body Sources",
             summary: "Let a pulse, a breath or the phone's movement move a sound.",

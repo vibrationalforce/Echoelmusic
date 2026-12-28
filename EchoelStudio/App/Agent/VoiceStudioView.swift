@@ -370,8 +370,11 @@ struct VoiceStudioView: View {
         planning = Task { @MainActor in
             defer { if generation == token { planning = nil } }
             do {
-                let model = LanguageModelSession(tools: [], instructions: VoiceCue.instructions + hint)
-                let response = try await model.respond(to: prompt.prompt).content
+                let check = OnDeviceModel.check(engine: engine, recording: recording, streaming: streaming, documents: documents)
+                let response = try await prompt.localResponse(in: store, check: check) { query in
+                    let model = LanguageModelSession(tools: [], instructions: VoiceCue.instructions + hint)
+                    return try await model.respond(to: query).content
+                }
                 guard !Task.isCancelled, generation == token else { return }
                 guard document == store.documentGeneration, original == store.project, !blocked else {
                     tell("The song changed. Create a fresh preview.")
@@ -389,6 +392,19 @@ struct VoiceStudioView: View {
                     destructive = ordinary.requiresDestructiveConfirmation
                     announce(ordinary.preview.detail)
                 }
+            } catch let reason as OnDeviceModelStatus {
+                guard !Task.isCancelled, generation == token, document == store.documentGeneration,
+                      original == store.project, !blocked else { return }
+                // Keep the user's words and melody. Only the existing local cue parser may propose an edit.
+                do {
+                    try propose(VoiceCue.parse(request, hasHum: hasMelody))
+                    tell(reason.sentence + " Review the musical cue preview.")
+                } catch {
+                    tell(reason.sentence + " Try a short musical cue.")
+                }
+            } catch EchoelAIWire.Failure.staleProject {
+                guard !Task.isCancelled, generation == token else { return }
+                tell("The song changed. Create a fresh preview.")
             } catch {
                 guard !Task.isCancelled, generation == token else { return }
                 tell("No valid local proposal. Edit the text or try Preview musical cue.")
