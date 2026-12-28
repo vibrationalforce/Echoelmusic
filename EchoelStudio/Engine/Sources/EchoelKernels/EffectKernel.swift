@@ -482,6 +482,9 @@ public final class EffectKernel: @unchecked Sendable {
     /// in dB (0 or less); 0 for the other effects.
     public var gainReduction: Float { Float(bitPattern: reductionBits.load(ordering: .relaxed)) }
 
+    /// Render producer only: the frequency used by the last sample, including modulation.
+    public var whirltoolCutoffHz: Float? { whirltool?.currentCutoffHz }
+
     /// Empties delay lines and tails.
     public func reset() {
         equalizer.reset()

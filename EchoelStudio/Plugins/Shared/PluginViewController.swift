@@ -1,5 +1,6 @@
 import CoreAudioKit
 import EchoelCore
+import EchoelHost
 import SwiftUI
 #if os(macOS)
 import AppKit
@@ -122,9 +123,15 @@ class PluginViewController: AUViewController, AUAudioUnitFactory {
         } else {
             model = PluginControlsModel(tree: tree, title: unit.title, isUnlocked: unit.isUnlocked, help: unit.help)
         }
+        let whirltoolReading: (() -> StandardEffectUnit.WhirltoolCutoffReading?)?
+        if let effect = unit as? StandardEffectUnit, effect.effect == .whirltool {
+            whirltoolReading = { [weak effect] in effect?.whirltoolCutoffReading }
+        } else {
+            whirltoolReading = nil
+        }
         let controller = PluginHostingController(rootView: PluginControlsView(
             model: model, maximumSampleSeconds: InstrumentAudioUnit.maximumSampleSeconds,
-            maximumSampleFrames: InstrumentAudioUnit.maximumSampleFrames))
+            maximumSampleFrames: InstrumentAudioUnit.maximumSampleFrames, whirltoolReading: whirltoolReading))
         #if !os(macOS)
         controller.view.backgroundColor = .clear
         #endif

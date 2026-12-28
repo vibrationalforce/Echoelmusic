@@ -38,6 +38,19 @@ public final class StandardEffectUnit: AUAudioUnit {
         /// Raised by `reset()` on the host's thread; the render drains it and empties the tails
         /// at the start of its next block, so the kernel's buffers have one writer.
         let resetRequested = Atomic<Bool>(false)
+        /// The last Whirltool render generation and Float bit pattern, published together.
+        /// This storage survives kernel replacement. No audio buffer ever reaches the UI.
+        let whirltoolCutoffWord = Atomic<UInt64>(0)
+
+        /// Render producer only. Once per block; a nil measurement is deliberately silent.
+        func publishWhirltoolCutoff(_ hertz: Float?) {
+            let previous = whirltoolCutoffWord.load(ordering: .relaxed)
+            let generation = (previous >> 32) &+ 1
+            let sample = hertz ?? 0
+            let bits = sample.isFinite && sample > 0 ? sample.bitPattern : 0
+            whirltoolCutoffWord.store((generation << 32) | UInt64(bits), ordering: .relaxed)
+        }
+
         /// The dry path a bypass plays through, as long as the effect's latency; made only in
         /// `allocateRenderResources`, never in the render.
         var bypassLine = LatencyLine(frames: 0)
@@ -346,6 +359,20 @@ public final class StandardEffectUnit: AUAudioUnit {
     /// The compressor's gain reduction in dB, for a meter.
     public var gainReduction: Float { render.kernel.gainReduction }
 
+    public struct WhirltoolCutoffReading: Equatable, Sendable {
+        public let generation: UInt32
+        public let hertz: Float
+    }
+
+    /// Safe to poll from the view. Not a parameter, not saved or sent to the host.
+    public var whirltoolCutoffReading: WhirltoolCutoffReading? {
+        guard effect == .whirltool, !shouldBypassEffect else { return nil }
+        let word = render.whirltoolCutoffWord.load(ordering: .relaxed)
+        let hertz = Float(bitPattern: UInt32(truncatingIfNeeded: word))
+        guard hertz > 0, hertz.isFinite else { return nil }
+        return WhirltoolCutoffReading(generation: UInt32(truncatingIfNeeded: word >> 32), hertz: hertz)
+    }
+
     /// The song's key the effect plays in: what the app's engine last handed it, or C until then —
     /// another host has no song key to give.
     public var key: SongKey { render.kernel.key }
@@ -369,6 +396,7 @@ public final class StandardEffectUnit: AUAudioUnit {
         render.demoFrame = 0
         render.musicalContext = render.kernel.keepsTime || render.kernel.followsTempo ? musicalContextBlock : nil
         render.transportState = render.kernel.keepsTime ? transportStateBlock : nil
+        if effect == .whirltool { render.publishWhirltoolCutoff(nil) }
         render.resetRequested.store(false, ordering: .releasing)
     }
 
@@ -459,6 +487,7 @@ public final class StandardEffectUnit: AUAudioUnit {
                 event = UnsafePointer(header.next)
             }
             guard !bypassed else {
+                if kernel.effect == .whirltool { state.publishWhirltoolCutoff(nil) }
                 line.pass(left: left, right: right, frames: frames)
                 // The late dry sound may still ring out of a silent input.
                 if line.length > 0 { flags.pointee.remove(.unitRenderAction_OutputIsSilence) }
@@ -467,6 +496,9 @@ public final class StandardEffectUnit: AUAudioUnit {
             if done < frames {
                 if let keyLeft, let keyRight { kernel.hear(keyLeft: keyLeft + done, keyRight: keyRight + done) }
                 kernel.process(left: left + done, right: right + done, frames: frames - done)
+            }
+            if frames > 0, kernel.effect == .whirltool {
+                state.publishWhirltoolCutoff(kernel.whirltoolCutoffHz)
             }
             // A flanger at feedback −0.9 still rings above full scale (audit 2026-11-04).
             if state.guardsOutput { OutputSafety.apply(left: left, right: right, frames: frames) }

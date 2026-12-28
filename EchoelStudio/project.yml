@@ -59,6 +59,7 @@ targets:
       - path: Plugins/Shared/NumberText.swift
       # The one switch (EchoelToggleStyle, EchoelSwitch), drawn from EchoelBrand, also in the plugin.
       - path: Plugins/Shared/EchoelToggle.swift
+      - path: Plugins/Shared/WhirltoolFace.swift
       - path: Support/App/PrivacyInfo.xcprivacy
         type: file
         buildPhase: resources

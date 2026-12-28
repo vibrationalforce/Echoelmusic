@@ -102,6 +102,7 @@ struct PluginControlsView: View {
     /// the memory at a high sample rate).
     var maximumSampleSeconds: Double
     var maximumSampleFrames: Int
+    var whirltoolReading: (() -> StandardEffectUnit.WhirltoolCutoffReading?)? = nil
     @State private var importing = false
     /// The narrowest a number's field gets (the Studio's own measure, `SoundPanel`): a phone-wide
     /// host window then shows two fields side by side instead of one.
@@ -215,16 +216,19 @@ struct PluginControlsView: View {
             let compact = window.size.height < Self.compactHeight
             ScrollView {
                 VStack(alignment: .leading, spacing: compact ? EchoelBrand.Space.s : EchoelBrand.Space.m) {
-                    if !compact { title }
+                    if let whirltoolReading { WhirltoolFace(reading: whirltoolReading) }
+                    else if !compact { title }
                     if !model.isUnlocked {
                         note("Demo: two seconds of silence every 30 seconds. \(PluginUnlock.name) in the Echoelmusic app unlocks \(model.title); reload it here after buying.")
                     }
                     if model.acceptsSamples { sampleRow }
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: columnWidth), spacing: EchoelBrand.Space.s)],
-                              alignment: .leading, spacing: EchoelBrand.Space.s) {
-                        ForEach(rows, id: \.address) { parameter in
-                            row(parameter)
+                    if whirltoolReading != nil {
+                        controls(WhirltoolFaceLayout.front.compactMap { identifier in rows.first { $0.identifier == identifier } })
+                        DisclosureGroup("More Controls") {
+                            controls(rows.filter { !WhirltoolFaceLayout.front.contains($0.identifier) })
                         }
+                    } else {
+                        controls(rows)
                     }
                     if let help = model.help { note(help) }
                 }
@@ -234,6 +238,13 @@ struct PluginControlsView: View {
         .background(EchoelBrand.Color.background)
         .tint(EchoelBrand.Color.accent)
         .preferredColorScheme(.dark)
+    }
+
+    private func controls(_ parameters: [AUParameter]) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: columnWidth), spacing: EchoelBrand.Space.s)],
+                  alignment: .leading, spacing: EchoelBrand.Space.s) {
+            ForEach(parameters, id: \.address) { parameter in row(parameter) }
+        }
     }
 
     private var title: some View {
