@@ -44,9 +44,10 @@ final class StudioSpeech {
         run.request.requiresOnDeviceRecognition = true
         run.request.shouldReportPartialResults = true
         run.request.taskHint = .dictation
-        run.request.contextualStrings = ["BPM", "MIDI", "Kick", "Hi-Hat", "Snare", "Phaser", "Swing", "Synth",
+        run.request.contextualStrings = ["Hey Echoel", "BPM", "MIDI", "Kick", "Hi-Hat", "Snare", "Phaser", "Swing", "Synth",
                                          "Bass", "Reverb", "Delay", "Bossa Nova"]
-            + (language.identifier == "de" ? ["Takte", "Moll", "Dur", "Akkorde"] : ["bars", "minor", "major", "chords"])
+            + (language.identifier == "de" ? ["Stopp", "Abbrechen", "Takte", "Moll", "Dur", "Akkorde"]
+                                      : ["Stop", "Cancel", "bars", "minor", "major", "chords"])
         active = run
         let id = run.id
         run.task = recognizer.recognitionTask(with: run.request) { @Sendable [weak self] result, error in

@@ -1225,7 +1225,7 @@ private struct ListeningNote: View {
 /// A lower bound on the work: the engine's own render, not the mixer and the system after it. In
 /// the warning colour when a buffer ran late or the samples jumped. Its own leaf, the one view
 /// that reads the load, which changes once a second (Law 6).
-private struct RenderLoadLine: View {
+struct RenderLoadLine: View {
     nonisolated static let shownKey = "transport.renderLoad.shown"
     @AppStorage(RenderLoadLine.shownKey) private var shown = false
     @Environment(AudioEngine.self) private var engine
@@ -1250,8 +1250,8 @@ private struct RenderLoadLine: View {
 
     /// The line written and spoken, and whether it warns. Stopped, it shows no reading, even the
     /// one the engine keeps until its watch sees the stop.
-    private static func words(for second: AudioEngine.LoadShown?, playing: Bool) -> (text: String, spoken: String,
-                                                                                    trouble: Bool) {
+    static func words(for second: AudioEngine.LoadShown?, playing: Bool) -> (text: String, spoken: String,
+                                                                            trouble: Bool) {
         guard let second else {
             return playing
                 ? ("Render load: measuring the first second", "Measuring the first second", false)
