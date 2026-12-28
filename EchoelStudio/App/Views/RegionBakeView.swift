@@ -36,6 +36,8 @@ struct RegionBakeView: View {
     /// The pitch editor's list: the notes found in the region, or kept by its bake, and each one's
     /// move in cents (0 for none).
     @State private var editorNotes: [EditorNote] = []
+    @State private var editorSource: MediaID?
+    @State private var editorSong: Int?
     @State private var finding: Task<Void, Never>?
     /// Which search `finding` is: a search stopped while its read still runs must not clear a
     /// newer one's handle when it returns.
@@ -128,7 +130,7 @@ struct RegionBakeView: View {
                     .foregroundStyle(Theme.Color.text)
             }
             LazyVStack(alignment: .leading, spacing: Theme.Space.xs) {
-                ForEach(editorNotes) { note in
+                ForEach(editorSong == documents.songsOpened && editorSource == region.original.media ? editorNotes : []) { note in
                     HStack(spacing: Theme.Space.s) {
                         Text(NumberText.string(note.seconds, decimals: 2, unit: "s"))
                             .font(Theme.Font.caption.monospacedDigit())
@@ -228,7 +230,8 @@ struct RegionBakeView: View {
 
     /// The list's moved notes as a bake keeps them, inside the region's original; nil for none.
     private var movedNotes: [RegionBaking.NoteMove]? {
-        guard let region, let original = store.project.mediaFile(region.original.media) else { return nil }
+        guard let region, editorSong == documents.songsOpened, editorSource == region.original.media,
+              let original = store.project.mediaFile(region.original.media) else { return nil }
         let list = editorNotes.map { RegionBaking.NoteMove(start: $0.start, length: $0.length, cents: Double($0.cents)) }
         return RegionBaking.NoteMove.fitted(list, within: original.frameCount)
     }
@@ -249,6 +252,7 @@ struct RegionBakeView: View {
             return
         }
         let offset = region.original.offset, length = region.length, rate = file.sampleRate
+        let song = documents.songsOpened
         let concertPitch = store.project.context.concertPitch
         noteMessage = nil
         let id = UUID()
@@ -262,11 +266,23 @@ struct RegionBakeView: View {
             finding = nil
             searchID = nil
             guard !Task.isCancelled else { return }
+            // A trim, source replacement, tuning change or song change during analysis makes
+            // these note positions and labels stale. Don't replace the current edit list with them.
+            guard song == documents.songsOpened, let current = self.region,
+                  current.original.media == file.id, current.original.offset == offset,
+                  current.length == length, store.project.mediaFile(file.id) == file,
+                  store.project.context.concertPitch == concertPitch else {
+                noteMessage = "The audio region or tuning changed. Find Notes again."
+                return
+            }
             guard let heard else {
                 noteMessage = "The file could not be read."
                 return
             }
-            var kept = editorNotes.filter { $0.cents != 0 }[...]
+            let previous = editorSong == song && editorSource == file.id ? editorNotes : []
+            var kept = previous.filter { $0.cents != 0 }[...]
+            editorSong = song
+            editorSource = file.id
             editorNotes = heard.notes.map { found in
                 let start = offset + Int((found.start * rate).rounded())
                 let length = Swift.max(1, Int((found.length * rate).rounded()))
@@ -305,6 +321,8 @@ struct RegionBakeView: View {
         guard let region, let bake = region.bake else { return }
         corrects = bake.pitchCorrection != nil
         if let correction = bake.pitchCorrection {
+            editorSong = documents.songsOpened
+            editorSource = region.original.media
             strength = Int((correction.strength * 100).rounded())
             retuneMS = Int((correction.retune * 1_000).rounded())
             // The moved notes as the bake keeps them; Find Notes names them again.
