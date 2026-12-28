@@ -1,0 +1,49 @@
+name: ST133
+options:
+  bundleIdPrefix: local.echoel.tests
+  deploymentTarget:
+    iOS: "18.0"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    GENERATE_INFOPLIST_FILE: YES
+    SUPPORTED_PLATFORMS: iphonesimulator
+    CODE_SIGNING_ALLOWED: NO
+  configs:
+    Debug:
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) DEBUG ST133_SIM"
+targets:
+  ST133Offline:
+    type: bundle.unit-test
+    settings:
+      configs:
+        Debug:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) DEBUG ST133_SIM ST133_OFFLINE"
+    platform: iOS
+    sources:
+      - ../../../App/Store/StoreController.swift
+      - ../../../Plugins/Shared/PluginUnlock.swift
+      - ../../../Plugins/Shared/PluginLicense.swift
+      - OfflineTests.swift
+  ST133Local:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - ../../../App/Store/StoreController.swift
+      - ../../../Plugins/Shared/PluginUnlock.swift
+      - ../../../Plugins/Shared/PluginLicense.swift
+      - StoreKitTests.swift
+      - path: ST133.storekit
+        buildPhase: resources
+schemes:
+  ST133:
+    build:
+      targets:
+        ST133Offline: [test]
+        ST133Local: [test]
+    test:
+      config: Debug
+      targets:
+        - ST133Offline
+        - ST133Local

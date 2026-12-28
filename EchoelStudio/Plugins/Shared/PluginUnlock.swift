@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(os)
 import os
+#endif
 
 /// The one purchase that unlocks Echoel's instruments in other hosts; the effects are free there
 /// too (founder decision 2026-10-18). It lives in the app's existing App Store record
@@ -31,18 +33,30 @@ enum PluginUnlock {
     /// READS the purchase from here: App Review guideline 4.4 keeps purchases out of extensions,
     /// and Apple does not support StoreKit inside them, so the StoreKit read in `PluginLicense`
     /// is a fallback, not the path.
+    #if DEBUG && ST133_SIM && (targetEnvironment(simulator) || os(Linux))
+    // Unique process-local suite. This cannot attest an App Group entitlement.
+    static let sharedGroup = "ST133." + UUID().uuidString
+    #else
     static let sharedGroup = "group.com.echoelmusic.shared"
+    #endif
+    #if DEBUG && ST133_DEVICE && os(iOS) && !targetEnvironment(simulator)
+    // Keep sandbox results out of the regular app's purchase cache, including on reinstall.
+    static let unlockedKey = "plugins.unlocked.v1.st133.sandbox"
+    #else
     static let unlockedKey = "plugins.unlocked.v1"
+    #endif
 
     /// The app writes this after every verified pass over its entitlements; nothing else does.
     /// Without the entitlement `UserDefaults(suiteName:)` does not fail: it quietly writes into the
     /// app's own sandbox, where the extension never looks. That case is logged, so a device test can
     /// tell "not entitled" apart from "not bought".
     static func recordOwned(_ owned: Bool) {
+        #if !ST133_SIM
         if FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: sharedGroup) == nil {
             Logger(subsystem: "com.echoelmusic.studio", category: "store")
                 .warning("no App Group container \(sharedGroup, privacy: .public) — the plugins cannot read the purchase")
         }
+        #endif
         UserDefaults(suiteName: sharedGroup)?.set(owned, forKey: unlockedKey)
     }
 
@@ -54,3 +68,20 @@ enum PluginUnlock {
         UserDefaults(suiteName: sharedGroup)?.bool(forKey: unlockedKey) ?? false
     }
 }
+
+#if DEBUG && ST133_DEVICE && os(iOS) && !targetEnvironment(simulator)
+extension PluginUnlock {
+    static func probeRecord() -> String {
+        guard FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: sharedGroup) != nil,
+              let suite = UserDefaults(suiteName: sharedGroup) else { return "group unavailable" }
+        guard let bit = suite.object(forKey: unlockedKey) as? Bool else { return "key absent" }
+        return bit ? "group 1" : "group 0"
+    }
+
+    static func traceHostRead() {
+        let detail = probeRecord()
+        Logger(subsystem: "com.echoelmusic.app.auv3", category: "ST133")
+            .notice("AUv3 read: \(detail, privacy: .public)")
+    }
+}
+#endif

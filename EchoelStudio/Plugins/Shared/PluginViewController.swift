@@ -59,7 +59,14 @@ class PluginViewController: AUViewController, AUAudioUnitFactory {
         let sequence = creation.wrappingAdd(1, ordering: .acquiringAndReleasing).newValue
         guard unit.needsPurchase else {
             unit.isUnlocked = true
-            Task { await MainActor.run { self.adopt(box.unit, sequence: sequence) } }
+            Task {
+                await MainActor.run {
+                    #if DEBUG && ST133_DEVICE && os(iOS) && !targetEnvironment(simulator)
+                    PluginUnlock.traceHostRead()
+                    #endif
+                    self.adopt(box.unit, sequence: sequence)
+                }
+            }
             return unit
         }
         unit.isUnlocked = false

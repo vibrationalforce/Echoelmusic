@@ -1,5 +1,6 @@
-import EchoelCore
+#if !(DEBUG && ST133_OFFLINE && ST133_SIM && (targetEnvironment(simulator) || os(Linux)))
 import StoreKit
+#endif
 
 /// Whether this device's Apple account bought Echoel's plugins (`PluginUnlock`). The purchase is made in the
 /// app, which records it in the shared container; that record is read first. StoreKit is asked only
@@ -22,9 +23,8 @@ enum PluginLicense {
             group.cancelAll()
             return first
         }
-        // A purchase StoreKit confirmed here is recorded for the next host load, so the five-second
-        // race is paid once per device, not once per session.
-        if owned { PluginUnlock.recordOwned(true) }
+        // A fallback may have started before the app observed a refund. Never write a
+        // second, unordered result over the app's newer shared record.
         return owned
     }
 

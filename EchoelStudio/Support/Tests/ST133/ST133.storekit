@@ -1,0 +1,32 @@
+{
+  "identifier": "BC996E05-75DF-4617-9624-CA2697803133",
+  "nonRenewingSubscriptions": [],
+  "products": [
+    {
+      "displayPrice": "0.99",
+      "familyShareable": false,
+      "internalID": "91330001",
+      "localizations": [
+        {
+          "description": "Local test only",
+          "displayName": "Echoelmusic Plugins",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "com.echoelmusic.app.pro",
+      "referenceName": "ST133 Local Only",
+      "type": "NonConsumable"
+    }
+  ],
+  "settings": {
+    "_failTransactionsEnabled": false,
+    "_locale": "en_US",
+    "_storefront": "USA",
+    "_storeKitErrors": []
+  },
+  "subscriptionGroups": [],
+  "version": {
+    "major": 3,
+    "minor": 0
+  }
+}

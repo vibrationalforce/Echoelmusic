@@ -51,6 +51,9 @@ struct StoreView: View {
                             .disabled(store.isBusy)
                     }
                 }
+                #if DEBUG && ST133_DEVICE && os(iOS) && !targetEnvironment(simulator)
+                ST133SandboxPanel(store: store)
+                #endif
                 if let message = store.message {
                     EchoelSection { NoteText(message) }
                 }
@@ -159,3 +162,77 @@ struct StoreView: View {
         .padding(.vertical, Theme.Space.xs)
     }
 }
+
+#if DEBUG && ST133_DEVICE && os(iOS) && !targetEnvironment(simulator)
+private struct ST133SandboxPanel: View {
+    let store: StoreController
+    @State private var status = "Not checked"
+    @State private var ready = false
+    @State private var working = false
+    @State private var transactionID: UInt64 = 0
+    @State private var request = false
+
+    var body: some View {
+        Section("ST-133 · Sandbox only") {
+            Text(status)
+            Text(store.isOwned ? "App 1" : "App 0")
+            Button("Check sandbox and group") { run(.check) }
+            if ready {
+                Button("Sandbox test purchase") { run(.purchase) }.disabled(store.isOwned)
+                Button("Sandbox restore") { run(.restore) }
+                Button("Request sandbox refund") { run(.refund) }.disabled(!store.isOwned)
+            }
+        }
+        .disabled(working || store.isBusy || request)
+        .refundRequestSheet(for: transactionID, isPresented: $request) { _ in
+            status = "Check revocation separately"
+        }
+    }
+
+    private enum Action { case check, purchase, restore, refund }
+
+    private func run(_ action: Action) {
+        guard !working, !store.isBusy, !PluginUnlock.isOnSale else { return }
+        working = true
+        Task { @MainActor in
+            defer { working = false }
+            guard await StoreController.isSandbox(), !Task.isCancelled else {
+                ready = false
+                status = "Blocked · sandbox unverified"
+                return
+            }
+            ready = true
+            switch action {
+            case .check:
+                break
+            case .purchase:
+                guard await store.sandboxBuy() else {
+                    status = "Blocked · check product, account and environment"
+                    return
+                }
+            case .restore:
+                await store.restore()
+            case .refund:
+                guard case .verified(let item)? = await StoreKit.Transaction.latest(for: PluginUnlock.productID),
+                      item.environment == .sandbox, item.productID == PluginUnlock.productID,
+                      item.revocationDate == nil else {
+                    status = "Blocked · no verified sandbox purchase"
+                    return
+                }
+                transactionID = item.id
+                request = true
+            }
+            var detail = "no verified purchase"
+            if case .verified(let item)? = await StoreKit.Transaction.latest(for: PluginUnlock.productID) {
+                guard item.environment == .sandbox, item.productID == PluginUnlock.productID else {
+                    ready = false
+                    status = "Blocked · unexpected transaction"
+                    return
+                }
+                detail = item.revocationDate == nil ? "active" : "revoked"
+            }
+            status = "Sandbox · " + detail + " · " + PluginUnlock.probeRecord()
+        }
+    }
+}
+#endif
