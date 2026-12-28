@@ -110,7 +110,9 @@ public enum AvatarScene {
             switch performer {
             case .tide: (light, edge, mid, accent) = (0x80fff4, 0x278fb0, 0x164264, 0xffb36e)
             case .ember: (light, edge, mid, accent) = (0xffd69a, 0xea684c, 0x722e48, 0x8affef)
-            case .stack: (light, edge, mid, accent) = (0x8cfff0, 0x3394aa, 0x17496c, 0xff7454)
+            // Large moving slices overlap in close-ups. Keep the warm faces
+            // out of saturated red and use smaller luminance steps at their edges.
+            case .stack: (light, edge, mid, accent) = (0x62bbbe, 0x2d788c, 0x17496c, 0xb5ab71)
             case .prism: (light, edge, mid, accent) = (0xffb8fa, 0x9878e8, 0x463373, 0xffefad)
             }
             let take = shot.take == .a ? 0.0 : (shot.take == .b ? 1.0 : -1.0)
@@ -176,9 +178,9 @@ public enum AvatarScene {
                 case -3, -2: color = black
                 case -1: color = dark
                 case 0: color = bright ? accent : mid
-                case 1: color = bright ? 0xcd3d36 : edge
-                case 2: color = bright ? 0xfb573b : mid
-                default: color = bright ? 0xff906a : edge
+                case 1: color = bright ? 0x655e43 : edge
+                case 2: color = bright ? 0x867c55 : mid
+                default: color = bright ? 0x9b9567 : edge
                 }
                 let corners: [V] = [start - u * 0.65, start + u * 0.65, start + u * 0.65 + shoulder,
                                start + u + shoulder, end + v, tip + v * 0.6,

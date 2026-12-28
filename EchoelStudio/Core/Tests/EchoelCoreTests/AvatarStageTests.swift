@@ -232,4 +232,37 @@ final class AvatarStageTests: XCTestCase {
             }
         }
     }
+
+    func testStackKeepsMovingFacesOutOfSaturatedRed() throws {
+        var guide = MotionGuide()
+        guide.stage.performer = .stack
+        guide.stage.concept = "Flight Home"
+        let plans = guide.stage.shortPlans()
+        XCTAssertEqual(plans.count, 3)
+        var colors = Set<Int>()
+        for proposal in plans {
+            var next = guide
+            next.stage = proposal.stage
+            for index in next.stage.shots.indices {
+                let cut = next.frames(for: index)
+                for frame in [cut.lowerBound, cut.lowerBound + cut.count / 2, cut.upperBound - 1] {
+                    let paths = AvatarScene.paths(for: next.stage, at: next.moment(at: frame))
+                    XCTAssertFalse(paths.isEmpty)
+                    for path in paths { colors.insert(path.rgb) }
+                }
+            }
+        }
+        // Keep distinct outlines, body tones, warm slices and highlights.
+        XCTAssertGreaterThanOrEqual(colors.count, 9)
+        var peak = 0.0
+        for color in colors {
+            let r = Double((color >> 16) & 255) / 255
+            let g = Double((color >> 8) & 255) / 255
+            let b = Double(color & 255) / 255
+            XCTAssertEqual(VideoFlashLimit.redSignal(red: r, green: g, blue: b), 0)
+            peak = max(peak, VideoFlashLimit.luminance(red: r, green: g, blue: b))
+        }
+        XCTAssertGreaterThan(peak, 0.25)
+        XCTAssertLessThan(peak, 0.45)
+    }
 }
