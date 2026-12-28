@@ -20,8 +20,8 @@ struct CameraTakeView: View {
     @Environment(CameraPulseSource.self) private var pulse
     @Environment(\.dismiss) private var dismiss
     @State private var recorder = VideoTakeRecorder()
-    /// Whether the screen was kept on before this sheet opened, given back when it closes.
-    @State private var idleTimerBefore: Bool?
+    /// Closing this sheet must leave another window's stream or movie export alone.
+    @State private var screenID = UUID()
 
     var body: some View {
         VStack(spacing: Theme.Space.m) {
@@ -45,16 +45,16 @@ struct CameraTakeView: View {
         .background(Theme.Color.background)
         .interactiveDismissDisabled(isBusy)
         .onAppear {
-            idleTimerBefore = UIApplication.shared.isIdleTimerDisabled
+            StudioIdleTimer.update(.camera(recorder.life), for: screenID)
             recorder.open(pulse: pulse, engine: engine, store: store, documents: documents)
         }
         // Auto-Lock would send the app away mid-take, and iOS would take the camera with it.
-        .onChange(of: recorder.life.keepsScreenAwake) { _, awake in
-            UIApplication.shared.isIdleTimerDisabled = awake || idleTimerBefore == true
+        .onChange(of: recorder.life) { _, take in
+            StudioIdleTimer.update(.camera(take), for: screenID)
         }
         .onDisappear {
             recorder.close()
-            UIApplication.shared.isIdleTimerDisabled = idleTimerBefore == true
+            StudioIdleTimer.update(nil, for: screenID)
         }
     }
 

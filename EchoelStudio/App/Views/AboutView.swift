@@ -33,7 +33,10 @@ struct AboutView: View {
                 }
                 EchoelSection("Your Data") {
                     ParagraphText("No account, no ads, no tracking, no server of ours. Songs are files on this device, in an open, documented format.")
-                    ParagraphText("Echoelmusic uses the network only for the App Store (at launch, to check whether you bought Echoelmusic Plugins, and when you open the store: prices, buying, Restore Purchases), for Network MIDI when you turn it on, for each connection you turn on in Connections, to the address you type, and for a live stream, from Go Live to Stop, to the servers you enter. A Jam uses the local network between the devices in it, while you host or join one.")
+                    ParagraphText("The App Store checks purchases at launch and handles pricing, purchases and restores. You choose whether to enable Network MIDI or Connections, join or host a nearby Jam, use a stage monitor or send a live stream to the servers you enter.")
+                    ParagraphText("World Jam connects you to one partner. Keep invitation and reply codes private. Local is the default. Creating or answering an Internet code contacts Google STUN to find your public IP address. A private TURN relay sees your IP address and carries the connection when selected.")
+                    ParagraphText("Your World Jam partner receives timing and pad events. Sharing notes takes both players’ agreement. A WAV transfers after an offer and acceptance. Tap Share microphone to send live audio and tap it again to stop. Choose End connection to leave.")
+                    ParagraphText("Browser & Streams reads up to three public HTTPS addresses when you start a check. Each provider sees your IP address and the requested path. The reader sends no cookies, credentials, songs or microphone audio.")
                     ParagraphText("A diagnostics log stays on this device: what the audio and the app did, and how earlier runs ended as iOS reports it — numbers only, never a name you typed. It leaves only when you share it.")
                     // The share comes up once this page has closed: the one sheet slot waits for it.
                     Button("Share Diagnostics") {

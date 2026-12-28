@@ -1,4 +1,5 @@
 import EchoelCore
+import EchoelEngine
 import EchoelHost
 import SwiftUI
 import UIKit
@@ -7,8 +8,7 @@ import UIKit
 /// own (one presentation slot, law 7). It is drawn the full width of the page at the unit's
 /// preferred height, or at the unit's full size where that fits and is larger; Full Size raises the
 /// height ceiling in place, never into a second sheet. A unit without an interface of
-/// its own shows its parameters as value fields instead. Leaving it stores the plugin's settings in
-/// the song as one step.
+/// its own shows value fields. Closing the page saves the settings in the song as one step.
 struct PluginInterfaceSection: View {
     @Environment(ProjectStore.self) private var store
     @Environment(AudioEngine.self) private var engine
@@ -261,9 +261,13 @@ private struct PluginControllerHost: UIViewControllerRepresentable {
 /// reads a value the render thread moves (law 6).
 private struct PluginHealthRow: View {
     @Environment(AudioEngine.self) private var engine
+    @Environment(ProjectStore.self) private var store
+    @State private var pendingReload: PluginHost.Reload?
     let slot: PluginHost.Slot
 
     var body: some View {
+        let target = PluginHost.Reload(slot: slot, document: store.documentGeneration,
+                                       loadNumber: engine.plugins.loadNumber(of: slot))
         ForegroundTimeline(.periodic(from: .now, by: 1)) { _ in
             let host = engine.plugins
             let refused = host.renderFailures(in: slot)
@@ -282,12 +286,28 @@ private struct PluginHealthRow: View {
                             .foregroundStyle(Theme.Color.textSecondary)
                     }
                     if reloadable {
-                        Button("Reload Plugin") { host.reload(slot) }
+                        Button("Reload Plugin") { reload(target) }
                             .buttonStyle(ToolButtonStyle())
-                            .accessibilityHint("Loads this plugin again with its settings from the song.")
+                            .accessibilityHint("Saves the current settings before reloading a running plugin.")
                     }
                 }
             }
         }
+        .confirmationDialog("The plugin’s current settings could not be read.",
+                            isPresented: Binding(get: { pendingReload != nil },
+                                                 set: { if !$0 { pendingReload = nil } }),
+                            titleVisibility: .visible, presenting: pendingReload) { request in
+            Button("Reload Anyway", role: .destructive) { reload(target, confirming: request) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Reloading from the song can discard changes you made since the last save.")
+        }
+        .onChange(of: target) { pendingReload = nil }
+        .onDisappear { pendingReload = nil }
+    }
+
+    private func reload(_ target: PluginHost.Reload, confirming: PluginHost.Reload? = nil) {
+        let decision = engine.plugins.reload(target, in: store, confirming: confirming) { engine.update($0) }
+        pendingReload = decision == .confirmLoss ? target : nil
     }
 }

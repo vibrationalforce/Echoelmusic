@@ -181,6 +181,7 @@ struct EchoelStudioApp: App {
             switch phase {
             case .active:
                 DiagnosticLog.app.note("app: active")
+                StudioIdleTimer.becameActive()
                 engine.enterForeground()
                 documents.sceneEntered()
             case .background:

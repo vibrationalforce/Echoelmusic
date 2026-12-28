@@ -20,7 +20,10 @@ import os
 final class StreamingController {
     private(set) var plan: StreamPlan
     /// Off, starting, live or closing — one value, so no two of them can hold at once.
-    private(set) var lifecycle = StreamLifecycle()
+    private(set) var lifecycle = StreamLifecycle() {
+        didSet { StudioIdleTimer.update(.stream(lifecycle), for: screenID) }
+    }
+    private let screenID = UUID()
     /// A stream is starting, live or closing: the destinations stay as they are.
     var isOn: Bool { lifecycle.isOn }
     /// When the current stream went live; nil unless it is live.
@@ -54,6 +57,12 @@ final class StreamingController {
         let limit = defaults.object(forKey: Self.limitKey) as? Int ?? 1
         plan = StreamPlan(targets: targets, simultaneousLimit: limit)
         observeTheSystem()
+    }
+
+    deinit {
+        // A window can disappear without pressing Stop.
+        let owner = screenID
+        Task { @MainActor in StudioIdleTimer.update(nil, for: owner) }
     }
 
     // MARK: - Destinations

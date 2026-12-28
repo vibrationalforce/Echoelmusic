@@ -58,6 +58,43 @@ final class LoopRecordingTests: XCTestCase {
         for command in commands { try command.apply(to: &project) }
     }
 
+    func testSongGrowthDuringTakeKeepsWrapsNotesAndAudioOnTheOriginalFourBars() throws {
+        let captured = LoopRecording.Capture(loop: loop)
+        let eightBars = 0..<(8 * bar)
+        let playing = try XCTUnwrap(LoopRecording.playedLoop(region: nil, song: eightBars, capture: captured))
+        let period = time.sample(at: playing.upperBound)
+        // Duplicate the song just after the first wrap, then play two more passes.
+        let wrap = Int64(loopFrames)
+        let wraps = [wrap, wrap + period, wrap + 2 * period]
+        let end = 3 * Int64(loopFrames) + 48_000
+        // At bars six and eight after the first wrap, both attacks used to land on its last tick.
+        let first = Int64(loopFrames + 5 * barFrames)
+        let second = first + 2 * Int64(barFrames)
+        let events = [note(60, at: first, sample: (first - wrap) % period, on: true),
+                      note(60, at: first + 12_000, sample: (first + 12_000 - wrap) % period, on: false),
+                      note(62, at: second, sample: (second - wrap) % period, on: true),
+                      note(62, at: second + 12_000, sample: (second + 12_000 - wrap) % period, on: false)]
+        let passes = LoopRecording.midiPasses(events, from: .init(sample: 0, played: 0),
+            to: .init(sample: (end - wrap) % period, played: end), wraps: wraps.filter { $0 <= end },
+            loop: captured.loop, latency: 0, time: time, meter: meter)
+        let starts = passes.flatMap { pass in pass.notes.map { pass.start + $0.start } }
+        XCTAssertEqual(starts, [bar, 3 * bar])
+        let audio = LoopRecording.audioPasses(frameCount: Int(end), startSample: 0, startPlayed: 0,
+            latency: 0, wraps: wraps.filter { $0 <= end }, loop: captured.loop, time: time, meter: meter)
+        XCTAssertEqual(audio.map(\.length), [loopFrames, loopFrames, loopFrames, 48_000])
+        XCTAssertEqual(playing, loop)
+        XCTAssertEqual(LoopRecording.playedLoop(region: nil, song: eightBars, capture: nil), eightBars)
+    }
+
+    func testFreeTakeNeverStartsLoopingAndCapturedSpanSurvivesUndo() {
+        let short = 0..<bar
+        XCTAssertNil(LoopRecording.playedLoop(region: nil, song: loop, capture: .init(loop: nil)))
+        XCTAssertEqual(LoopRecording.playedLoop(region: nil, song: short, capture: .init(loop: loop)), loop)
+        let drawn = bar..<(3 * bar)
+        XCTAssertEqual(LoopRecording.playedLoop(region: drawn, song: loop, capture: nil), drawn)
+        XCTAssertEqual(LoopRecording.playedLoop(region: nil, song: loop, capture: .init(loop: drawn)), drawn)
+    }
+
     // MARK: - The render thread reports its wraps
 
     func testTheCoreReportsEachWrapOnTheClockThatNeverJumps() {
