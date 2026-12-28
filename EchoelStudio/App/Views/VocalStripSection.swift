@@ -62,7 +62,7 @@ private struct VocalStripWriter {
 }
 
 /// One strip control, drawn as the effect panel's value fields are: label above, value, a bar.
-/// Drag up or down — slowly for fine steps — or tap to type it on the number pad, in percent.
+/// Drag sideways — slowly for fine steps — or tap to type it on the number pad, in percent.
 private struct VocalStripField: View {
     @Environment(AudioEngine.self) private var engine
     @Environment(ProjectStore.self) private var store
@@ -133,7 +133,17 @@ private struct VocalStripField: View {
             .strokeBorder(engaged ? Theme.Color.accent : Theme.Color.borderStrong, lineWidth: 1))
         .animation(Theme.Motion.quick, value: engaged)
         .contentShape(Rectangle())
-        .gesture(dragGesture(from: place))
+        .parameterScrub(changed: { translation, speed in
+            let reached = drag ?? (place: place, translation: 0)
+            let moved = translation - reached.translation
+            let scale = DragPrecision.scale(speed: Double(speed))
+            let next = Swift.min(Swift.max(reached.place + Double(moved / Self.travel) * scale, 0), 1)
+            drag = (place: next, translation: translation)
+            strip.set(next, gesture: true)
+        }, ended: { _ in
+            drag = nil
+            strip.commit()
+        })
         .onTapGesture { openPad(place) }
         .accessibilityElement()
         .accessibilityLabel(fader.control.title)
@@ -147,22 +157,6 @@ private struct VocalStripField: View {
         // VoiceOver's double-tap types the value, like the effect panel's fields.
         .accessibilityAction { openPad(place) }
         .accessibilityAction(named: "Type a Value") { openPad(place) }
-    }
-
-    private func dragGesture(from place: Double) -> some Gesture {
-        DragGesture(minimumDistance: 2)
-            .onChanged { gesture in
-                let reached = drag ?? (place: place, translation: 0)
-                let moved = gesture.translation.height - reached.translation
-                let scale = DragPrecision.scale(speed: Double(gesture.velocity.height))
-                let next = Swift.min(Swift.max(reached.place - Double(moved / Self.travel) * scale, 0), 1)
-                drag = (place: next, translation: gesture.translation.height)
-                strip.set(next, gesture: true)
-            }
-            .onEnded { _ in
-                drag = nil
-                strip.commit()
-            }
     }
 
     private func openPad(_ place: Double) {

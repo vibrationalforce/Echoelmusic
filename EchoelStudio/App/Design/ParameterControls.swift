@@ -201,7 +201,7 @@ struct PanControl: View {
 }
 
 /// A number you drag or type — the earlier instrument's value field. Label above, value below,
-/// a thin bar for where it sits in its range. Drag up or down: slowly for fine steps, quickly to
+/// a thin bar for where it sits in its range. Drag sideways: slowly for fine steps, quickly to
 /// cover the range (`DragPrecision`), with a tick under the finger at either end and at the
 /// default. Tap to type it on Echoel's number pad (when the page hosts one); double-tap for the
 /// default. The one numeric control for every parameter that is not a fader or a pan; a
@@ -216,7 +216,7 @@ struct ParameterField: View {
     /// What an automation pass wrote under the finger (see `Fader.passed`).
     @State private var passed: Double?
 
-    /// Points of vertical travel for the full range at full speed.
+    /// Points of travel for the full range at full speed.
     private static let travel: CGFloat = 240
 
     var body: some View {
@@ -348,22 +348,18 @@ struct ParameterField: View {
             .strokeBorder(engaged ? Theme.Color.accent : Theme.Color.borderStrong, lineWidth: 1))
         .animation(Theme.Motion.quick, value: engaged)
         .contentShape(Rectangle())
-        .gesture(
-            DragGesture(minimumDistance: 2)
-                .onChanged { gesture in
-                    let reached = drag ?? (position: position, translation: 0)
-                    let moved = gesture.translation.height - reached.translation
-                    let scale = DragPrecision.scale(speed: Double(gesture.velocity.height))
-                    let next = Swift.min(Swift.max(reached.position - Double(moved / Self.travel) * scale, 0), 1)
-                    drag = (position: next, translation: gesture.translation.height)
-                    passed = move(to: next, descriptor)
-                }
-                .onEnded { _ in
-                    drag = nil
-                    passed = nil
-                    writer.endGesture()
-                }
-        )
+        .parameterScrub(changed: { translation, speed in
+            let reached = drag ?? (position: position, translation: 0)
+            let moved = translation - reached.translation
+            let scale = DragPrecision.scale(speed: Double(speed))
+            let next = Swift.min(Swift.max(reached.position + Double(moved / Self.travel) * scale, 0), 1)
+            drag = (position: next, translation: translation)
+            passed = move(to: next, descriptor)
+        }, ended: { _ in
+            drag = nil
+            passed = nil
+            writer.endGesture()
+        })
         .onTapGesture(count: 2) { writer.reset(address) }
         .onTapGesture { openPad(descriptor, value: value) }
         .sensoryFeedback(.selection, trigger: value) { old, new in
