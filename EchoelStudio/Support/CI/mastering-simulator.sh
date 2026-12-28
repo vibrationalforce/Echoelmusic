@@ -5,11 +5,11 @@ cd "$(dirname "$0")/../.."
 : "${SIM_UDID:?Requires a booted iPhone simulator}"
 : "${RUNNER_TEMP:?Requires a disposable build directory}"
 xcrun simctl list devices booted | grep -F "$SIM_UDID" | grep 'iPhone'
-xcodegen generate --spec unsigned-mastering.yml
+test -d EchoelMastering.xcodeproj
 work=$(mktemp -d "$RUNNER_TEMP/mastering-XXXXXX")
 xcodebuild test -project EchoelMastering.xcodeproj -scheme EchoelMastering \
   -configuration Debug -destination "platform=iOS Simulator,id=$SIM_UDID" \
-  -parallel-testing-enabled NO -jobs 2 -derivedDataPath "$work/Build" \
+  -parallel-testing-enabled NO -jobs 2 -derivedDataPath "$PWD/../build/sim" \
   -resultBundlePath "$work/Mastering.xcresult" \
   -only-testing:EchoelMasteringTests/MasterCutTests \
   -only-testing:EchoelMasteringTests/PhaseComparisonTests \
@@ -18,7 +18,10 @@ xcodebuild test -project EchoelMastering.xcodeproj -scheme EchoelMastering \
   -only-testing:EchoelMasteringTests/MasterAssistantTests/testClubUsesExistingExportTargetAndDoesNotCutIntentionalSubBass \
   -only-testing:EchoelMasteringTests/StandardEffectUnitTests/testInsertPeaksTravelThroughTheHostedAudioUnit \
   -only-testing:EchoelSurfaceUITests/MasteringUITests \
-  ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$work/test.log" | tail -100
+  ONLY_ACTIVE_ARCH=YES ARCHS=arm64 EXCLUDED_ARCHS=x86_64 CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$work/test.log" | tail -100 || {
+    grep -E 'error:|failed|^Test Case .* passed' "$work/test.log" | tail -90 || true
+    exit 1
+  }
 # A build or a run of only one of the two test bundles is insufficient.
 python3 - "$work/test.log" <<'PY'
 import re,sys

@@ -66,6 +66,24 @@ final class PhaseComparisonTests: XCTestCase {
             stem.process(left: base + 121_000, right: base + 121_000, count: x.count - 121_000)
         }
         XCTAssertEqual(stem.samples, burst)
+
+        // More than two wraps, then an exact six-hop ending with no right
+        // handle. A reused filter buffer must not leak left-channel history.
+        let prefix = 17 * 24_000
+        let last = [Float](repeating: 0, count: prefix) + burst
+        let silent = [Float](repeating: 0, count: last.count)
+        let end = try XCTUnwrap(try capture(last, silent, block: 509).comparison(hz: 10, slope: 2, ceiling: -1))
+        XCTAssertEqual(end.startFrame, prefix)
+        XCTAssertEqual(end.frameCount, burst.count)
+        let dry = end.dry.buffer.copyFrames()
+        let gain = Float(pow(10, end.dry.trim / 20))
+        for i in stride(from: 0, to: burst.count, by: 337) {
+            XCTAssertEqual(dry[2 * i], gain * burst[i], accuracy: 1e-6)
+        }
+        for take in [end.dry, end.live, end.aligned] {
+            let pcm = take.buffer.copyFrames()
+            XCTAssertTrue(stride(from: 1, to: pcm.count, by: 2).allSatisfy { pcm[$0] == 0 })
+        }
     }
 
     func testDetectsExcessEnergyBeforeIsolatedAttacksEvenOnSideSignal() throws {

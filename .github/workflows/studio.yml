@@ -337,6 +337,8 @@ jobs:
     name: App simulator (build and launch)
     runs-on: macos-26
     timeout-minutes: 40
+    env:
+      MASTERING_SIM: ${{ github.event_name == 'push' && github.ref == 'refs/heads/codex/phase-headroom-776' && github.repository == 'vibrationalforce/Echoelmusic' && github.event.repository.private == false }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -355,7 +357,16 @@ jobs:
       - name: Boot a simulator (in the background)
         run: |
           set -euo pipefail
-          UDID=$(xcrun simctl list devices available -j | python3 -c "import json, sys; d = json.load(sys.stdin)['devices']; print(next(x['udid'] for r, l in d.items() if 'iOS' in r for x in l if x['name'].startswith('iPhone')))")
+          if [ "$MASTERING_SIM" = true ]; then
+            runtime=$(xcrun simctl list runtimes available -j | python3 -c '
+          import json,sys
+          ios = [r for r in json.load(sys.stdin)["runtimes"] if ".iOS-" in r["identifier"] and r["isAvailable"]]
+          print(max(ios, key=lambda r: tuple(map(int, r["version"].split("."))))["identifier"])')
+            UDID=$(xcrun simctl create "iPhone 16 Pro Max" com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro-Max "$runtime")
+            echo "iPhone 16 Pro Max · $runtime · simulator"
+          else
+            UDID=$(xcrun simctl list devices available -j | python3 -c "import json, sys; d = json.load(sys.stdin)['devices']; print(next(x['udid'] for r, l in d.items() if 'iOS' in r for x in l if x['name'].startswith('iPhone')))")
+          fi
           echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl boot "$UDID" || true
 
@@ -371,13 +382,22 @@ jobs:
             2>&1 | tee ../../core-ios.log | tail -40
 
       - name: Generate project
-        run: xcodegen generate --spec EchoelStudio/project.yml
+        run: |
+          set -euo pipefail
+          if [ "$MASTERING_SIM" = true ]; then
+            # One build directory for the original app checks and both test bundles.
+            xcodegen generate --spec EchoelStudio/unsigned-mastering.yml
+            echo "SIM_PROJECT=EchoelMastering" >> "$GITHUB_ENV"
+          else
+            xcodegen generate --spec EchoelStudio/project.yml
+            echo "SIM_PROJECT=EchoelStudio" >> "$GITHUB_ENV"
+          fi
 
       - name: Build for iOS Simulator
         run: |
           set -o pipefail
           xcodebuild build -jobs 2 \
-            -project EchoelStudio/EchoelStudio.xcodeproj \
+            -project "EchoelStudio/$SIM_PROJECT.xcodeproj" \
             -scheme EchoelStudio \
             -destination 'generic/platform=iOS Simulator' \
             -configuration Debug \
@@ -451,7 +471,7 @@ jobs:
           xcrun simctl terminate "$UDID" "$BUNDLE" || true
 
       - name: Mastering DSP, hosted AU and touch (iPhone Simulator)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/codex/phase-headroom-776' && github.repository == 'vibrationalforce/Echoelmusic' && github.event.repository.private == false
+        if: env.MASTERING_SIM == 'true'
         run: bash EchoelStudio/Support/CI/mastering-simulator.sh
 
       # This branch alone exercises the actual reader on iOS Simulator.

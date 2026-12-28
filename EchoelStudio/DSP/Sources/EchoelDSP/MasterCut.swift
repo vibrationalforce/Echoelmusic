@@ -12,35 +12,52 @@ public enum MasterCut {
     public static func render(_ samples: [Float], sampleRate: Double, hz: Double,
                               slope: Int, mode: Mode) -> [Float] {
         guard !samples.isEmpty else { return [] }
-        var settings = Deepmaster.Settings()
-        settings.highPass = hz
-        settings.highPassSlope = slope
-        let cut = settings.clamped
-        let pairs = cut.highPassSlope
-        guard pairs > 0 else { return samples.map { $0.isFinite ? $0 : 0 } }
-        let rate = sampleRate.isFinite ? Deepmaster.clamp(sampleRate, 1_000, 1_536_000) : 48_000
-        let c = Deepmaster.filter(.highPass, rate, cut.highPass, 0.7071)
+        var pass = OfflinePass(count: samples.count, sampleRate: sampleRate, hz: hz, slope: slope)
+        return pass.apply(samples, mode: mode, range: samples.indices)
+    }
 
-        // Each slope has 2p identical sections H. Splitting them evenly gives
-        // H^p * conjugate(H)^p = |H|^(2p). Running the entire cascade twice
-        // would double the slope and invalidate the comparison.
-        let backwards = mode == .aligned ? pairs : 0
-        // The reverse pass needs the forward decay beyond the right edge.
-        // Complex poles have radius sqrt(a2). Allow 32 decay time constants
-        // even at 10 Hz with a repeated pair. There is no circular extension.
-        let tail = backwards > 0 ? Int(ceil(-64 / log(c.a2))) : 0
-        var work = [Double](repeating: 0, count: samples.count + tail)
-        for i in samples.indices where samples[i].isFinite { work[i] = Double(samples[i]) }
-        for _ in 0..<(2 * pairs - backwards) {
-            var stage = Deepmaster.Section()
-            for i in work.indices { work[i] = stage.tick(work[i], c) }
+    /// Allocate once before the comparison. The four channel passes reuse this
+    /// scratch space, never state or samples from a previous pass.
+    struct OfflinePass {
+        private let c: Deepmaster.Coefficients
+        private let pairs: Int
+        private let count: Int
+        private var work: [Double]
+
+        init(count: Int, sampleRate: Double, hz: Double, slope: Int) {
+            var settings = Deepmaster.Settings()
+            settings.highPass = hz
+            settings.highPassSlope = slope
+            let cut = settings.clamped
+            self.count = count
+            pairs = cut.highPassSlope
+            let rate = sampleRate.isFinite ? Deepmaster.clamp(sampleRate, 1_000, 1_536_000) : 48_000
+            c = Deepmaster.filter(.highPass, rate, cut.highPass, 0.7071)
+            // Allow 32 decay time constants for the forward tail. The complex
+            // poles have radius sqrt(a2). No circular wrap at the right edge.
+            let tail = pairs > 0 ? Int(ceil(-64 / log(c.a2))) : 0
+            work = [Double](repeating: 0, count: count + tail)
         }
-        for _ in 0..<backwards {
-            var stage = Deepmaster.Section()
-            for i in work.indices.reversed() { work[i] = stage.tick(work[i], c) }
+
+        mutating func apply(_ samples: [Float], mode: Mode, range: Range<Int>) -> [Float] {
+            precondition(samples.count == count && range.lowerBound >= 0 && range.upperBound <= count)
+            for i in samples.indices { work[i] = samples[i].isFinite ? Double(samples[i]) : 0 }
+            // Each slope has 2p sections. Split half in each direction so
+            // H^p * conjugate(H)^p matches the causal magnitude |H|^(2p).
+            let backwards = mode == .aligned ? pairs : 0
+            let end = backwards == 0 ? count : work.count
+            for i in count..<end { work[i] = 0 }
+            for _ in 0..<(2 * pairs - backwards) {
+                var stage = Deepmaster.Section()
+                for i in 0..<end { work[i] = stage.tick(work[i], c) }
+            }
+            for _ in 0..<backwards {
+                var stage = Deepmaster.Section()
+                for i in stride(from: end - 1, through: 0, by: -1) { work[i] = stage.tick(work[i], c) }
+            }
+            // Keep excursions above full scale. Only protect the Float conversion.
+            let limit = Double(Float.greatestFiniteMagnitude)
+            return work[range].map { Float(Deepmaster.clamp($0, -limit, limit)) }
         }
-        // Keep excursions above full scale. Only protect the Float conversion.
-        let limit = Double(Float.greatestFiniteMagnitude)
-        return work.prefix(samples.count).map { Float(Deepmaster.clamp($0, -limit, limit)) }
     }
 }

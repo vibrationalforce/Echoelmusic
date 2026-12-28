@@ -11,6 +11,7 @@ targets:
       - DSP/Tests/EchoelDSPTests/PhaseComparisonTests.swift
       - Engine/Tests/EchoelKernelsTests/MasterAssistantTests.swift
       - Engine/Tests/EchoelKernelsTests/EQPeakMeterTests.swift
+      - Engine/Tests/EchoelKernelsTests/SideBySide.swift
       - Engine/Tests/EchoelHostTests/StandardEffectUnitTests.swift
     dependencies:
       - package: EchoelCore
@@ -26,6 +27,10 @@ targets:
         SUPPORTED_PLATFORMS: iphonesimulator
         SKIP_INSTALL: YES
 schemes:
+  EchoelStudio:
+    build:
+      targets:
+        EchoelStudio: all
   EchoelMastering:
     build:
       targets:

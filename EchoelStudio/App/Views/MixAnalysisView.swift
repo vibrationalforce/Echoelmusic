@@ -43,6 +43,32 @@ struct MixAnalysisView: View {
     @State private var failed = false
     @State private var applied = false
 
+    /// ST-168 · Mix analysis
+    /// The entry control is shared by the first measurement and subsequent
+    /// comparisons. Freeze the requested settings for the lifetime of the task.
+    /// Keep the final guard in the action in case a route changed since layout.
+    private var startButton: some View {
+        Button(report == nil ? "Analyse Mix" : "Analyse Again") {
+            guard canStart, !badPair else { return }
+            let settings = request
+            applied = false
+            failed = false
+            report = nil
+            work = Task { @MainActor in
+                defer { work = nil }
+                guard idle, !Task.isCancelled else { return }
+                let result = await documents.analyzeMix(plugins: engine.plugins, check: settings)
+                guard !Task.isCancelled else { return }
+                failed = result == nil
+                measuredCheck = settings
+                report = result
+            }
+        }
+        .buttonStyle(EchoelRowButtonStyle())
+        .accessibilityIdentifier("studio.mastering.start")
+        .disabled(!canStart || badPair)
+    }
+
     var body: some View {
         List {
             measureSection
@@ -126,25 +152,7 @@ struct MixAnalysisView: View {
                     .buttonStyle(EchoelRowButtonStyle())
                 if let progress = documents.exportProgress { NoteText(progress) }
             } else {
-                Button(report == nil ? "Analyse Mix" : "Analyse Again") {
-                    guard canStart, !badPair else { return }
-                    let settings = request
-                    applied = false
-                    failed = false
-                    report = nil
-                    work = Task { @MainActor in
-                        defer { work = nil }
-                        guard idle, !Task.isCancelled else { return }
-                        let result = await documents.analyzeMix(plugins: engine.plugins, check: settings)
-                        guard !Task.isCancelled else { return }
-                        failed = result == nil
-                        measuredCheck = settings
-                        report = result
-                    }
-                }
-                .buttonStyle(EchoelRowButtonStyle())
-                .accessibilityIdentifier("studio.mastering.start")
-                .disabled(!canStart || badPair)
+                startButton
                 if !idle { NoteText("Stop playback, recording and streaming before measuring or applying a master.") }
             }
             if failed { NoteText("Check the audio files, plug-ins and changes to the song, then analyse again.", tone: .warning) }

@@ -97,10 +97,11 @@ public struct PhaseComparison: Sendable {
               (10...80).contains(hz), (1...2).contains(slope), (-24...0).contains(ceiling),
               (8_000...192_000).contains(rate), range.count >= Int((rate / 10).rounded()) * 4,
               !Task.isCancelled else { return nil }
+        var filter = MasterCut.OfflinePass(count: left.count, sampleRate: rate, hz: hz, slope: slope)
         func pass(_ mode: MasterCut.Mode) -> Raw? {
             guard !Task.isCancelled else { return nil }
             func channel(_ x: [Float]) -> [Float] {
-                Array(MasterCut.render(x, sampleRate: rate, hz: hz, slope: slope, mode: mode)[range])
+                filter.apply(x, mode: mode, range: range)
             }
             return Raw(channel(left), channel(right), rate: rate)
         }
