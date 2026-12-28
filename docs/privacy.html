@@ -12,7 +12,7 @@
     <meta http-equiv="Expires" content="0">
 
     <title>Privacy Policy — Echoelmusic</title>
-    <meta name="description" content="No accounts. No tracking. No ads. Your data stays on your device unless you send it yourself.">
+    <meta name="description" content="No account, tracking or ads. Songs stay on your device. The App Store checks purchases at launch. You choose when to connect to a partner or another service.">
     <meta name="theme-color" content="#000000">
     <meta name="color-scheme" content="dark">
     <meta property="og:title" content="Privacy Policy — Echoelmusic">
@@ -60,7 +60,7 @@
     <main id="main" class="subpage">
         <div class="subpage-hero">
             <h1>Privacy Policy</h1>
-            <p class="date">Updated: 9 December 2026</p>
+            <p class="date">Updated: 28 December 2026</p>
         </div>
 
         <div class="subpage-summary">
@@ -76,7 +76,7 @@
                 <li>No cloud storage of personal or biometric data</li>
                 <li>No tracking, analytics, or advertising networks</li>
                 <li>No third-party SDKs that collect data</li>
-                <li>All processing happens on your device</li>
+                <li>Songs are recorded and edited on your device</li>
             </ul>
         </section>
 
@@ -84,8 +84,8 @@
             <h2>Echoelmusic (in TestFlight since 19 October 2026)</h2>
             <p>Echoelmusic is the new music workstation that TestFlight now carries. The principles above hold for it unchanged: no account, no analytics, no advertising, no server of ours. In detail:</p>
             <ul>
-                <li><strong>Microphone:</strong> asked for when you arm an audio track, turn on input monitoring or choose Record Video with Sound in Video Sampler. A take is saved as an audio file inside your song on this device. Nothing is uploaded.</li>
-                <li><strong>Local network:</strong> used only when you turn on Network MIDI or a connection on the Connections page (below), or host or join a Jam (below), and iOS asks the first time. Each stays on until you turn it off or leave.</li>
+                <li><strong>Microphone and audio inputs.</strong> Echoelmusic asks for access when you arm or monitor a track, record a USB Live Set, use voice commands, hum a melody into MIDI, choose Record Video with Sound or share your microphone in World Jam. Recording a take saves it in your song on this device. The app does not upload the take automatically. See World Jam and Live stream below for when others can hear your input.</li>
+                <li><strong>Local network.</strong> Network MIDI, Connections, a nearby Jam, the local World Jam route and an Apple TV stage monitor can use your local network. iOS may ask for access the first time.</li>
                 <li><strong>Purchases:</strong> Echoelmusic's own instruments are to be bought through the App Store; they are not on sale yet. At every launch the app asks the App Store whether your Apple account bought them and keeps that answer on this device, in a container only Echoelmusic and its own Audio Units can read. Until they are on sale, the store screen asks the App Store for nothing, and an Echoelmusic Audio Unit in another app does not ask either. Once they are on sale, the store screen asks for the price, Restore Purchases asks for your past purchases, and an Audio Unit that finds no stored answer asks the App Store itself. Apple handles any payment; we receive no personal data from it.</li>
                 <li><strong>Audio Units from other makers:</strong> an instrument or effect from another app that you load on a track runs under its maker's own terms and privacy policy, not ours.</li>
                 <li><strong>The assistant:</strong> runs on the device's own language model where there is one. Next to what you type it is given a summary of the open song (tempo, key, metre and the tracks with their names), never a body value. What you type and that summary are not sent anywhere by Echoelmusic.</li>
@@ -100,6 +100,9 @@
                 <li><strong>Live stream (off until you press Go Live):</strong> on the Live Stream page you can send the Field's picture and the master mix to a streaming service you choose (for example YouTube or Twitch) over RTMP or RTMPS. Only that picture and that sound leave the device, and only to the addresses you entered. The stream opens neither the camera nor the microphone and sends no body number. Two things are part of it all the same: an input you are monitoring (a microphone or interface on a track set to hear its input) is in the master mix, and the Field's picture moves with the mix's level and spectrum. With Share Body Data on, the picture also moves with the body source that is on; with it off, it shows no body. From Go Live on, a stream over plain RTMP travels unencrypted, its key included; RTMPS is encrypted. Stream keys are kept in the iOS Keychain on this device only and are never written into a song; remove each one with Remove Key before you delete the app. What the service does with your stream is governed by its own terms and privacy policy.</li>
                 <li><strong>Connections (OSC, ADM-OSC, Art-Net, sACN; each off until you switch it on):</strong> on the Connections page you can send the song's tempo, key, beat, levels and light cues to the address you enter for each connection, unencrypted, as these protocols are. Echoelmusic does not check where that address is: enter one on your own network, because a public address would carry the same packets over the internet. iOS asks for local-network access the first time. Body values (the chest strap's pulse, HRV and coherence) are sent only while Share Body Data is on on that page.</li>
                 <li><strong>Jam (off until you host or join):</strong> from Song menu, Jam, phones in the same room can play to one tempo. A phone that asks to join is let in only when the host taps Let In; nobody joins by asking alone. They talk to each other directly over Apple's MultipeerConnectivity (peer-to-peer Wi-Fi or Bluetooth, encrypted; no router, no internet, no server). Only timing travels: the host's tempo, time signature, Play and Stop and where its bars begin, clock stamps that keep the phones in step, the three cues from Send a cue (Make space, Hold this groove, Build up), and each phone's device name so the others see who is in the jam. No audio, no song and no body value is sent; the tempo is the song&rsquo;s, which can be one you took from your pulse earlier (see &ldquo;What a body value can become in your song&rdquo;). Leave, and the connection ends.</li>
+                <li id="world-jam"><strong>World Jam.</strong> This separate option under Jam connects you to one partner. The default local route uses no discovery server. Creating or answering a code with Internet selected sends your IP address to Google’s STUN server to find your public network address. With a private TURN relay, the relay operator sees your IP address and carries the connection. Invitation and reply codes can reveal network addresses. Exchange them privately.</li>
+                <li><strong>What your partner receives.</strong> Once connected, World Jam sends timing and pad events. Both players must agree to share notes. A WAV file transfers only after you offer it and your partner accepts. Live audio starts only when you tap <strong>Share microphone</strong> and allow microphone access. Tap it again to stop sharing audio, or choose <strong>End connection</strong> to disconnect. Your partner can keep what you share.</li>
+                <li id="browser-streams"><strong>Browser &amp; Streams.</strong> Entering addresses or filling a preset sends nothing. When you start a read or a two-round check, the app requests up to three public HTTPS addresses you choose. Each provider sees your IP address and the requested path. The reader sends no cookies, credentials, song or microphone audio. It does not follow redirects or fetch media segments. Leaving the view clears the results. A report you export stays where you save it.</li>
                 <li><strong>Location and motion (Sky view):</strong> to draw the sky above you, Echoelmusic asks once for your approximate location while you use it and stores it on this device only, rounded to about ten kilometres; it uses the phone's orientation to turn the view. Neither leaves the device. If you decline, you can choose a city from a list. The rear camera can appear behind the drawn sky only if you already allowed the camera (for the pulse or a video take); the Sky view never asks for it itself, and its frames are not stored.</li>
                 <li><strong>Speech recognition (subtitles):</strong> asked for only when you choose to transcribe the speech in a part into subtitles. Recognition runs on this device; the audio does not leave it, and only the text you keep is stored, inside your song.</li>
                 <li><strong>Motion (Phone Motion as a body source):</strong> if you turn on Phone Motion, Echoelmusic reads the phone's tilt, turning and movement to move the values you route them to. Live readings are used as they arrive and are not written into your song, except where you turn them into a song setting yourself (see &ldquo;What a body value can become in your song&rdquo; below). Only if you choose Record Phone Motion in Song, which works while the song plays, are the tilt, turning and movement values saved as body takes inside your song file. When a song holds such takes, Share Song without Recorded Body Data leaves every one of them out of the copy it shares; only Share Song Including Recorded Phone Motion adds the recorded tilt, turning and movement values, and never a pulse or breathing value. Recorded motion takes move the mix in the files you export, and where they move a track's direction they also set its object position in an ADM BWF or IAMF export, until you choose Exclude Recorded Motion from Exports. Excluding them does not delete them: they stay in your song file until you choose Delete Recorded Motion (from the TestFlight build after 10101 on; undo brings them back while the song is open). Recording phone motion into a song, the two Share Song choices and the export switch come with the TestFlight build after 10101; build 10101 and earlier have no way to record phone motion into a song. Live motion values can leave the device only as the body values below can: with Share Body Data on, and only through an output you switched on. Turn the source off and the live readings stop.</li>
@@ -119,7 +122,7 @@
 
         <section>
             <h2>Data We Do NOT Collect</h2>
-            <p>We do not collect, store, or transmit any of the following:</p>
+            <p>We do not collect the following data from the app. Your own files and transfers to partners and services you choose are described <a href="#studio">above</a>.</p>
             <ul>
                 <li><strong>Personal identifiers:</strong> Names, email addresses, phone numbers, or any account information</li>
                 <li><strong>Biometric data:</strong> Heart rate, HRV, breathing patterns, or any health metrics</li>
@@ -160,7 +163,7 @@
             <h2>Earlier app (10.79): Camera &amp; Sensors</h2>
             <p>Echoelmusic requests camera and sensor permissions for the following features:</p>
             <p><strong>Camera Access:</strong> Used for two things. (1) To estimate your pulse from a fingertip on the rear camera (rPPG): frames are analysed on the device and not stored. (2) Only when you choose &ldquo;Record Video&rdquo; in the Workstation: to record video parts into your piece, from the rear camera or from the rear and front cameras together, without sound. Those recordings are saved in the app on this device and are never uploaded. No face tracking or AR.</p>
-            <p><strong>Microphone Access:</strong> Echoelmusic asks for it the first time you arm an audio track or set one to hear its input, as described <a href="#studio">above</a>. The earlier app (10.79) does not request it: its audio-input path was removed on 2026-09-12.</p>
+            <p><strong>Microphone Access:</strong> See <a href="#studio">Echoelmusic’s microphone and sharing options</a> above. The earlier app (10.79) does not request it: its audio-input path was removed on 2026-09-12.</p>
                         <p>You can deny or revoke these permissions at any time in iOS Settings. Denying permissions will disable related features but the app will continue to function.</p>
         </section>
 
@@ -218,7 +221,7 @@
 
         <section>
             <h2>Data Retention</h2>
-            <p>Since we do not collect data, there is no data retention. Your creative projects, settings, and preferences are stored locally on your device. If you delete the app, all local data is removed from your device.</p>
+            <p>Your songs and preferences are stored on your device. Deleting the app does not delete exported files or copies a partner has saved. Services you contact may keep request data under their own privacy policies.</p>
             <p><strong>To completely remove all data:</strong></p>
             <ul>
                 <li>Delete the Echoelmusic app from your device</li>
@@ -252,7 +255,7 @@
 
         <section>
             <h2>International Users</h2>
-            <p>Echoelmusic is available worldwide. Because all processing happens locally on your device and no data is transmitted to us, and to a third party only when you send it yourself (a live stream, a connection you switch on, an export you share), there are no international data transfers of ours to safeguard. This policy is written in American English.</p>
+            <p>Partners and services you connect to may be in other countries. This includes World Jam partners, discovery and relay servers, providers you check in Browser &amp; Streams and live stream destinations. See <a href="#studio">what each connection sends</a>.</p>
         </section>
 
         <section>
