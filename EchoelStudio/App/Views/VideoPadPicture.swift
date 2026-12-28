@@ -405,19 +405,21 @@ struct VideoPadMonitorView: View {
                         .pickerStyle(.menu)
                         .onChange(of: look, initial: true) { _, value in preview.style = value }
                     }
-                    if stage.isShowing {
-                        Toggle("Project video instead of Field", isOn: Binding(
+                    if stage.isConnected {
+                        let approval = stage.approvalID
+                        Toggle("Show pads on external display", isOn: Binding(
                             get: { stage.videoPads === preview },
                             set: { on in
-                                if on && stage.isShowing && active && preview.current && preview.mix === layers
+                                guard approval == stage.approvalID else { return }
+                                if on && stage.isConnected && active && preview.current && preview.mix === layers
                                     && stage.store === store && stage.engine === engine {
-                                    stage.videoPads = preview
+                                    stage.showPads(preview, for: approval)
                                 } else if stage.videoPads === preview {
-                                    stage.videoPads = nil
+                                    stage.setEnabled(false, for: stage.approvalID)
                                 }
                             }
                         ))
-                        .accessibilityHint("Only while this page is open. Body controls stay off the external picture.")
+                        .accessibilityHint("Only while this page is open. Stopping the pads hides the external picture. Music keeps playing.")
                     }
                 } else if problem {
                     Text("Picture unavailable. Pads still play. Switch Live picture off and on to retry.")
@@ -445,7 +447,7 @@ struct VideoPadMonitorView: View {
             } catch { if !Task.isCancelled, request == load { problem = true } }
         }
         .onChange(of: preview?.current) { _, visible in
-            if visible != true, let preview, stage.videoPads === preview { stage.videoPads = nil }
+            if visible != true, let preview, stage.videoPads === preview { stage.setEnabled(false, for: stage.approvalID) }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
             enabled = false
@@ -455,7 +457,7 @@ struct VideoPadMonitorView: View {
     }
 
     private func close() {
-        if let preview, stage.videoPads === preview { stage.videoPads = nil }
+        if let preview, stage.videoPads === preview { stage.setEnabled(false, for: stage.approvalID) }
         preview = nil
         problem = false
     }

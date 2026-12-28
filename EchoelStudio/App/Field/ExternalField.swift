@@ -17,14 +17,13 @@ import UIKit
 /// instead of a second renderer. The picture is the same `FieldView`, so the flash law
 /// (`FlashLimit`, at most three flashes a second) holds there unchanged.
 ///
-/// Both settings belong to this device and the room, never to the song: whether the Field goes to
-/// an external display, and the corner pin that squares the projected picture (`CornerPin`).
+/// Only the corner pin persists. Each display handoff requires a fresh decision,
+/// including a return to a scene that is still connected.
 @MainActor
 @Observable
 final class ExternalFieldStage {
     static let shared = ExternalFieldStage()
 
-    nonisolated static let enabledKey = "field.external.enabled"
     nonisolated static let cornersKey = "field.external.corners"
 
     /// The most recently attached scene owns the renderer. UIKit can deliver the old
@@ -32,15 +31,30 @@ final class ExternalFieldStage {
     private(set) var activeOutput: UUID?
     var videoPads: VideoPadFeed?
     var isConnected: Bool { activeOutput != nil }
-    /// The musician's switch in the Field menu; on until turned off, because connecting a display
-    /// is already the musician's own act.
-    var isEnabled: Bool {
-        didSet {
-            if !isEnabled { videoPads = nil }
-            UserDefaults.standard.set(isEnabled, forKey: Self.enabledKey)
-            DiagnosticLog.app.note("extfield: switch", [("on", isEnabled ? 1 : 0)])
-        }
+    /// One token per handoff, even for A → B → A. Revoking expires old menu actions too.
+    private(set) var approvalID = UUID()
+    private(set) var isEnabled = false
+
+    func setEnabled(_ enabled: Bool, for approval: UUID) {
+        guard isConnected, approval == approvalID else { return }
+        if enabled { isEnabled = true } else { resetDisplayGrant() }
+        DiagnosticLog.app.note("extfield: switch", [("on", enabled ? 1 : 0)])
     }
+
+    /// Select a video directly from black, without first exposing the Field.
+    func showPads(_ feed: VideoPadFeed, for approval: UUID) {
+        guard isConnected, approval == approvalID, feed.current else { return }
+        videoPads = feed
+        isEnabled = true
+        approvalID = UUID()
+    }
+
+    private func resetDisplayGrant() {
+        isEnabled = false
+        videoPads = nil
+        approvalID = UUID()
+    }
+
     /// The corner pin for the projected picture. Changes only while the musician sets it.
     var cornerPin: CornerPin {
         didSet {
@@ -63,7 +77,6 @@ final class ExternalFieldStage {
 
     private init() {
         let defaults = UserDefaults.standard
-        isEnabled = defaults.object(forKey: Self.enabledKey) as? Bool ?? true
         if let data = defaults.data(forKey: Self.cornersKey),
            let stored = try? JSONDecoder().decode(CornerPin.self, from: data) {
             cornerPin = stored
@@ -73,7 +86,7 @@ final class ExternalFieldStage {
     }
 
     func attach(store: ProjectStore, engine: AudioEngine, strap: HeartRateStrap) {
-        if self.store !== store || self.engine !== engine { videoPads = nil }
+        if self.store !== store || self.engine !== engine || self.strap !== strap { resetDisplayGrant() }
         self.store = store
         self.engine = engine
         self.strap = strap
@@ -83,7 +96,7 @@ final class ExternalFieldStage {
         DiagnosticLog.app.note("extfield: connect", [("w", width), ("h", height)])
         outputs.removeAll { $0.id == id }
         outputs.append((id, applyPin))
-        videoPads = nil
+        resetDisplayGrant()
         activeOutput = id
         applyPin()
     }
@@ -92,14 +105,14 @@ final class ExternalFieldStage {
         outputs.removeAll { $0.id == id }
         guard activeOutput == id else { return }
         DiagnosticLog.app.note("extfield: disconnect")
-        videoPads = nil
+        resetDisplayGrant()
         activeOutput = outputs.last?.id
         outputs.last?.applyPin()
     }
 }
 
 /// What the external display shows: the Field, edge to edge, no controls — or the black ground
-/// while the musician has switched it off.
+/// before this handoff is approved and after the musician stops it.
 struct ExternalFieldRoot: View {
     let output: UUID
     private var display = DisplayFlickerPreference()
@@ -138,9 +151,15 @@ struct ExternalFieldNotice: View {
             let roomy = geometry.size.width >= 300 && geometry.size.height >= 300
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.m) {
-                    Label("The Field is on the external display.", systemImage: "rectangle.on.rectangle")
+                    Label("The external picture is on.", systemImage: "rectangle.on.rectangle")
                         .font(roomy ? Theme.Font.body : Theme.Font.caption)
                         .foregroundStyle(Theme.Color.textSecondary)
+                    Button("Stop External Picture", systemImage: "stop.circle") {
+                        let stage = ExternalFieldStage.shared
+                        stage.setEnabled(false, for: stage.approvalID)
+                    }
+                    .buttonStyle(ToolButtonStyle())
+                    .accessibilityHint("Hides the current external picture. Music keeps playing.")
                     if roomy { CornerPinEditor() }
                 }
                 .padding(Theme.Space.m)

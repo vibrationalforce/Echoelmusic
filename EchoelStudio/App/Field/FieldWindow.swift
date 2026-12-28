@@ -376,15 +376,17 @@ struct FieldPatternMenu: View {
         meterName = selection.meter.rawValue
     }
 
-    /// The Field on a projector or second screen (REC-1): on while one is connected unless
-    /// switched off here; the corner pin is set on the phone while the picture is out there.
+    /// Bind the switch to this handoff. A stale menu cannot grant the next one.
     @ViewBuilder private var displayOptions: some View {
         let stage = ExternalFieldStage.shared
+        let approval = stage.approvalID
         Section("External Display") {
-            Toggle(isOn: Binding(get: { stage.isEnabled }, set: { stage.isEnabled = $0 })) {
-                Label("Field on External Display", systemImage: "rectangle.on.rectangle")
+            Toggle(isOn: Binding(get: { stage.isEnabled && approval == stage.approvalID },
+                                 set: { stage.setEnabled($0, for: approval) })) {
+                Label("Show external picture", systemImage: "rectangle.on.rectangle")
             }
-            Text(stage.isConnected ? "A display is connected." : "No external display connected.")
+            .disabled(!stage.isConnected)
+            Text(stage.isConnected ? "For this display only. Field uses eligible body signals only while Share Body Data is on. The audio mix can still affect the picture." : "Connect a display to choose what to show.")
             if !stage.cornerPin.isIdentity {
                 Button("Reset Corner Pin", systemImage: "arrow.counterclockwise") { stage.cornerPin = .none }
             }

@@ -7,6 +7,32 @@ final class ConnectionsPolicyTests: XCTestCase {
     private let both = BioEgressPolicy.Consent(sharesBody: true, sharesClinicalDetail: true)
     private let bodyOnly = BioEgressPolicy.Consent(sharesBody: true)
 
+    func testChangingBodyReceiverDropsBothGrantsAndKeepsMusicGoing() {
+        for granted in [bodyOnly, both, BioEgressPolicy.Consent(sharesClinicalDetail: true), .off] {
+            let moved = granted.afterReceiverEdit(from: "stage.local", to: "other.local", carriesBody: true)
+            let port = granted.afterReceiverEdit(from: UInt16(8000), to: UInt16(8001), carriesBody: true)
+            for changed in [moved, port] {
+                XCTAssertEqual(changed, .off)
+                XCTAssertFalse(BioEgressPolicy.allowsEgress(address: "/echoelmusic/bio/heart/bpm",
+                                                            source: .ble, consent: changed))
+                XCTAssertFalse(BioEgressPolicy.allowsFollowingThePulse(tempoLeaves: true, consent: changed))
+                XCTAssertTrue(BioEgressPolicy.allowsEgress(address: "/echoelmusic/music/tempo",
+                                                           source: nil, consent: changed))
+            }
+        }
+    }
+
+    func testSameEndpointAndObjectOnlyEditsLeaveTheCurrentChoiceAlone() {
+        for current in [both, bodyOnly, .off] {
+            XCTAssertEqual(current.afterReceiverEdit(from: "stage.local", to: "stage.local",
+                                                       carriesBody: true), current)
+            XCTAssertEqual(current.afterReceiverEdit(from: UInt16(8000), to: UInt16(8000),
+                                                       carriesBody: true), current)
+            XCTAssertEqual(current.afterReceiverEdit(from: "stage.local", to: "other.local",
+                                                       carriesBody: false), current)
+        }
+    }
+
     func testOnlyWhatEchoelMeasuresItselfMayLeave() {
         XCTAssertTrue(BioEgressPolicy.allowsEgress(.camera))
         XCTAssertTrue(BioEgressPolicy.allowsEgress(.ble))

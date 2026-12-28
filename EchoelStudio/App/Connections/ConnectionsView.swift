@@ -39,20 +39,36 @@ struct ConnectionsView: View {
     }
 
     private var bodySection: some View {
-        EchoelSection("Body") {
-            Toggle(isOn: Binding(get: { connections.consent.sharesBody }, set: { connections.setSharesBody($0) })) {
+        let revision = connections.receiverRevision
+        return EchoelSection("Body") {
+            Toggle(isOn: Binding(get: { connections.consent.sharesBody },
+                                 set: { connections.setSharesBody($0, for: revision) })) {
                 Label("Share Body Data", systemImage: "heart.text.square")
                     .foregroundStyle(Theme.Color.text)
             }
             NoteText(bodyExplanation)
+            NoteText(activeReceivers)
+            NoteText("This switch also allows body signals from the strap, camera or phone motion to control MPE, stream visuals and an approved external Field where routed. Flow can follow your pulse while sending tempo. A shared mix still includes the sound of modulation when sharing is off.")
+            NoteText("Set up receivers first. Switching OSC, Art-Net or sACN on or off, editing an address or port, or changing the light universe, first channel or resolution stops body sharing on all outputs. Held lighting may dim. Check the stage before sharing again.")
         }
+    }
+
+    /// Read committed endpoints from the controller shared by all windows.
+    private var activeReceivers: String {
+        var lines: [String] = []
+        for kind in ConnectionsController.Kind.allCases where kind.carriesBody && connections.isOn(kind) {
+            let target = connections.target(kind)
+            let light = kind.isLight ? " · universe \(connections.universe(kind)), channel \(connections.startChannel)" : ""
+            lines.append("\(kind.title) · \(target.host):\(target.port)\(light)")
+        }
+        return lines.isEmpty ? "No active OSC or lighting receivers." : "Active receivers · " + lines.joined(separator: " · ")
     }
 
     private var bodyExplanation: String {
         var lines = [
-            "Off at every start. On, the strap's pulse, HRV and coherence go to the OSC receiver as /echoelmusic/bio/… and a measured coherence lifts the light.",
+            "Off at every start. When enabled, OSC can send strap pulse, HRV and coherence over unencrypted UDP. Coherence can affect Art-Net and sACN lighting.",
         ]
-        lines.append(strap.isOn ? "The heart rate strap is on." : "The heart rate strap is off (Song menu, Body Source), so there is nothing to share yet.")
+        lines.append(strap.isOn ? "The heart rate strap is on." : "The strap is off. Other body sources can still affect outputs.")
         return lines.joined(separator: " ")
     }
 }
@@ -102,6 +118,7 @@ private struct ReceiverFields: View {
     let kind: ConnectionsController.Kind
     @Environment(ConnectionsController.self) private var connections
     @State private var host = ""
+    @State private var originalHost = ""
     @FocusState private var editingHost: Bool
 
     var body: some View {
@@ -119,7 +136,10 @@ private struct ReceiverFields: View {
                 .onSubmit { commitHost() }
                 .accessibilityLabel("\(kind.title) Receiver Address")
         }
-        .onAppear { host = connections.target(kind).host }
+        .onAppear { syncHost() }
+        .onChange(of: connections.target(kind).host) { _, _ in
+            if !editingHost { syncHost() }
+        }
         .onChange(of: editingHost) { was, now in if was, !now { commitHost() } }
         // A port change reopens a live connection, so it is typed or stepped, never dragged.
         SettingField(title: "Port", value: Int(connections.target(kind).port), range: 1...Int(UInt16.max),
@@ -128,11 +148,17 @@ private struct ReceiverFields: View {
         }
     }
 
+    private func syncHost() {
+        originalHost = connections.target(kind).host
+        host = originalHost
+    }
+
     private func commitHost() {
+        defer { syncHost() }
+        // Do not overwrite another window's newer destination with this draft.
+        guard originalHost == connections.target(kind).host else { return }
         let trimmed = host.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed != connections.target(kind).host else { return }
-        connections.setHost(trimmed, for: kind)
-        host = connections.target(kind).host
+        if trimmed != originalHost { connections.setHost(trimmed, for: kind) }
     }
 }
 

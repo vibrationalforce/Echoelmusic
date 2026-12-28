@@ -90,15 +90,15 @@ struct FieldView: View {
                            pattern: FieldPattern(stored: patternName),
                            partner: FieldPattern.blend(stored: partnerName),
                            mix: Double(Swift.min(Swift.max(mixPercent, 0), 100)) / 100,
-                           fold: FieldFold.segments(stored: foldSegments))
+                           fold: FieldFold.segments(stored: foldSegments), onStage: onStage)
                 .background(Theme.Color.background)
                 .accessibilityHidden(true)
-                .overlay { FieldSpokenValue().allowsHitTesting(false) }
+                .overlay { if !onStage { FieldSpokenValue().allowsHitTesting(false) } }
         } else {
-            FieldCanvasView(reduceMotion: motionReduced)
+            FieldCanvasView(reduceMotion: motionReduced, onStage: onStage)
         }
         #else
-        FieldCanvasView(reduceMotion: motionReduced)
+        FieldCanvasView(reduceMotion: motionReduced, onStage: onStage)
         #endif
     }
 }
@@ -180,6 +180,13 @@ extension FieldFrame {
         return snapshot(of: project, engine: engine, tick: engine.heardTick(in: project), meter: engine.heardMasterLevel())
     }
 
+    /// Keep the audience on the speaker clock but apply the same egress policy as streaming.
+    @MainActor
+    static func displayed(store: ProjectStore, engine: AudioEngine, onStage: Bool) -> FieldFrame {
+        let heard = current(store: store, engine: engine)
+        return onStage ? heard.forOutput(engine: engine) : heard
+    }
+
     /// The snapshot a picture that LEAVES the device is drawn from — the live stream (wave W14).
     /// The stream carries the mix as the engine renders it, stamped on the host clock like this
     /// picture, so it follows the render position and the live meter, not the speaker. Its body is
@@ -190,11 +197,16 @@ extension FieldFrame {
     @MainActor
     static func streamed(store: ProjectStore, engine: AudioEngine) -> FieldFrame {
         let project = store.project
-        let inputs = engine.modulation
-        let consent = engine.bodyConsent
         let rendered = snapshot(of: project, engine: engine, tick: Double(engine.playheadTick(in: project)),
                                 meter: engine.meterLevel(nil))
-        return rendered.leavingDevice { (source: ModulationSource) -> Double? in
+        return rendered.forOutput(engine: engine)
+    }
+
+    @MainActor
+    private func forOutput(engine: AudioEngine) -> FieldFrame {
+        let inputs = engine.modulation
+        let consent = engine.bodyConsent
+        return leavingDevice { (source: ModulationSource) -> Double? in
             BioEgressPolicy.allowsLeaving(of: source, consent: consent) ? inputs.shareableValue(source) : nil
         }
     }
@@ -219,13 +231,14 @@ extension FieldFrame {
 /// as its colour, the level as its size, the pulse and coherence as a breathing centre.
 struct FieldCanvasView: View {
     let reduceMotion: Bool
+    var onStage = false
     @Environment(ProjectStore.self) private var store
     @Environment(AudioEngine.self) private var engine
     @State private var light = FieldLight()
 
     var body: some View {
         ForegroundTimeline(.animation(minimumInterval: reduceMotion ? 0.5 : 1.0 / 30)) { date in
-            let frame = FieldFrame.current(store: store, engine: engine)
+            let frame = FieldFrame.displayed(store: store, engine: engine, onStage: onStage)
             let picture = frame.canvasPicture(reduceMotion: reduceMotion)
             let shown = reduceMotion ? Shown(beat: 0, centre: 0) : light.shown(frame, at: date)
             Canvas { canvas, size in
@@ -234,7 +247,7 @@ struct FieldCanvasView: View {
             .background(Theme.Color.background)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Field")
-            .accessibilityValue(FieldCanvasView.spoken(frame))
+            .accessibilityValue(onStage ? (frame.isPlaying ? "Playing" : "Stopped") : FieldCanvasView.spoken(frame))
         }
     }
 

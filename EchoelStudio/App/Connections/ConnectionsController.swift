@@ -62,6 +62,13 @@ final class ConnectionsController {
 
         var isLight: Bool { self == .artNet || self == .sacn }
 
+        var carriesBody: Bool {
+            switch self {
+            case .osc, .artNet, .sacn: true
+            case .admOSC: false
+            }
+        }
+
         /// The light protocol's name in the lit-ledger; nil for OSC and ADM-OSC.
         var litOutput: LitLedger.Output? {
             switch self {
@@ -87,6 +94,8 @@ final class ConnectionsController {
     private(set) var targets: [Kind: Target]
     private(set) var enabled: Set<Kind> = []
     private(set) var consent = BioEgressPolicy.Consent()
+    /// A delayed action from a different window must not authorize a new route.
+    private(set) var receiverRevision = UUID()
     /// Art-Net's 15-bit port address (0 by default) and sACN's universe (1 by default).
     private(set) var artNetUniverse: Int
     private(set) var sacnUniverse: Int
@@ -141,6 +150,8 @@ final class ConnectionsController {
     @ObservationIgnored private var showGuards: [Kind: RigFlashGuard] = [:]
     /// What the show asked for last, before the blackout: a GO fades from here.
     @ObservationIgnored private var showTarget: RigState?
+    /// A held look or a cue fading from it can retain a previous coherence lift.
+    @ObservationIgnored private var mayHoldBodyLight = false
     /// A cue started by GO, with what it fades from and when; the timeline takes over again when
     /// the playhead crosses one of its cues.
     @ObservationIgnored private var manual: (cue: CueID, from: RigState, start: ContinuousClock.Instant)?
@@ -268,21 +279,35 @@ final class ConnectionsController {
     func setHost(_ host: String, for kind: Kind) {
         var target = self.target(kind)
         let trimmed = host.trimmingCharacters(in: .whitespacesAndNewlines)
-        // The same receiver again opens nothing: a reopen leaves the rig dark and fades it up.
-        guard trimmed != target.host else { return }
         target.host = trimmed
-        targets[kind] = target
+        guard replaceReceiver(target, for: kind) else { return }
         UserDefaults.standard.set(target.host, forKey: Self.hostKey(kind))
         reopenIfOn(kind)
     }
 
     func setPort(_ port: UInt16, for kind: Kind) {
         var target = self.target(kind)
-        guard port != target.port else { return }
         target.port = port
-        targets[kind] = target
+        guard replaceReceiver(target, for: kind) else { return }
         UserDefaults.standard.set(Int(port), forKey: Self.portKey(kind))
         reopenIfOn(kind)
+    }
+
+    /// Withdraw the shared grant before changing the endpoint or opening its socket.
+    /// A repeat submission must neither silence the body nor restart the light rig.
+    private func replaceReceiver(_ proposed: Target, for kind: Kind) -> Bool {
+        let previous = target(kind)
+        let next = consent.afterReceiverEdit(from: previous, to: proposed, carriesBody: kind.carriesBody)
+        guard previous != proposed else { return false }
+        if kind.carriesBody { changeRoute(to: next) }
+        targets[kind] = proposed
+        return true
+    }
+
+    /// Invalidate pending UI actions even if sharing was already off.
+    private func changeRoute(to next: BioEgressPolicy.Consent = .off) {
+        receiverRevision = UUID()
+        if next != consent { applyConsent(next) }
     }
 
     func setUniverse(_ universe: Int, for kind: Kind) {
@@ -290,6 +315,7 @@ final class ConnectionsController {
         case .artNet:
             let next = Self.clamp(universe, to: ArtDMXPacket.universeRange)
             guard next != artNetUniverse else { return }
+            changeRoute()
             artNetUniverse = next
             UserDefaults.standard.set(artNetUniverse, forKey: Self.artNetUniverseKey)
             // The old universe goes dark on the next frame; the new one fades up from dark.
@@ -297,6 +323,7 @@ final class ConnectionsController {
         case .sacn:
             let next = Self.clamp(universe, to: E131Packet.universeRange)
             guard next != sacnUniverse else { return }
+            changeRoute()
             sacnUniverse = next
             UserDefaults.standard.set(sacnUniverse, forKey: Self.sacnUniverseKey)
             resetLightGuards(.sacn)
@@ -310,6 +337,8 @@ final class ConnectionsController {
     }
 
     func setResolution(_ resolution: LightFixture.Resolution) {
+        guard self.resolution != resolution else { return }
+        changeLightSlots()
         self.resolution = resolution
         UserDefaults.standard.set(resolution.rawValue, forKey: Self.resolutionKey)
         startChannel = Self.clamp(startChannel, to: startChannelRange)
@@ -321,20 +350,43 @@ final class ConnectionsController {
     }
 
     func setStartChannel(_ channel: Int) {
-        startChannel = Self.clamp(channel, to: startChannelRange)
+        let next = Self.clamp(channel, to: startChannelRange)
+        guard next != startChannel else { return }
+        changeLightSlots()
+        startChannel = next
         UserDefaults.standard.set(startChannel, forKey: Self.startChannelKey)
     }
 
+    /// The same DMX universe can address another fixture. Never seed the new slots
+    /// with the previous fixture's body-dependent level.
+    private func changeLightSlots() {
+        changeRoute()
+        resetLightGuards(.artNet)
+        resetLightGuards(.sacn)
+    }
+
     /// Body sharing: the one switch that lets a measured body reach any connection. Not stored.
-    func setSharesBody(_ on: Bool) {
-        consent.sharesBody = on
+    func setSharesBody(_ on: Bool, for revision: UUID) {
+        guard !on || revision == receiverRevision else { return }
+        if !on { receiverRevision = UUID() }
+        applyConsent(BioEgressPolicy.Consent(sharesBody: on))
+    }
+
+    private func applyConsent(_ next: BioEgressPolicy.Consent) {
+        if !next.sharesBody && mayHoldBodyLight {
+            // Clear retained brightness without moving heads or bypassing the flash guards.
+            if let held = showTarget { showTarget = RigFlashGuard.dark(held) }
+            if let old = manual { manual = (old.cue, RigFlashGuard.dark(old.from), old.start) }
+            mayHoldBodyLight = false
+        }
+        consent = next
         // MPE Out's pressure and slide and the live stream's picture are wires off the device too:
         // the same switch governs them.
         engine?.setBodyConsent(consent)
         // Nothing of the body waits to be sent once it is off; the next batch starts from nothing.
         lastBody = []
         lastBodySent = nil
-        log.info("connections: body sharing \(on ? "on" : "off", privacy: .public)")
+        log.info("connections: body sharing \(next.sharesBody ? "on" : "off", privacy: .public)")
     }
 
     // MARK: - On and off
@@ -342,11 +394,13 @@ final class ConnectionsController {
     func setOn(_ on: Bool, _ kind: Kind) {
         if on {
             guard !enabled.contains(kind) else { return }
+            if kind.carriesBody { changeRoute() }
             guard open(kind) else { return }
             enabled.insert(kind)
             if loop == nil { startLoop() }
         } else {
             guard enabled.contains(kind) else { return }
+            if kind.carriesBody { changeRoute() }
             enabled.remove(kind)
             close(kind)
             if enabled.isEmpty {
@@ -845,6 +899,7 @@ final class ConnectionsController {
     private func sendShow(project: Project, engine: AudioEngine, playhead: Tick, frame: FieldFrame, elapsed: Double,
                           now: ContinuousClock.Instant) {
         let lighting = project.lighting
+        if consent.sharesBody && frame.coherence != nil { mayHoldBodyLight = true }
         let look = LightFixture.look(for: frame, sharesBody: consent.sharesBody)
         let map = engine.playedTempoMap(of: project)
         // The timeline takes over from a GO when the playhead crosses one of its cues.

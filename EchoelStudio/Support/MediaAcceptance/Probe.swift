@@ -57,6 +57,9 @@ import SwiftUI
         do { try await StreamStopAcceptance.run(); receipt.streamStopVerified = true }
         catch { receipt.errors["AV10-stop"] = error.localizedDescription }
         do {
+            guard checkReceiverHandover() else {
+                throw NSError(domain: "MediaAcceptance.ReceiverHandover", code: 1)
+            }
             receipt.projectorHandover = checkProjectorHandover()
             guard receipt.projectorHandover else {
                 throw NSError(domain: "MediaAcceptance.ProjectorHandover", code: 1)
@@ -64,6 +67,33 @@ import SwiftUI
             try await export(in: root, receipt: &receipt)
         } catch { receipt.error = error.localizedDescription }
         try? JSONEncoder().encode(receipt).write(to: root.appendingPathComponent("done.json"), options: .atomic)
+    }
+
+    /// Disposable simulator only. No socket, hardware or real body source is opened.
+    @MainActor private static func checkReceiverHandover() -> Bool {
+        let routes = ConnectionsController()
+        guard routes.enabled.isEmpty, !routes.consent.sharesBody else { return false }
+        let first = routes.receiverRevision
+        let port = routes.target(.osc).port
+        routes.setSharesBody(true, for: first)
+        routes.setPort(port, for: .osc)
+        guard routes.consent.sharesBody, routes.receiverRevision == first else { return false }
+        routes.setPort(port == 8001 ? 8002 : 8001, for: .osc)
+        routes.setPort(port, for: .osc)
+        routes.setSharesBody(true, for: first)
+        guard !routes.consent.sharesBody else { return false }
+        routes.setSharesBody(true, for: routes.receiverRevision)
+        guard routes.consent.sharesBody else { return false }
+        routes.setStartChannel(routes.startChannel == 1 ? 2 : 1)
+        guard !routes.consent.sharesBody else { return false }
+        routes.setSharesBody(true, for: routes.receiverRevision)
+        routes.setResolution(routes.resolution == .eightBit ? .sixteenBit : .eightBit)
+        guard !routes.consent.sharesBody else { return false }
+        let previous = routes.receiverRevision
+        routes.setSharesBody(true, for: previous)
+        routes.setSharesBody(false, for: previous)
+        routes.setSharesBody(true, for: previous)
+        return !routes.consent.sharesBody && routes.enabled.isEmpty
     }
 
     /// One external renderer during crossover; a delayed old disconnect must leave its successor visible.
@@ -76,20 +106,47 @@ import SwiftUI
             for id in [a, b, c] { stage.disconnected(id) }
             stage.cornerPin = saved
         }
+        let detached = stage.approvalID
         stage.connected(a, width: 1920, height: 1080) {}
+        stage.setEnabled(true, for: detached)
+        guard !stage.isShowing else { return false }
+        let first = stage.approvalID
+        stage.setEnabled(true, for: first)
+        guard stage.isShowing else { return false }
         stage.connected(b, width: 1920, height: 1080) { count += 1 }
+        stage.setEnabled(true, for: first)
+        guard !stage.isShowing else { return false }
+        let second = stage.approvalID
+        stage.setEnabled(true, for: second)
         stage.disconnected(a)
-        guard stage.activeOutput == b else { return false }
+        guard stage.activeOutput == b, stage.isShowing else { return false }
         var pin = saved
         pin.topLeft = .init(horizontal: saved.topLeft.horizontal == 0 ? 0.1 : 0)
         let previous = count
         stage.cornerPin = pin
         guard count == previous + 1 else { return false }
         stage.connected(c, width: 640, height: 480) {}
+        guard !stage.isShowing else { return false }
+        stage.setEnabled(true, for: stage.approvalID)
+        guard stage.isShowing else { return false }
         stage.disconnected(c)
-        guard stage.activeOutput == b, count == previous + 2 else { return false }
+        guard stage.activeOutput == b, count == previous + 2, !stage.isShowing else { return false }
+        // The output ID is B again. A delayed tap from B's first menu must fail.
+        stage.setEnabled(true, for: second)
+        guard !stage.isShowing else { return false }
+        let returned = stage.approvalID
+        stage.setEnabled(true, for: returned)
+        guard stage.isShowing else { return false }
+        stage.setEnabled(false, for: returned)
+        stage.setEnabled(true, for: returned)
+        guard !stage.isShowing else { return false }
+        stage.setEnabled(true, for: stage.approvalID)
+        guard stage.isShowing else { return false }
+        stage.connected(b, width: 1920, height: 1080) {}
+        guard !stage.isShowing else { return false }
         stage.disconnected(b)
-        return !stage.isConnected
+        stage.setEnabled(true, for: stage.approvalID)
+        return !stage.isConnected && !stage.isEnabled
     }
 
     @MainActor private static func export(in root: URL, receipt: inout Receipt) async throws {

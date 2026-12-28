@@ -38,6 +38,7 @@ struct MetalFieldView: UIViewRepresentable {
     var mix: Double = 0
     /// The kaleidoscope's segments (`FieldFold`; 1: none) — cold too.
     var fold = 1
+    var onStage = false
 
     func makeCoordinator() -> MetalFieldRenderer { MetalFieldRenderer() }
 
@@ -75,6 +76,7 @@ struct MetalFieldView: UIViewRepresentable {
         // Only references and cold settings cross here. The live values are read in `draw(in:)`,
         // so this representable and its parents are never rebuilt by the playhead or the body.
         let renderer = context.coordinator
+        renderer.onStage = onStage
         renderer.store = store
         renderer.engine = engine
         renderer.reduceMotion = reduceMotion
@@ -307,6 +309,7 @@ final class MetalFieldRenderer: NSObject, MTKViewDelegate {
 
     weak var store: ProjectStore?
     weak var engine: AudioEngine?
+    var onStage = false
     var reduceMotion = false
     var lowFlicker = false
     private var display = DisplayFlickerCompensation()
@@ -483,7 +486,7 @@ final class MetalFieldRenderer: NSObject, MTKViewDelegate {
         // the drawable's size are read there, off the SwiftUI graph.
         MainActor.assumeIsolated {
             if let store, let engine {
-                frame = FieldFrame.current(store: store, engine: engine)
+                frame = FieldFrame.displayed(store: store, engine: engine, onStage: onStage)
             }
             peaks = listeningTo?.fieldSpectrum.peaks ?? .silent
             sampleDevice(at: now)

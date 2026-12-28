@@ -34,6 +34,14 @@ public enum BioEgressPolicy {
         }
 
         public static let off = Consent()
+
+        /// A live grant covers the receivers the musician chose. Editing a host or port
+        /// on a route that can carry the body needs a fresh grant, even with its socket off.
+        /// Compare the committed values so a repeat submission leaves the performance alone.
+        public func afterReceiverEdit<Value: Equatable>(from old: Value, to new: Value,
+                                                        carriesBody: Bool) -> Self {
+            carriesBody && old != new ? .off : self
+        }
     }
 
     /// Gate 1. No `default`, on purpose: a source added to `BodyChannel.Source` does not compile
