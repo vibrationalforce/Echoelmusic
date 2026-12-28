@@ -318,6 +318,127 @@ final class ClickHuntTests: XCTestCase {
                        detector: .forSine(hertz: 230, amplitude: 0.5))
     }
 
+    /// The region runs through both ends of the loop. Its own edge fades cannot mask a
+    /// short crossfade. Put the first wrap one sample before the end of a 512-frame buffer.
+    func testLoopCrossfadeKeepsAll128SamplesOver64Passes() throws {
+        for bpm in [130.0, 140.0] {
+            var song = try audioSong(try sineBuffer(seconds: 2, stereo: true))
+            try Command.setTempo(bpm: bpm).apply(to: &song.project)
+            let time = TimeConversion(tempoMap: song.project.tempoMap, sampleRate: rate)
+            let start = Int(time.sample(at: quarter)), end = Int(time.sample(at: 2 * quarter))
+            let engine = core()
+            publish(song.project, to: engine, samples: song.samples)
+            engine.setLoop(quarter..<(2 * quarter))
+            engine.setReportsLoopWraps(true)
+            engine.seek(toSample: Int64(end - 511))
+            engine.play()
+            let wraps = (0..<64).map { 511 + $0 * (end - start) }
+            let out = render(engine, frames: 512 + 63 * (end - start) + 512, block: 512)
+            XCTAssertEqual(engine.takeLoopWraps(), wraps.map { Int64($0) }, "no delayed wrap at \(bpm)")
+            for (channel, frequency) in [(out.left, 220.0), (out.right, 330.0)] {
+                func sample(_ frame: Int) -> Float {
+                    let phase = 2 * Double.pi * frequency * Double(frame) / rate
+                    return Float(0.5 * sin(phase)) * Float(0.5).squareRoot()
+                }
+                var worst: Float = 0
+                for i in 0...128 {
+                    let gain = Float(i + 1) / 129
+                    let expected = sample(end + i) * (1 - gain) + sample(start + i) * gain
+                    for wrap in wraps {
+                        worst = Swift.max(worst, abs(channel[wrap + i] - expected))
+                    }
+                }
+                XCTAssertLessThan(worst, 1e-5, "each wrap at \(bpm) BPM, \(frequency) Hz")
+            }
+        }
+    }
+
+    /// The quantized clip starts on the wrap, while the other lane stays in Arrangement.
+    /// Rendering a single large buffer and splitting it at the wrap must agree on both lanes.
+    func testClipLaunchOnLoopWrapSurvivesShortBuffers() throws {
+        var song = try audioSong(try sineBuffer(seconds: 2, stereo: true))
+        let media = try XCTUnwrap(song.samples.keys.first)
+        let track = TrackID(), clip = ClipID()
+        try Command.addTrack(id: track, name: "Second", kind: .audio, index: nil).apply(to: &song.project)
+        try Command.placeAudio(track: track, id: RegionID(), media: media, start: quarter / 3).apply(to: &song.project)
+        try Command.createAudioClip(track: song.track, id: clip, name: "Clip", length: quarter,
+                                    audio: ClipAudio(media: media, length: 24_000)).apply(to: &song.project)
+        func run(_ split: Bool) throws -> [Float] {
+            let engine = core()
+            var slots = SlotAssigner(capacity: engine.slotCapacity)
+            slots.update(for: song.project)
+            let slot = try XCTUnwrap(slots.slots[song.track])
+            publish(song.project, to: engine, samples: song.samples)
+            engine.setLoop(quarter..<(2 * quarter))
+            engine.setLaunchQuantum(quarter)
+            engine.seek(toSample: 48_000 - 511)
+            engine.play()
+            engine.launch(slot: slot, .launch(clip))
+            if !split { return render(engine, frames: 1024, block: 1024).left }
+            let first = render(engine, frames: 512, block: 512).left
+            return first + render(engine, frames: 512, block: 19).left
+        }
+        let whole = try run(false), pieces = try run(true)
+        let worst = zip(whole, pieces).map { abs($0 - $1) }.max() ?? 1
+        XCTAssertLessThan(worst, 1e-5)
+    }
+
+    /// A two-beat clip over a one-beat whole-song loop plays straight through. Its old
+    /// position for the fade must be read with the launch tick from before the wrap.
+    func testClipCarriesItsPhaseThroughWholeSongWrap() throws {
+        let buffer = try XCTUnwrap(SampleBuffer(samples: [Float](repeating: 0.25, count: 48_000), sampleRate: rate))
+        var song = try audioSong(buffer)
+        let media = try XCTUnwrap(song.samples.keys.first)
+        let clip = ClipID()
+        try Command.createAudioClip(track: song.track, id: clip, name: "Long", length: 2 * quarter,
+                                    audio: ClipAudio(media: media, length: 48_000)).apply(to: &song.project)
+        let engine = core()
+        var slots = SlotAssigner(capacity: engine.slotCapacity)
+        slots.update(for: song.project)
+        let slot = try XCTUnwrap(slots.slots[song.track])
+        publish(song.project, to: engine, samples: song.samples)
+        engine.setLoop(0..<quarter, wholeSong: true)
+        engine.setLaunchQuantum(0)
+        engine.launch(slot: slot, .launch(clip))
+        engine.play()
+        let audio = render(engine, frames: 24_256, block: 512).left
+        let steady = Float(0.25) * Float(0.5).squareRoot()
+        XCTAssertTrue(audio[23_999...24_128].allSatisfy { abs($0 - steady) < 1e-5 })
+    }
+
+    /// Two frames of a wrap have sounded, from a negative level towards a positive one.
+    /// A stop or another seek must fade from the mixture actually heard. A different song
+    /// taking over the same lane must never inherit any of that audio.
+    func testStopSeekAndNewSongDuringLoopCrossfade() throws {
+        let levels: [Float] = (0..<60_000).map { $0 < 40_000 ? 0.25 : -0.25 }
+        let song = try audioSong(try XCTUnwrap(SampleBuffer(samples: levels, sampleRate: rate)))
+        let silence = try audioSong(try XCTUnwrap(SampleBuffer(samples: [Float](repeating: 0, count: 60_000),
+                                                               sampleRate: rate)))
+        func wrapped() -> (EngineCore, Float) {
+            let engine = core()
+            publish(song.project, to: engine, samples: song.samples)
+            engine.setLoop(quarter..<(2 * quarter))
+            engine.seek(toSample: 48_000 - 510)
+            engine.play()
+            let audio = render(engine, frames: 512, block: 512).left
+            XCTAssertLessThan(audio[511], -0.15)
+            return (engine, audio[511])
+        }
+        let (stopping, beforeStop) = wrapped()
+        stopping.stop()
+        let stop = [beforeStop] + render(stopping, frames: 256, block: 13).left
+        XCTAssertTrue(zip(stop, stop.dropFirst()).allSatisfy { abs($1 - $0) < 0.01 })
+        XCTAssertTrue(stop[65...].allSatisfy { $0 == 0 })
+        let (seeking, beforeSeek) = wrapped()
+        seeking.seek(toSample: 31_000)
+        let seek = [beforeSeek] + render(seeking, frames: 256, block: 17).left
+        XCTAssertTrue(zip(seek, seek.dropFirst()).allSatisfy { abs($1 - $0) < 0.01 })
+        XCTAssertGreaterThan(seek[129], 0.15)
+        let (replaced, _) = wrapped()
+        publish(silence.project, to: replaced, samples: silence.samples)
+        XCTAssertTrue(render(replaced, frames: 256).left.allSatisfy { $0 == 0 })
+    }
+
     /// Renders `project` with `source` jumping to each of `values` in turn, 4,800 samples apart,
     /// and once more with the source absent, so a test can tell the route was heard at all.
     private func routeRender(_ project: Project, source: ModulationSource, values: [Double])
