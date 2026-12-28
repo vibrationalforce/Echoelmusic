@@ -522,11 +522,19 @@ final class PluginHost {
         }
     }
 
-    /// The musician asked for the slot's unit to be loaded again: one that failed to load, one
-    /// the restart limit refused, or one that is loaded and refuses audio blocks. It loads with
-    /// the song's settings for the slot, as every load does; a slot still loading is left alone.
-    func reload(_ slot: Slot) {
-        guard !holdsPlugins, requests[slot] == nil else { return }
+    typealias Reload = PluginReload<Slot>
+
+    /// Retry a failed load immediately. Before replacing a live unit, ask for its current
+    /// settings on both taps, so even a temporary read failure need not lose an edit.
+    func reload(_ target: Reload, in songStore: ProjectStore, confirming: Reload?,
+                publish: (Project) -> Void) -> Reload.Decision {
+        let slot = target.slot
+        guard !holdsPlugins, requests[slot] == nil, songStore.documentGeneration == target.document,
+              loaded[slot]?.number == target.loadNumber, confirming == nil || confirming == target else { return .keep }
+
+        let stored = target.loadNumber == nil || store(into: songStore, only: slot, title: "Plugin Settings")
+        let decision = target.decision(stored: stored, capture: captureResults[slot], confirming: confirming)
+        guard decision == .reload else { return decision }
         if let entry = loaded[slot] {
             log.info("plugin: reload \(entry.component.name, privacy: .public) on request")
             if let observer = entry.observer { entry.tree?.removeParameterObserver(observer) }
@@ -548,8 +556,10 @@ final class PluginHost {
         restarts[slot] = nil
         problems[slot] = nil
         revision += 1
-        // The engine republishes, and `sync` loads the slot as it loads any slot without a unit.
-        onUnitsChanged?()
+        // SwiftUI has yet to deliver the edit. onUnitsChanged would republish the engine's
+        // earlier copy and start loading the wrong settings.
+        publish(songStore.project)
+        return .reload
     }
 
     /// Audio blocks the slot's loaded unit refused since it was loaded (it played nothing for
