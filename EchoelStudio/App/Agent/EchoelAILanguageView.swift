@@ -10,6 +10,11 @@ import SwiftUI
 @MainActor
 struct EchoelAILanguageView: View {
     @Environment(ProjectStore.self) private var store
+    @Environment(AudioEngine.self) private var engine
+    @Environment(RecordController.self) private var recording
+    @Environment(DocumentController.self) private var documents
+    @Environment(StreamingController.self) private var streaming: StreamingController?
+    @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var request = ""
     @State private var prepared: EchoelAIRequest.Prepared?
@@ -68,6 +73,10 @@ struct EchoelAILanguageView: View {
                 }
             }
             if let feedback { Text(feedback) }
+            if work == nil, prepared == nil, feedback != nil || !available {
+                NavigationLink("Song Tools") { SongToolsView() }
+                    .accessibilityHint("Preview a change without using the language model.")
+            }
             Button("Undo" + (store.undoTitle.map { " · " + $0 } ?? "")) {
                 cancel()
                 prepared = nil
@@ -77,12 +86,13 @@ struct EchoelAILanguageView: View {
         }
         .navigationTitle("Ask EchoelAI")
         .onChange(of: request) { prepared = nil; feedback = nil }
+        .onChange(of: phase) { if phase != .active { cancel() } }
         .onChange(of: store.documentGeneration) { cancel(); prepared = nil; feedback = nil }
         .onDisappear { cancel(); prepared = nil }
     }
 
     private func begin() {
-        guard available, work == nil else { return }
+        guard available, work == nil, phase == .active else { return }
         prepared = nil
         feedback = nil
         let proposal: EchoelAIRequest
@@ -93,8 +103,11 @@ struct EchoelAILanguageView: View {
         work = Task { @MainActor in
             defer { if token == current { work = nil } }
             do {
-                let session = LanguageModelSession(tools: [], instructions: EchoelAIRequest.fieldInstructions)
-                let result = try await session.respond(to: proposal.prompt).content
+                let check = OnDeviceModel.check(engine: engine, recording: recording, streaming: streaming, documents: documents)
+                let result = try await OnDeviceModelStatus.run(check: check) {
+                    let session = LanguageModelSession(tools: [], instructions: EchoelAIRequest.fieldInstructions)
+                    return try await session.respond(to: proposal.prompt).content
+                }
                 guard !Task.isCancelled, token == current else { return }
                 prepared = try proposal.prepareWithField(response: result, in: store) { intent, target in
                     try CreativeFieldSketch.preview(in: target, bars: intent.bars, seed: intent.seed,
@@ -107,7 +120,9 @@ struct EchoelAILanguageView: View {
                 guard !Task.isCancelled, token == current else { return }
                 prepared = nil
                 // No retry, raw model output, or error feedback to the model.
-                if case EchoelAIWire.Failure.staleProject = error {
+                if let reason = error as? OnDeviceModelStatus {
+                    tell(reason.sentence + " You can still use Song Tools.")
+                } else if case EchoelAIWire.Failure.staleProject = error {
                     tell("The song changed. Create a new preview.")
                 } else {
                     tell("Could not create a preview. Try Song Tools or check the on-device model in Settings.")

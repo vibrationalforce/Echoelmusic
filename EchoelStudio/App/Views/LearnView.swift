@@ -1,9 +1,10 @@
 import EchoelCore
+import EchoelEngine
 import Foundation
 import SwiftUI
 
 /// Learn (Recovery 8): short chapters on what this build does, each with the way to its controls.
-/// The words are data (`LearnGuide` in EchoelCore), so this page only draws and searches them.
+/// The chapters come from `LearnGuide`. The pan exercise has only local state.
 /// Personal check results stay in app preferences. A chapter opens as a push inside the page,
 /// never as a second sheet (Law 7).
 struct LearnView: View {
@@ -72,6 +73,11 @@ private struct LearnChapterView: View {
 
     var body: some View {
         List {
+            if chapter.id == "effects" {
+                EchoelSection("Try track pan") {
+                    TrackPanExercise()
+                }
+            }
             EchoelSection("Where") {
                 ForEach(chapter.paths.indices, id: \.self) { index in
                     pathRow(chapter.paths[index])
@@ -95,6 +101,43 @@ private struct LearnChapterView: View {
             .fixedSize(horizontal: false, vertical: true)
             .padding(.vertical, Theme.Space.xxs)
             .accessibilityLabel(LearnChapter.spoken(path))
+    }
+}
+
+/// A silent exercise outside the live mixer, also safe during an automation pass.
+private struct TrackPanExercise: View {
+    @State private var pan = 0.0
+
+    var body: some View {
+        let split = TrackPanPreview(pan: pan)
+        let left = NumberText.percent(split.leftPower * 100, decimals: 1)
+        let right = NumberText.percent(split.rightPower * 100, decimals: 1)
+        VStack(alignment: .leading, spacing: Theme.Space.s) {
+            NoteText("Move the slider to split a mono signal’s power between two channels. This silent example leaves your mix unchanged.")
+            Text(Spoken.pan(pan))
+                .font(Theme.Font.label)
+                .accessibilityHidden(true)
+            Slider(value: $pan, in: MixerStrip.panRange, step: 0.05)
+                .frame(minHeight: Theme.Size.touch)
+                .environment(\.layoutDirection, .leftToRight)
+                .accessibilityLabel("Track pan")
+                .accessibilityValue("\(Spoken.pan(pan)), left \(left), right \(right)")
+                .accessibilityAction(named: "Center pan") { pan = 0 }
+            channel("Left", power: split.leftPower, reading: left)
+            channel("Right", power: split.rightPower, reading: right)
+            Button("Center pan") { pan = 0 }
+                .buttonStyle(EchoelRowButtonStyle())
+        }
+    }
+
+    private func channel(_ title: String, power: Double, reading: String) -> some View {
+        ProgressView(value: power) {
+            Text(title)
+        } currentValueLabel: {
+            Text(reading).font(Theme.Font.value)
+        }
+        .progressViewStyle(.linear)
+        .accessibilityValue(reading)
     }
 }
 

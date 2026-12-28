@@ -34,7 +34,7 @@ private struct WrittenFilm {
 }
 
 @available(iOS 26.0, *)
-@MainActor func draftFilmStoryboard(_ brief: String) async throws -> FilmStoryboard {
+@MainActor private func draftFilmStoryboard(_ brief: String) async throws -> FilmStoryboard {
     guard (1...1200).contains(brief.trimmingCharacters(in: .whitespacesAndNewlines).count) else { throw FilmDirectorError.brief }
     let session = LanguageModelSession(model: SystemLanguageModel.default, tools: [],
         instructions: "Write a practical short film in the user's language. Use short visual directions and short narration. The user will edit all shots before any footage is made.")
@@ -48,18 +48,29 @@ private struct WrittenFilm {
 
 /// Use the on-device model when it can answer. The alternative keeps the author's words editable.
 @MainActor
-func prepareFilmStoryboard(_ brief: String) async throws -> (board: FilmStoryboard, usedModel: Bool, modelStatus: String) {
+func prepareFilmStoryboard(
+    _ brief: String, check: @escaping OnDeviceModelStatus.Check = { OnDeviceModel.readiness(audioBusy: false) }
+) async throws -> (board: FilmStoryboard, usedModel: Bool, modelStatus: String) {
     try Task.checkCancellation()
-    let model = OnDeviceModel.status
+    let model = check()
+    switch model {
+    case .audioPriority, .thermalLimit, .powerLimit, .memoryLimit, .responseTimeout:
+        throw model
+    default: break
+    }
     var status = model.sentence
     #if canImport(FoundationModels)
     if #available(iOS 26.0, *), model.isAvailable {
         do {
-            let board = try await draftFilmStoryboard(brief)
+            let board = try await OnDeviceModelStatus.run(check: check) { try await draftFilmStoryboard(brief) }
             try Task.checkCancellation()
             return (board, true, "Validated model-generated storyboard.")
         } catch is CancellationError {
             throw CancellationError()
+        } catch let reason as OnDeviceModelStatus {
+            // An interrupted draft must leave the current shots and stills intact.
+            try Task.checkCancellation()
+            throw reason
         } catch {
             try Task.checkCancellation()
             status = error.localizedDescription
@@ -86,15 +97,27 @@ private struct FilmScriptFile: FileDocument {
     }
 }
 
-@Observable private final class FilmWorkingImages {
-    var files: [Int: URL] = [:]
-    deinit { for url in files.values { try? FileManager.default.removeItem(at: url) } }
+@MainActor @Observable private final class FilmWorkingImages {
+    // Keep cleanup independent of the UI executor on the iOS 18.0 deployment target.
+    private final class Storage {
+        var files: [Int: URL] = [:]
+        deinit { for url in files.values { try? FileManager.default.removeItem(at: url) } }
+    }
+
+    private let storage = Storage()
+    var files: [Int: URL] {
+        get { access(keyPath: \.files); return storage.files }
+        set { withMutation(keyPath: \.files) { storage.files = newValue } }
+    }
 }
 
 struct FilmDirectorView: View {
     @Environment(ProjectStore.self) private var store
     @Environment(DocumentController.self) private var documents
     @Environment(AudioEngine.self) private var engine
+    @Environment(RecordController.self) private var recording
+    @Environment(StreamingController.self) private var streaming: StreamingController?
+    @Environment(\.scenePhase) private var phase
 
     @State private var film = FilmStoryboard(title: "Untitled Film", continuity: "", shots: [
         .init(title: "Opening", visual: "", narration: "", durationSeconds: 5)
@@ -111,6 +134,7 @@ struct FilmDirectorView: View {
     @State private var score = false
     @State private var feedback = ""
     @State private var work: Task<Void, Never>?
+    @State private var drafting = false
     @State private var movieURL: URL?
     @State private var stageFiles: [URL] = []
     @State private var lastRange: ClosedRange<Tick>?
@@ -137,9 +161,13 @@ struct FilmDirectorView: View {
                 Section {
                     TextField("Describe your film", text: $brief, axis: .vertical)
                     Button("Draft Storyboard with EchoelAI") {
-                        launch {
-                            let draft = try await prepareFilmStoryboard(brief)
+                        guard phase == .active else { return }
+                        launch(storyboard: true) {
+                            let check = OnDeviceModel.check(engine: engine, recording: recording,
+                                                           streaming: streaming, documents: documents)
+                            let draft = try await prepareFilmStoryboard(brief, check: check)
                             try Task.checkCancellation()
+                            guard phase == .active else { throw CancellationError() }
                             clearStills()
                             film = draft.board
                             feedback = draft.usedModel ? "Review the proposed shots before rendering."
@@ -239,6 +267,9 @@ struct FilmDirectorView: View {
         }
         .navigationTitle("Film Director")
         .onAppear { voices = FilmNarrationRenderer.availableVoices() }
+        .onChange(of: phase) { _, value in
+            if drafting && value != .active { work?.cancel() }
+        }
         .onDisappear { work?.cancel() }
         .sheet(isPresented: $importingTake) {
             FilmMediaPicker { url in
@@ -268,13 +299,15 @@ struct FilmDirectorView: View {
         }
     }
 
-    private func launch(_ action: @escaping @MainActor () async throws -> Void) {
+    private func launch(storyboard: Bool = false, _ action: @escaping @MainActor () async throws -> Void) {
         guard work == nil else { return }
         feedback = ""
+        drafting = storyboard
         work = Task { @MainActor in
-            defer { work = nil }
+            defer { drafting = false; work = nil }
             do { try await action() }
             catch is CancellationError { feedback = "Cancelled." }
+            catch let reason as OnDeviceModelStatus { feedback = reason.sentence }
             catch { feedback = error.localizedDescription }
         }
     }

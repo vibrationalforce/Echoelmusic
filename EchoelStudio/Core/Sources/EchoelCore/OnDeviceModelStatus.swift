@@ -1,8 +1,8 @@
 /// Whether the on-device language model can answer, and if not, why. Portable on purpose: the app's
 /// one adapter (`App/Agent/OnDeviceModel.swift`) maps the platform's availability into it, and every
-/// screen that offers the model decides by it. Ask EchoelAI says the reason; Film Director does not
-/// show it, and only its acceptance report records the sentence.
-public enum OnDeviceModelStatus: Equatable, Sendable, CaseIterable {
+/// screen that offers the model decides by it. A device can be eligible while an active task
+/// temporarily needs the resources. Only the user's next request can start a new session.
+public enum OnDeviceModelStatus: Equatable, Sendable, CaseIterable, Error {
     case available
     case deviceNotEligible
     case intelligenceTurnedOff
@@ -10,6 +10,11 @@ public enum OnDeviceModelStatus: Equatable, Sendable, CaseIterable {
     case systemTooOld
     case frameworkAbsent
     case otherReason
+    case audioPriority
+    case thermalLimit
+    case powerLimit
+    case memoryLimit
+    case responseTimeout
 
     public var isAvailable: Bool { self == .available }
 
@@ -22,6 +27,63 @@ public enum OnDeviceModelStatus: Equatable, Sendable, CaseIterable {
         case .systemTooOld: "The on-device language model needs a newer system version."
         case .frameworkAbsent: "This build does not include the on-device language model."
         case .otherReason: "The on-device language model cannot answer right now."
+        case .audioPriority: "Playback, recording and media work take priority. Try again when they finish."
+        case .thermalLimit: "Let this device cool before trying the language model again."
+        case .powerLimit: "The language model pauses in Low Power Mode."
+        case .memoryLimit: "This device is short of memory. Try again later."
+        case .responseTimeout: "The language model took too long to answer."
         }
+    }
+
+    public func withResources(audioBusy: Bool, powerSaving: Bool, tooHot: Bool, memoryWarning: Bool) -> Self {
+        guard isAvailable else { return self }
+        if audioBusy { return .audioPriority }
+        if tooHot { return .thermalLimit }
+        if memoryWarning { return .memoryLimit }
+        if powerSaving { return .powerLimit }
+        return self
+    }
+
+    public typealias Check = @MainActor @Sendable () -> OnDeviceModelStatus
+
+    /// Only watch during inference. A cancelled model may finish, but its result must never reach a preview.
+    @MainActor
+    public static func run<Output: Sendable>(
+        check: @escaping Check, limit: Duration = .seconds(30),
+        operation: @escaping @MainActor @Sendable () async throws -> Output
+    ) async throws -> Output {
+        let deadline = ContinuousClock.now.advanced(by: min(limit, .seconds(30)))
+        let verify: @MainActor @Sendable () throws -> Void = {
+            try Task.checkCancellation()
+            let current = check()
+            guard current.isAvailable else { throw current }
+            guard ContinuousClock.now < deadline else { throw Self.responseTimeout }
+        }
+        let start: @MainActor @Sendable () async throws -> Output = {
+            try verify()
+            do {
+                return try await operation()
+            } catch {
+                // A failed adapter may otherwise trigger a fallback between resource checks.
+                try verify()
+                throw error
+            }
+        }
+        try Task.checkCancellation()
+        let response = try await withThrowingTaskGroup(of: Output.self) { group in
+            defer { group.cancelAll() }
+            group.addTask { try await start() }
+            group.addTask {
+                while true {
+                    let next = ContinuousClock.now.advanced(by: .milliseconds(250))
+                    try await Task.sleep(until: min(next, deadline), clock: .continuous)
+                    try await verify()
+                }
+            }
+            guard let first = try await group.next() else { throw CancellationError() }
+            return first
+        }
+        try verify()
+        return response
     }
 }
