@@ -346,6 +346,11 @@ public final class StandardEffectUnit: AUAudioUnit {
     /// The compressor's gain reduction in dB, for a meter.
     public var gainReduction: Float { render.kernel.gainReduction }
 
+    /// The insert panel is the sole reader. A new subscription discards stale peaks.
+    public func readEQPeaks(restarting: Bool = false) -> EQPeakReading? {
+        render.kernel.readEQPeaks(restarting: restarting)
+    }
+
     /// The song's key the effect plays in: what the app's engine last handed it, or C until then —
     /// another host has no song key to give.
     public var key: SongKey { render.kernel.key }

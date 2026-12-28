@@ -450,6 +450,10 @@ jobs:
           echo "still running 20 s after launch"
           xcrun simctl terminate "$UDID" "$BUNDLE" || true
 
+      - name: Mastering DSP, hosted AU and touch (iPhone Simulator)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/codex/phase-headroom-776' && github.repository == 'vibrationalforce/Echoelmusic' && github.event.repository.private == false
+        run: bash EchoelStudio/Support/CI/mastering-simulator.sh
+
       # This branch alone exercises the actual reader on iOS Simulator.
       # Only the three fixed public iReplay test manifests are read, twice.
       # No credentials, segment downloads or production app startup hook.

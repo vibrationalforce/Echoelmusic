@@ -1806,10 +1806,23 @@ final class DocumentController {
         }
     }
 
+    /// Optional audition settings live in the analysis page, never in the song.
+    struct PhaseCheck: Equatable, Sendable {
+        var hz = 20
+        var slope = 1
+        var kick: TrackID?
+        var sub: TrackID?
+        var paired: Bool { kick != nil && sub != nil && kick != sub }
+    }
+
     /// What the Mix Analysis measured: the mix as the master's effects receive it, each stem's
     /// octave bands, and where two stems share their strongest octave.
     struct MixReport: Sendable {
         let mix: MixAnalysis
+        let project: Project
+        let mediaRevision: Int
+        let phase: PhaseComparison?
+        let bass: BassInteraction?
         let stemNames: [String]
         let hints: [MaskingHint]
         /// Plugins that could not load; the analysis was made without them.
@@ -1821,8 +1834,8 @@ final class DocumentController {
     /// Measures the open song offline (`MixAnalyzer`): the mix WITHOUT the master's effects — a
     /// suggestion replaces them — and every stem on its own, at the mix's length. Nothing is
     /// written to disk. Nil when another song opened meanwhile, an export runs, or nothing plays.
-    func analyzeMix(plugins: PluginHost) async -> MixReport? {
-        guard !isExporting else { return nil }
+    func analyzeMix(plugins: PluginHost, check: PhaseCheck? = nil) async -> MixReport? {
+        guard !packageIsBusy, !Task.isCancelled else { return nil }
         isExporting = true
         defer {
             isExporting = false
@@ -1838,45 +1851,80 @@ final class DocumentController {
         defer { restoreLive(plugins, afterOfflineAt: rate) }
         let song = songsOpened
         await mediaLoaded(for: song)
-        guard song == songsOpened else { return nil }
-        plugins.store(into: store)
+        guard song == songsOpened, !Task.isCancelled else { return nil }
+        guard plugins.store(into: store), plugins.saveProblems.isEmpty else { return nil }
         let project = store.project
         let buffers = samples
+        let revision = mediaRevision
+        guard Self.unreadMedia(in: project, buffers: buffers, notLoaded: unfitMedia).isEmpty else { return nil }
         let stems = OfflineRender.stems(of: project, samples: buffers)
         guard !stems.isEmpty else { return nil }
+        // The pre-master renderer reads track units only. Keep the original
+        // project for comparison and undo, omit master AUs from every load.
+        var input = project
+        input.masterInserts = []
         exportProgress = "Measuring the mix…"
-        let mixUnits = await plugins.offlineUnits(for: project, sampleRate: rate)
-        guard song == songsOpened else { return nil }
-        let measured: (analysis: MixAnalysis, frames: Int) = await Task.detached(priority: .userInitiated) {
+        let mixUnits = await plugins.offlineUnits(for: input, sampleRate: rate)
+        guard song == songsOpened, !Task.isCancelled else { return nil }
+        // A single streaming pass feeds both readers. Retain at most one
+        // comparison and two selected mono windows, regardless of song length.
+        let mixWork = Task.detached(priority: .userInitiated) { () throws -> (MixAnalysis, Int, PhaseComparison?) in
             var analyzer = MixAnalyzer(sampleRate: rate)
-            let frames = OfflineRender.render(project, sampleRate: rate, samples: buffers, units: mixUnits.units,
-                                              effects: mixUnits.chains.mapValues { $0 as [any HostedProcessor] }) { left, right, count in
+            var capture = check == nil ? nil : PhaseExcerpt(sampleRate: rate)
+            let frames = try OfflineRender.render(project, sampleRate: rate, samples: buffers, units: mixUnits.units,
+                                                   effects: mixUnits.chains.mapValues { $0 as [any HostedProcessor] }) { left, right, count in
+                try Task.checkCancellation()
                 analyzer.process(left: left, right: right, count: count)
+                capture?.process(left: left, right: right, count: count)
             }.frameCount
-            return (analyzer.analysis, frames)
-        }.value
-        guard song == songsOpened, measured.frames > 0 else { return nil }
+            guard mixUnits.renderFailures == 0 else { throw PluginRenderFailed() }
+            let phase = check.flatMap { settings in
+                capture?.comparison(hz: Double(settings.hz), slope: settings.slope, ceiling: ExportLoudness.truePeakCeiling)
+            }
+            return (analyzer.analysis, frames, phase)
+        }
+        let measured = await withTaskCancellationHandler { try? await mixWork.value } onCancel: { mixWork.cancel() }
+        guard let (mix, frames, phase) = measured, song == songsOpened, frames > 0, !Task.isCancelled else { return nil }
         var missing = mixUnits.missing
         var levels: [[Double]] = []
+        var kick: [Float]?, sub: [Float]?
         for (index, stem) in stems.enumerated() {
             exportProgress = "Measuring stem \(index + 1) of \(stems.count)…"
-            let offline = await plugins.offlineUnits(for: project, sampleRate: rate)
-            guard song == songsOpened else { return nil }
+            let offline = await plugins.offlineUnits(for: input, sampleRate: rate)
+            guard song == songsOpened, !Task.isCancelled else { return nil }
             for plugin in offline.missing where !missing.contains(plugin) { missing.append(plugin) }
-            let frames = measured.frames
-            let bands: [Double] = await Task.detached(priority: .userInitiated) {
+            let selected = check?.paired == true && (stem.track == check?.kick || stem.track == check?.sub)
+            let stemWork = Task.detached(priority: .userInitiated) { () throws -> ([Double], [Float]?) in
                 var analyzer = MixAnalyzer(sampleRate: rate, bandsOnly: true)
-                _ = OfflineRender.render(project, sampleRate: rate, samples: buffers, units: offline.units,
-                                         effects: offline.chains.mapValues { $0 as [any HostedProcessor] },
-                                         isolating: stem.track, frameCount: frames) { left, right, count in
+                var window = selected ? phase.map { PhaseStem(comparison: $0) } : nil
+                _ = try OfflineRender.render(project, sampleRate: rate, samples: buffers, units: offline.units,
+                                            effects: offline.chains.mapValues { $0 as [any HostedProcessor] },
+                                            isolating: stem.track, frameCount: frames) { left, right, count in
+                    try Task.checkCancellation()
                     analyzer.process(left: left, right: right, count: count)
+                    window?.process(left: left, right: right, count: count)
                 }
-                return analyzer.analysis.bandLevels
-            }.value
+                guard offline.renderFailures == 0 else { throw PluginRenderFailed() }
+                return (analyzer.analysis.bandLevels, window?.samples)
+            }
+            let result = await withTaskCancellationHandler { try? await stemWork.value } onCancel: { stemWork.cancel() }
+            guard let (bands, mono) = result, !Task.isCancelled, song == songsOpened else { return nil }
             levels.append(bands)
+            if stem.track == check?.kick { kick = mono }
+            if stem.track == check?.sub { sub = mono }
         }
-        guard song == songsOpened else { return nil }
-        return MixReport(mix: measured.analysis, stemNames: stems.map { project.track($0.track)?.name ?? $0.name },
+        var bass: BassInteraction?
+        if let kick, let sub, missing.isEmpty {
+            let pairWork = Task.detached(priority: .userInitiated) {
+                BassInteraction.analyze(kick: kick, sub: sub, sampleRate: rate, isCancelled: { Task.isCancelled })
+            }
+            bass = await withTaskCancellationHandler { await pairWork.value } onCancel: { pairWork.cancel() }
+        }
+        guard song == songsOpened, revision == mediaRevision, project == store.project,
+              plugins.saveProblems.isEmpty, !Task.isCancelled else { return nil }
+        return MixReport(mix: mix, project: project, mediaRevision: revision,
+                         phase: missing.isEmpty ? phase : nil, bass: bass,
+                         stemNames: stems.map { project.track($0.track)?.name ?? $0.name },
                          hints: MaskingHint.find(stems: levels), missing: missing, song: song)
     }
 
@@ -1892,12 +1940,23 @@ final class DocumentController {
         plugins.restoreLiveUnits(afterOfflineAt: rate, project: store.project)
     }
 
+    /// Missing master inserts cannot affect a pre-master measurement. They
+    /// must still be restored before replacing their stored state.
+    func masterIsAvailable(plugins: PluginHost) -> Bool {
+        store.project.masterInserts.allSatisfy { insert in
+            let slot = PluginHost.Slot.insert(insert.id)
+            return plugins.isLoaded(slot) && plugins.problems[slot] == nil && !plugins.loading.contains(slot)
+        }
+    }
+
     /// Puts `suggestion` on the master in place of its effects, as ONE undo step — only on the
     /// song it was measured on. False when the song changed or the store refused it.
     @discardableResult
-    func apply(_ suggestion: MasterSuggestion, measuredOn song: Int) -> Bool {
-        guard song == songsOpened else {
-            lastError = "The suggestion was measured on another song. Analyse this one first."
+    func apply(_ suggestion: MasterSuggestion, from report: MixReport, plugins: PluginHost) -> Bool {
+        guard !packageIsBusy, report.song == songsOpened, report.mediaRevision == mediaRevision,
+              report.missing.isEmpty, report.project == store.project, masterIsAvailable(plugins: plugins),
+              plugins.store(into: store), plugins.saveProblems.isEmpty, report.project == store.project else {
+            lastError = "The mix changed or a plug-in is missing. Measure the complete mix again."
             return false
         }
         do {

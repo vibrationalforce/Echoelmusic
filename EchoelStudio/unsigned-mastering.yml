@@ -1,0 +1,38 @@
+# Opt-in iPhone simulation. Reuse the app, UI runner and existing package tests.
+include: unsigned-touch.yml
+name: EchoelMastering
+targets:
+  EchoelMasteringTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - DSP/Tests/EchoelDSPTests/BassInteractionTests.swift
+      - DSP/Tests/EchoelDSPTests/MasterCutTests.swift
+      - DSP/Tests/EchoelDSPTests/PhaseComparisonTests.swift
+      - Engine/Tests/EchoelKernelsTests/MasterAssistantTests.swift
+      - Engine/Tests/EchoelKernelsTests/EQPeakMeterTests.swift
+      - Engine/Tests/EchoelHostTests/StandardEffectUnitTests.swift
+    dependencies:
+      - package: EchoelCore
+      - package: EchoelDSP
+      - package: EchoelEngine
+        product: EchoelKernels
+      - package: EchoelEngine
+        product: EchoelHost
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.echoelmusic.app.mastering-tests
+        SUPPORTED_PLATFORMS: iphonesimulator
+        SKIP_INSTALL: YES
+schemes:
+  EchoelMastering:
+    build:
+      targets:
+        EchoelStudio: [test]
+        EchoelMasteringTests: [test]
+        EchoelSurfaceUITests: [test]
+    test:
+      targets:
+        - EchoelMasteringTests
+        - EchoelSurfaceUITests

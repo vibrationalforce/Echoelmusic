@@ -5,7 +5,7 @@ import Foundation
 /// What a finished master is for: the loudness it is brought to and the spectral balance it is
 /// compared with. The raw values are kept by the device between launches: never rename them.
 public enum MasterTarget: String, CaseIterable, Sendable, Identifiable {
-    case streaming, podcast, broadcast
+    case streaming, podcast, broadcast, club
 
     public var id: String { rawValue }
 
@@ -15,6 +15,7 @@ public enum MasterTarget: String, CaseIterable, Sendable, Identifiable {
         case .streaming: .minus14
         case .podcast: .minus16
         case .broadcast: .minus23
+        case .club: .club
         }
     }
 
@@ -25,7 +26,7 @@ public enum MasterTarget: String, CaseIterable, Sendable, Identifiable {
     /// not a rule: about the slope released music mixes show there, a little steeper for speech.
     public var referenceTilt: Double {
         switch self {
-        case .streaming: -4.5
+        case .streaming, .club: -4.5
         case .podcast: -5
         case .broadcast: -4.5
         }
@@ -36,6 +37,7 @@ public enum MasterTarget: String, CaseIterable, Sendable, Identifiable {
         case .streaming: "Streaming −14 LUFS"
         case .podcast: "Podcast −16 LUFS"
         case .broadcast: "Broadcast −23 LUFS"
+        case .club: "Club −8 LUFS"
         }
     }
 }
@@ -153,7 +155,7 @@ public enum MasterAssistant {
         let level = limiter(mix, target: target, current: current)
         stages.append(level.stage)
         notes.append("The limiter's gain is measured on the mix before the EQ and the compressor; export at "
-                     + "\(target.loudness.title) to measure the result and bring it exactly there.")
+                     + "\(target.loudness.title) to check the achieved loudness and true peak.")
         return MasterSuggestion(target: target, tone: tone, stages: stages, masterVolume: level.volume,
                                 masterVolumeReason: level.volumeReason, notes: notes)
     }
@@ -191,11 +193,14 @@ public enum MasterAssistant {
         }
         let gains = tone.gains
         let sub = mix.bandLevels.count > 1 ? mix.bandLevels[0] - mix.bandLevels[1] : 0
-        let rumble = sub.isFinite && sub > 3
+        if sub.isFinite, sub > 3 {
+            notes.append("The 31.5 Hz octave is \(decibels(sub)) above 63 Hz. Check whether the sub is intentional before cutting it.")
+        }
         let values: [MasterSuggestion.Value?] = [
-            value(.equalizer, "highpass", rumble ? 40 : 30,
-                  rumble ? "the 31.5 Hz octave is \(decibels(sub)) above the 63 Hz octave: rumble, not bass"
-                         : "below hearing on most speakers; it frees headroom"),
+            // The floor is bypass in ParametricEQ. Neither an octave ratio nor
+            // an isolated Deepmaster comparison predicts this EQ's peak change.
+            value(.equalizer, "highpass", 20,
+                  "Off at 20 Hz. Compare peaks and listen to the bass before adding a low cut."),
             value(.equalizer, "lowFrequency", Double(lowShelfHz), "the earlier app's low-shelf corner"),
             value(.equalizer, "lowGain", -tiltShelf + gains.low,
                   "\(tiltReason); \(tone.title) adds \(decibels(gains.low))"),
@@ -272,7 +277,7 @@ public enum MasterAssistant {
         let values: [MasterSuggestion.Value?] = [
             value(.limiter, "gain", gain, gainReason),
             value(.limiter, "ceiling", ceiling,
-                  String(format: "every target keeps the true peak at or under %.0f dBTP; the mix peaked at %.1f dBTP",
+                  String(format: "sample ceiling %.0f dBFS. The mix peaked at %.1f dBTP. Verify true peak on export.",
                          ceiling, mix.truePeak)),
         ]
         return (MasterSuggestion.Stage(effect: .limiter, values: values.compactMap { $0 }), volume, volumeReason)

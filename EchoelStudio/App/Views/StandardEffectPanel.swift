@@ -28,6 +28,9 @@ struct StandardEffectPanel: View {
             HostedPresetRow(slot: .insert(insert))
             varyButton
             EffectXYPad(insert: insert, effect: effect)
+            if effect.supportsEQPeaks {
+                InsertPeakView(owner: owner, insert: insert)
+            }
             if effect == .compressor || effect == .limiter || effect == .multibandCompressor || effect == .busCompressor
                 || effect == .valveCompressor {
                 ReductionMeter(slot: .insert(insert))
@@ -803,5 +806,66 @@ private struct EffectParameterField: View {
         case .boolean: value >= 0.5 ? "On" : "Off"
         case .choice: parameter.choice(at: Float(value)) ?? ""
         }
+    }
+}
+
+/// The task lives only while the panel is visible and the musician opts in.
+/// The render owner expires the request by itself if the display goes away.
+private struct InsertPeakView: View {
+    @Environment(AudioEngine.self) private var engine
+    @Environment(ProjectStore.self) private var store
+    @Environment(\.scenePhase) private var scenePhase
+    let owner: ParameterAddress.Owner
+    let insert: InsertID
+    @State private var enabled = false
+    @State private var reading: EQPeakReading?
+
+    private var active: Bool {
+        guard enabled, scenePhase == .active else { return false }
+        let chain: [Insert]?
+        switch owner {
+        case .master: chain = store.project.masterInserts
+        case .track(let id): chain = store.project.track(id)?.inserts
+        case .project: chain = nil
+        }
+        return chain?.first { $0.id == insert }?.isBypassed == false
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.xs) {
+            Toggle("Measure insert peaks", isOn: $enabled)
+                .accessibilityHint("Compares stereo sample peaks before and after the entire insert.")
+            if enabled {
+                if active, let reading {
+                    ValueRow("Input", value: number(reading.inputDBFS, "dBFS"))
+                    ValueRow("Output", value: number(reading.outputDBFS, "dBFS"))
+                    ValueRow("Peak change", value: number(reading.deltaDB, "dB"))
+                    ValueRow("Output headroom", value: number(reading.headroomDB, "dB"))
+                    NoteText("Sample peaks across the entire insert. Check true peak in Mix Analysis or on export.")
+                } else {
+                    NoteText("Waiting for audio through this insert.")
+                }
+            }
+        }
+        .task(id: active ? insert : nil) {
+            reading = nil
+            guard active else { return }
+            var last: ObjectIdentifier?
+            while !Task.isCancelled {
+                if let unit = engine.plugins.standardEffect(.insert(insert)), !unit.shouldBypassEffect {
+                    let id = ObjectIdentifier(unit)
+                    reading = unit.readEQPeaks(restarting: id != last)
+                    last = id
+                } else {
+                    reading = nil
+                    last = nil
+                }
+                do { try await Task.sleep(for: .milliseconds(125)) } catch { return }
+            }
+        }
+    }
+
+    private func number(_ level: Double?, _ unit: String) -> String {
+        level.map { String(format: "%.2f %@", $0, unit) } ?? "—"
     }
 }

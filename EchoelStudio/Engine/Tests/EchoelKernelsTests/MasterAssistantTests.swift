@@ -57,6 +57,20 @@ final class MasterAssistantTests: XCTestCase {
         suggestion.stages.first { $0.effect == effect }?.values.first { $0.identifier == identifier }?.value
     }
 
+    func testClubUsesExistingExportTargetAndDoesNotCutIntentionalSubBass() throws {
+        let sub = (0..<48_000).map { Float(0.35 * sin(2 * Double.pi * 31.5 * Double($0) / 48_000)) }
+        let measured = analyse(sub, sub)
+        XCTAssertGreaterThan(measured.bandLevels[0] - measured.bandLevels[1], 3)
+        XCTAssertEqual(MasterTarget.club.loudness, .club)
+        XCTAssertEqual(MasterTarget.club.lufs, -8)
+        for choice in MasterTarget.allCases {
+            let chain = try XCTUnwrap(MasterAssistant.suggest(from: measured, target: choice))
+            XCTAssertEqual(setting(chain, .equalizer, "highpass"), 20)
+            XCTAssertEqual(chain.stages.last?.effect, .limiter)
+            XCTAssertEqual(setting(chain, .limiter, "ceiling"), Float(ExportLoudness.truePeakCeiling))
+        }
+    }
+
     func testASilentMixHasNoSuggestion() {
         let quiet = [Float](repeating: 0, count: 48_000)
         XCTAssertNil(MasterAssistant.suggest(from: analyse(quiet, quiet), target: .streaming))

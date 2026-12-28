@@ -55,6 +55,7 @@ public final class EffectKernel: @unchecked Sendable {
     private let revision = Atomic<UInt64>(0)
     private var applied: UInt64 = .max
     private let reductionBits = Atomic<UInt32>(0)
+    private let peakMeter: EQPeakMeter?
     /// The envelope follower's level (`Float` bits), written by the render thread after each block.
     private let levelBits = Atomic<UInt32>(0)
     /// The song's key (`SongKey.packed`), which the harmonizer's key-following styles sing in. Any
@@ -212,6 +213,8 @@ public final class EffectKernel: @unchecked Sendable {
         scaleMasks = effect == .pitchCorrection || effect == .harmonizer
             ? Scale.allCases.map { PitchCorrector.Settings.mask(root: 0, steps: $0.intervals) } : []
         toneSystemCents = effect == .pitchCorrection ? Self.toneSystemCents() : []
+        let delayFrames = deepmaster?.latency ?? tubeEQ?.latencySamples ?? consoleChannel?.latencySamples ?? 0
+        peakMeter = effect.supportsEQPeaks ? EQPeakMeter(delay: delayFrames, sampleRate: self.sampleRate) : nil
         applySettings()
     }
 
@@ -485,8 +488,15 @@ public final class EffectKernel: @unchecked Sendable {
     /// in dB (0 or less); 0 for the other effects.
     public var gainReduction: Float { Float(bitPattern: reductionBits.load(ordering: .relaxed)) }
 
+    /// One display per insert. Poll while visible (e.g. 10 Hz), restarting on opening or
+    /// resuming from bypass. Nil until fresh frames arrive. Every poll starts a new interval.
+    public func readEQPeaks(restarting: Bool = false) -> EQPeakReading? {
+        peakMeter?.read(restarting: restarting)
+    }
+
     /// Empties delay lines and tails.
     public func reset() {
+        peakMeter?.reset()
         equalizer.reset()
         compressor.reset()
         delay?.reset()
@@ -544,7 +554,9 @@ public final class EffectKernel: @unchecked Sendable {
 
     /// Render thread: processes `frames` samples in place.
     public func process(left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>, frames: Int) {
+        let input = peakMeter?.begin(left, right, frames: frames)
         defer {
+            if let input { peakMeter?.end(input, left, right, frames: frames) }
             keyLeft = nil
             keyRight = nil
         }

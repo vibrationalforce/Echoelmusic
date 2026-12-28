@@ -49,6 +49,19 @@ final class StandardEffectUnitTests: XCTestCase {
         return left
     }
 
+    func testInsertPeaksTravelThroughTheHostedAudioUnit() throws {
+        let eq = try unit(.equalizer)
+        defer { eq.deallocateRenderResources() }
+        let input: [Float] = [0.2, -0.75, 0.1, 0]
+        XCTAssertNil(eq.readEQPeaks(restarting: true))
+        let output = render(eq, input)
+        let reading = try XCTUnwrap(eq.readEQPeaks())
+        XCTAssertEqual(reading.inputPeak, 0.75, accuracy: 0.00001)
+        XCTAssertEqual(reading.outputPeak, output.map { abs($0) }.max() ?? 0, accuracy: 0.00001)
+        XCTAssertGreaterThan(reading.outputPeak, 0.1)
+        XCTAssertNil(eq.readEQPeaks())
+    }
+
     func testEachStandardEffectIsAStereoEffectWithItsParametersInATree() throws {
         for effect in StandardEffect.allCases {
             let u = try unit(effect)
