@@ -1,4 +1,4 @@
-<!doctype html><html lang="de"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-RVcK+t9ENYmPpMcw7hM+XeFMdx9srewqzLq9sR+N/Mc='; style-src 'sha256-EscKedY+CRDXE1/jz0jjKU9UH0xdhnB9bRCtcEMCl4Y='; media-src blob:; base-uri 'none'; form-action 'none'; connect-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex"><title>Echoel · Film Director</title><style>#ecOffice{--ink:#f1f5f2;--muted:#a3b5b4;--sea:#91ebcf;--surface:#152021;--rim:#2e4141;--ground:#0e1617;display:block;box-sizing:border-box;width:100%;min-width:0;max-width:100%;margin:12px auto;color:var(--ink);background:var(--ground);border-radius:22px;border:1px solid var(--rim);font:16px/1.45 Atkinson,system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;overflow-wrap:anywhere;container:echo / inline-size;color-scheme:dark;scroll-margin-top:12px}
+<!doctype html><html lang="de"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-bnUVzdDTXkF6r0Rbiw/Mxsw9QTzPszM5X6V2+1X0T90='; style-src 'sha256-EscKedY+CRDXE1/jz0jjKU9UH0xdhnB9bRCtcEMCl4Y='; media-src blob:; base-uri 'none'; form-action 'none'; connect-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex"><title>Echoel · Film Director</title><style>#ecOffice{--ink:#f1f5f2;--muted:#a3b5b4;--sea:#91ebcf;--surface:#152021;--rim:#2e4141;--ground:#0e1617;display:block;box-sizing:border-box;width:100%;min-width:0;max-width:100%;margin:12px auto;color:var(--ink);background:var(--ground);border-radius:22px;border:1px solid var(--rim);font:16px/1.45 Atkinson,system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;overflow-wrap:anywhere;container:echo / inline-size;color-scheme:dark;scroll-margin-top:12px}
 #ecOffice *,#ecOffice *:before,#ecOffice *:after{box-sizing:border-box}
 #ecOffice [hidden],#ecOffice[hidden]{display:none!important}
 #ecOffice :where(p,h2,h3,pre,label,article,section){margin:0;padding:0;max-width:100%;border:0;background:none;color:inherit;text-align:left}
@@ -2600,20 +2600,20 @@ function createDirectorPanel({id,on,save,load,allowed,visible,tell}){
     if(locked)for(const k of ['Shift','Start','Split','Drop'])get(k).disabled=true
     put('Hint',locked?'Der Regieplan hält die vier Taktgrenzen fest. Für andere Schnitte „Freier Schnitt“ wählen.':'Teilen setzt einen neuen Titel. Der erste Titel beginnt bei 0.')
   }
+  function refreshMini(c){
+    if(get('Avatar').open&&get('Mini').clientWidth){
+      const m=get('Mini');m.getContext('2d').drawImage(c,0,0,m.width,m.height)
+    }
+  }
   function picture(c){
     const stamp=++serial,n=frame,p=project,ctx=c.getContext('2d',{willReadFrequently:true})
-    const mini=()=>{
-      if(get('Avatar').open&&get('Mini').clientWidth){
-        const m=get('Mini');m.getContext('2d').drawImage(c,0,0,m.width,m.height)
-      }
-    }
     if(p.fx?.source!=='video'){
-      film.draw(ctx,n,p);mini();return Promise.resolve()
+      film.draw(ctx,n,p);refreshMini(c);return Promise.resolve()
     }
-    if(!decoder){ctx.fillStyle='#061522';ctx.fillRect(0,0,c.width,c.height);mini();return Promise.resolve()}
+    if(!decoder){ctx.fillStyle='#061522';ctx.fillRect(0,0,c.width,c.height);refreshMini(c);return Promise.resolve()}
     return decoder.frame(n).then(v=>{
       if(stamp!==serial||!live())return
-      film.draw(ctx,n,p,out=>reader.cover(out,v));mini()
+      film.draw(ctx,n,p,out=>reader.cover(out,v));refreshMini(c)
     }).catch(showError)
   }
   function release(){
@@ -2862,7 +2862,8 @@ function createDirectorPanel({id,on,save,load,allowed,visible,tell}){
     if(dirty)invalidate()
     paint()
   })
-  get('Avatar').ontoggle=()=>{if(get('Avatar').open&&live())paint()}
+  // Opening the panel only needs the thumbnail. A full repaint would cancel a pending PNG.
+  get('Avatar').ontoggle=()=>{if(live())refreshMini(get('Poster'))}
   function focusExport(){
     const target=get('Project').open?get('Render'):get('Project').querySelector('summary')
     target.focus()

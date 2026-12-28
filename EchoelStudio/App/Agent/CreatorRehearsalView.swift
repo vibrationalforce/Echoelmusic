@@ -323,7 +323,12 @@ extension DirectorVisualPage {
               html.contains(#""object":"buoy""#), html.contains("echoel.director.v4") else {
             throw CocoaError(.fileReadCorruptFile)
         }
-        _ = try await run("document.getElementById('ecCoverD').click(); 'png-requested'", on: web)
+        // A pending disclosure refresh must not cancel the still being encoded.
+        _ = try await run("""
+        document.getElementById('ecCoverD').click();
+        document.getElementById('ecAvatarD').dispatchEvent(new Event('toggle'));
+        'png-requested'
+        """, on: web)
         let png = try await receive("Echoel-Standbild.png", on: web)
         guard png.motion == nil, let cover = UIImage(contentsOfFile: png.url.path)?.cgImage,
               cover.width == 1080, cover.height == 1920 else { throw CocoaError(.fileReadCorruptFile) }
