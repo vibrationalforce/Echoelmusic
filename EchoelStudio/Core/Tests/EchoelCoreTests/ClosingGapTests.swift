@@ -224,10 +224,34 @@ final class ClosingGapTests: XCTestCase {
         let shown = try XCTUnwrap(project.track(video))
         XCTAssertNil(Arranging.removedClosingGap(shown.regions[0], in: heard, project: project), "not a part of that track")
 
-        // Another part begins while the middle one shows.
-        try Command.placeVideo(track: video, id: over, media: take.id, start: 5_000).apply(to: &project)
+        // Another part begins while the middle one shows, and is over before the last one.
+        let second = MediaFile(name: "Second", path: "Media/second.mov", frameCount: 48_000, sampleRate: 48_000, kind: .video)
+        try Command.addMedia(second).apply(to: &project)
+        try Command.placeVideo(track: video, id: over, media: second.id, start: 5_000).apply(to: &project)
         XCTAssertNil(try closing(parts[1], on: video, in: project))
         XCTAssertNotNil(try closing(parts[2], on: video, in: project), "the part after both is not in the way")
+    }
+
+    /// Where a short part lies on a longer one, the longer shows again when it goes. The parts
+    /// after both stay: moved up, they covered the end of the longer one.
+    func testAPartOnALongerOneLeavesNoGapToClose() throws {
+        var (project, video, parts) = try sequence(cuts: [])
+        let clip = MediaFile(name: "Insert", path: "Media/insert.mov", frameCount: 96_000, sampleRate: 48_000, kind: .video)
+        let insert = RegionID(), later = RegionID()
+        try Command.addMedia(clip).apply(to: &project)
+        // Twenty seconds from 0, two seconds on top of them from 5, and a part from 20 seconds on.
+        try Command.placeVideo(track: video, id: insert, media: clip.id, start: 9_600).apply(to: &project)
+        try Command.placeVideo(track: video, id: later, media: clip.id, start: 38_400).apply(to: &project)
+        XCTAssertNil(try closing(insert, on: video, in: project))
+        let removed = try applying([.removeRegion(track: video, insert)], to: project)
+        XCTAssertEqual(gaps(in: removed), 0, accuracy: 1e-4, "nothing to close: the longer part shows through")
+
+        // The same part on the last second of the longer one, past its end.
+        try Command.moveRegion(track: video, insert, start: 36_480).apply(to: &project)
+        try Command.moveRegion(track: video, later, start: 40_320).apply(to: &project)
+        XCTAssertNil(try closing(insert, on: video, in: project), "half of it covers, half of it does not")
+        XCTAssertNotNil(try closing(later, on: video, in: project), "it lies on nothing")
+        XCTAssertEqual(try XCTUnwrap(project.track(video)).regions.first?.id, parts[0])
     }
 
     func testRemovingAndClosingIsOneUndoStep() async throws {

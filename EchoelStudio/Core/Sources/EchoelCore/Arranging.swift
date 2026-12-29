@@ -749,13 +749,17 @@ public enum Arranging {
     /// while the part before it still showed, keeps that distance in time.
     ///
     /// Nil on any track but a video track, and when another part of the track begins while this
-    /// one shows: two parts on top of each other leave no single gap to close.
+    /// one shows or still runs under it: two parts on top of each other leave no single gap to
+    /// close.
     public static func removedClosingGap(_ region: AudioRegion, in track: Track, project: Project) -> [Command]? {
         guard track.kind == .video, track.regions.contains(where: { $0.id == region.id }),
               let file = project.mediaFile(region.media), file.sampleRate > 0, file.sampleRate.isFinite,
               let stop = Self.end(of: region, in: project) else { return nil }
         let others = track.regions.filter { $0.id != region.id }
-        guard !others.contains(where: { $0.start >= region.start && $0.start < stop }) else { return nil }
+        // A part cut next to this one may end a tick into it, the rounding of a split.
+        guard !others.contains(where: { other in
+            other.start >= region.start ? other.start < stop : (Self.end(of: other, in: project) ?? 0) > region.start + 1
+        }) else { return nil }
         let map = project.tempoMap
         let began = map.seconds(at: region.start)
         // The part the picture last came from: where it stopped before, by how much it has moved
