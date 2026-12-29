@@ -83,6 +83,13 @@ public enum LegacySong {
             guard index == 0 else { return library.key(at: index - 1) }
             return "t" + LegacySong.digest([timeline, clips])
         }
+
+        /// Whether builds up to 10107 knew the song in place `index` by the key it has now. An
+        /// import they finished brought it over, or left out what cannot be read here either.
+        public func hadThisKeyBefore(at index: Int) -> Bool {
+            guard timeline != nil else { return library.hadThisKeyBefore(at: index) }
+            return index == 0 || library.hadThisKeyBefore(at: index - 1)
+        }
     }
 
     /// The rows of the earlier app's library. A row keeps its place whether or not it can be read,
@@ -99,8 +106,14 @@ public enum LegacySong {
         public func key(at index: Int) -> String? {
             guard rows.indices.contains(index), let row = rows[index] else { return nil }
             var parts = [Data((row.name ?? "").utf8), Data((row.bpm.map { "\($0)" } ?? "").utf8), row.session ?? Data()]
-            if let take = row.take, row.envelope?.playedClips.isEmpty != false { parts.append(take.identity) }
+            if let take = row.takeAlone { parts.append(take.identity) }
             return "r" + LegacySong.digest(parts)
+        }
+
+        /// See `Songs.hadThisKeyBefore(at:)`.
+        func hadThisKeyBefore(at index: Int) -> Bool {
+            guard rows.indices.contains(index), let row = rows[index] else { return false }
+            return row.takeAlone == nil
         }
 
         /// The song in row `index` with the name it was saved under, and the row's own take when the
@@ -387,6 +400,9 @@ public enum LegacySong {
             take.fillLastBar()
             return take.parts.isEmpty ? nil : take
         }
+
+        /// The take of a row that is nothing else: its song holds no note that is played, or it has none.
+        var takeAlone: LegacyTake? { envelope?.playedClips.isEmpty == false ? nil : take }
 
         /// What the envelope says, and where it says nothing, the row's copy.
         func tonality(_ inner: Tonality?) -> Tonality {

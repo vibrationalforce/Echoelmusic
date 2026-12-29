@@ -3912,6 +3912,7 @@ final class DocumentController {
         if Task.isCancelled {
             run.paused = true
         } else {
+            state.passOver(earlier.broughtBefore)
             keys = state.found(earlier.keys, sawEverything: earlier.sawEverything)
         }
         keep(state, defaults)
@@ -4042,8 +4043,12 @@ final class DocumentController {
     /// still marked the import done under the old name, so a device that ran them would never
     /// import once the group is back. The new name lets every such device look once more.
     /// `.v3` since 2026-12-27: builds up to 10107 left out every take saved without a song and brought
-    /// others over empty. Each device looks once more, and what it has already stays as it is.
+    /// others over empty. Each device looks once more, and what it has already stays as it is and
+    /// does not come again.
     nonisolated private static let importedKey = "studio.importedEarlierSongs.v3"
+    /// Set where a build up to 10107 finished the import. It forgot which songs it brought over, so
+    /// they are read from the files again (`LegacySong.Songs.hadThisKeyBefore`).
+    nonisolated private static let importedBeforeKey = "studio.importedEarlierSongs.v2"
     /// The songs brought over or left out, by key. Rows of the earlier app's files were kept
     /// under another name until 2026-10-22; no build that shipped wrote either.
     nonisolated private static let importedSongsKey = "studio.importedEarlierSongKeys"
@@ -4093,6 +4098,7 @@ final class DocumentController {
         let fm = FileManager.default
         let container = fm.containerURL(forSecurityApplicationGroupIdentifier: "group.com.echoelmusic")
         var places = EarlierPlaces(sawEverything: container != nil)
+        let finishedBefore = defaults.bool(forKey: importedBeforeKey)
         for base in [container, fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first].compactMap({ $0 }) {
             let read = earlierSongs(in: base, defaults: defaults)
             if !read.complete { places.sawEverything = false }
@@ -4101,6 +4107,7 @@ final class DocumentController {
                 guard let key = songs.key(at: index), places.at[key] == nil else { continue }
                 places.keys.append(key)
                 places.at[key] = (songs, index)
+                if finishedBefore, songs.hadThisKeyBefore(at: index) { places.broughtBefore.append(key) }
             }
         }
         return places
@@ -4151,6 +4158,8 @@ private struct EarlierPlaces {
     var keys: [String] = []
     /// Where each key's song is.
     var at: [String: (songs: LegacySong.Songs, index: Int)] = [:]
+    /// The keys an import that a build up to 10107 finished dealt with; none where none did.
+    var broughtBefore: [String] = []
     /// The App Group container was there and every file in both places that exists could be read:
     /// only then may the import finish.
     var sawEverything: Bool

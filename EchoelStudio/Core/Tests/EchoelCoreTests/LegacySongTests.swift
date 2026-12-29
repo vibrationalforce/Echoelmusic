@@ -352,6 +352,15 @@ final class LegacyLibraryTakeTests: XCTestCase {
         XCTAssertEqual(songs.key(at: 0), try before("Song", full))
         XCTAssertNotEqual(songs.key(at: 1), try before("Shell", empty))
         XCTAssertEqual(songs.key(at: 2), try before("Nothing", empty))
+        XCTAssertEqual((0..<4).map(songs.hadThisKeyBefore), [true, false, true, false], "and no such row")
+        XCTAssertEqual((0..<4).map(rows.hadThisKeyBefore), [false, false, false, true])
+
+        // The song the earlier app had open comes first and has always had its key.
+        let timeline = Data("{}".utf8), clips = Data("[]".utf8)
+        let withOpen = LegacySong.Songs(timeline: timeline, clips: clips, tempo: 120, library: songs)
+        XCTAssertEqual((0..<5).map(withOpen.hadThisKeyBefore), [true, true, false, true, false])
+        let withoutOpen = LegacySong.Songs(timeline: nil, clips: clips, tempo: 120, library: songs)
+        XCTAssertEqual((0..<4).map(withoutOpen.hadThisKeyBefore), [true, false, true, false])
     }
 
     func testADamagedTakeDropsOnlyWhatIsDamaged() throws {

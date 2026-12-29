@@ -21,7 +21,9 @@ public struct EarlierSongImport: Equatable, Sendable {
     public static var attemptLimit: Int { 3 }
 
     public private(set) var isFinished: Bool
-    /// The songs brought over or left out, by key: a later run passes them.
+    /// The songs brought over or left out, by key: a later run passes them. Kept when the import
+    /// finishes: a build that reads more looks once more, and what came over may be renamed or
+    /// deleted by then.
     public private(set) var done: Set<String>
     /// Runs in a row that did not end, counted as each run begins, so a run the app ends counts.
     /// A run that ends, or brings a song over, starts the count anew. Songs that could not be
@@ -98,6 +100,13 @@ public struct EarlierSongImport: Equatable, Sendable {
         failures = 0
         sawEverything = false
         return true
+    }
+
+    /// Songs an import that finished in an older build brought over or left out: this run passes
+    /// them. Builds up to 10107 forgot their keys when they finished (`done`).
+    public mutating func passOver(_ keys: [String]) {
+        guard isRunning else { return }
+        done.formUnion(keys.lazy.filter { !$0.isEmpty })
     }
 
     /// The run read the earlier app's files: the key of every song in every place it wrote to,
@@ -177,7 +186,6 @@ public struct EarlierSongImport: Equatable, Sendable {
     private mutating func finish() {
         isFinished = true
         isRunning = false
-        done = []
         attempts = 0
         current = nil
         suspect = nil

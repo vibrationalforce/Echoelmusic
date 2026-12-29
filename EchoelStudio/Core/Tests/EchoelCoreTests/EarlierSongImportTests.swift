@@ -287,6 +287,41 @@ final class EarlierSongImportTests: XCTestCase {
         XCTAssertEqual(state.found(three, sawEverything: true), [])
     }
 
+    func testLookingOnceMoreDoesNotBringASongOverTwice() {
+        // A later build that can read more looks once more on every device. What came over before
+        // may be renamed, edited or deleted by now: it must not come again.
+        var state = EarlierSongImport()
+        _ = state.runBegan()
+        for song in state.found(three, sawEverything: true) { state.brought(song, .written) }
+        state.runEnded()
+        XCTAssertTrue(state.isFinished)
+
+        var again = EarlierSongImport(isFinished: false, done: Array(state.done))
+        XCTAssertTrue(again.runBegan())
+        XCTAssertEqual(again.found(three + ["r-readable-now"], sawEverything: true), ["r-readable-now"])
+    }
+
+    func testARunPassesTheSongsAFinishedOlderImportForgot() {
+        // Builds up to 10107 finished with an empty list: which songs they knew is read from the
+        // earlier app's files (`LegacySong.Songs.hadThisKeyBefore`).
+        var state = EarlierSongImport()
+        state.passOver(["t-open"])
+        XCTAssertEqual(state.done, [], "only a run passes songs over")
+        XCTAssertTrue(state.runBegan())
+        state.passOver(["t-open", "r-one", ""])
+        XCTAssertEqual(state.done, ["t-open", "r-one"])
+        XCTAssertEqual(state.found(three, sawEverything: true), ["r-two"])
+        state.brought("r-two", .written)
+        state.runEnded()
+        XCTAssertTrue(state.isFinished)
+
+        var nothingNew = EarlierSongImport()
+        XCTAssertTrue(nothingNew.runBegan())
+        nothingNew.passOver(three)
+        XCTAssertEqual(nothingNew.found(three, sawEverything: true), [])
+        XCTAssertTrue(nothingNew.isFinished, "every song is dealt with, so the next launch does not look again")
+    }
+
     func testARunWhoseSongsAreAllDoneFinishes() {
         // The app ended after the last song was recorded but before the run was marked ended.
         var state = EarlierSongImport(done: ["r-one", "r-two"], isRunning: true)
