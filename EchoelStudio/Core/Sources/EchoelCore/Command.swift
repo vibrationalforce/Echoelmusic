@@ -374,9 +374,12 @@ extension Track {
 
 extension Command {
     /// Applies the command to `project`, or throws and leaves it untouched. A take that went with
-    /// the change — a deleted region, placement or track — leaves its folder (`pruneTakeGroups`).
+    /// the change — a deleted region, placement or track — leaves its folder (`pruneTakeGroups`);
+    /// one that got longer is heard to its new edge (`followTakeEdges`).
     public func apply(to project: inout Project) throws {
+        let edges = project.takeEdges(before: self)
         try applyChange(to: &project)
+        if let edges { project.followTakeEdges(edges) }
         project.pruneTakeGroups()
     }
 

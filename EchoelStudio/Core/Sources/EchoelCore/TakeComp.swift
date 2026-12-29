@@ -217,8 +217,12 @@ extension Project {
     /// now. A choice past the end of a trimmed take stays in the comp for the day the take is drawn
     /// out again; until then it is a gap (`Track.playedRegions`), and another take may go there.
     func heardComps(of groups: [TakeGroup], on track: Track) -> [[CompSegment]] {
-        let spans = takeSpans(on: track)
-        return groups.map { group in
+        heardComps(of: groups, within: takeSpans(on: track))
+    }
+
+    /// The same with the spans of the track's takes at hand.
+    private func heardComps(of groups: [TakeGroup], within spans: [UUID: Range<Tick>]) -> [[CompSegment]] {
+        groups.map { group in
             group.comp.compactMap { segment in
                 guard let range = spans[segment.take].map(segment.range.clamped), !range.isEmpty else { return nil }
                 return CompSegment(start: range.lowerBound, end: range.upperBound, take: segment.take)
@@ -489,6 +493,99 @@ extension Project {
         track.takeGroups = groups
         try Self.validateTakeGroups(of: track)
         tracks[t] = track
+    }
+
+    /// Where takes lay before a command that can move one of their edges outward.
+    struct TakeEdges {
+        /// By track, by take.
+        var spans: [Int: [UUID: Range<Tick>]]
+        /// The edge that moves. In the middle of an edit at the start the end moves as well, and back.
+        var edge = Arranging.Edge.end
+        /// It moves with the tempo, not with an edit of the take: the take then sounds on from where
+        /// it was heard, up to the next one, and never comes back behind it.
+        var byTempo = false
+    }
+
+    /// The edges `command` can move, as they lie before it. Nil for every other command, and where no
+    /// folder is concerned.
+    func takeEdges(before command: Command) -> TakeEdges? {
+        func one(_ take: UUID, on track: TrackID, _ edge: Arranging.Edge = .end) -> TakeEdges? {
+            guard let t = trackIndex(track), tracks[t].takeGroup(holding: take) != nil,
+                  let span = takeSpan(take, on: tracks[t]) else { return nil }
+            return TakeEdges(spans: [t: [take: span]], edge: edge)
+        }
+        switch command {
+        case .setTempo, .setTempoChange, .removeTempoChange, .setTempoCurve:
+            return takeEnds()
+        case let .setClipLength(clip, _):
+            guard let t = clipLocation(clip)?.track, !tracks[t].takeGroups.isEmpty else { return nil }
+            let placed = Set(tracks[t].placements.lazy.filter { $0.clip == clip }.map(\.id.rawValue))
+            return TakeEdges(spans: [t: takeSpans(on: tracks[t]).filter { placed.contains($0.key) }])
+        case let .trimPlacementStart(track, id, _):
+            return one(id.rawValue, on: track, .start)
+        case let .trimRegionStart(track, id, _):
+            return one(id.rawValue, on: track, .start)
+        case let .setRegionWarp(track, id, _, _):
+            return one(id.rawValue, on: track)
+        case let .trimRegion(track, id, offset, _):
+            // With another offset it is half of an edit at the start (`trimRegionStart` ends it).
+            guard let region = self.track(track)?.regions.first(where: { $0.id == id }), region.offset == offset else { return nil }
+            return one(id.rawValue, on: track)
+        case let .moveRegion(track, id, start):
+            // In ticks it lasts longer where the song is faster. Its choice moves along (`moveComp`).
+            guard let t = trackIndex(track), let span = one(id.rawValue, on: track)?.spans[t]?[id.rawValue] else { return nil }
+            return TakeEdges(spans: [t: [id.rawValue: start..<(start + (span.upperBound - span.lowerBound))]], byTempo: true)
+        default:
+            return nil
+        }
+    }
+
+    /// Where every audio take in a folder ends: the edges a tempo moves.
+    private func takeEnds() -> TakeEdges? {
+        var spans: [Int: [UUID: Range<Tick>]] = [:]
+        for t in tracks.indices where tracks[t].kind == .audio && !tracks[t].takeGroups.isEmpty { spans[t] = takeSpans(on: tracks[t]) }
+        return spans.isEmpty ? nil : TakeEdges(spans: spans, byTempo: true)
+    }
+
+    /// A take heard to its edge is heard to it where the edge lies now, further out: drawn longer,
+    /// repeated, set to another speed, or a recording that lasts more bars at a faster tempo. As a
+    /// part outside a folder is, it is heard where it is drawn. It takes nothing from another take
+    /// heard there. An edge that came nearer changes nothing: what lies past it stays stored.
+    mutating func followTakeEdges(_ edges: TakeEdges) {
+        for (t, before) in edges.spans where tracks.indices.contains(t) {
+            let track = tracks[t], now = takeSpans(on: track)
+            var groups = track.takeGroups
+            // The later take first: where two copies of one clip grow over one place, it is the one that goes on.
+            for (take, was) in before.sorted(by: { ($0.value.lowerBound, $0.key.uuidString) > ($1.value.lowerBound, $1.key.uuidString) }) {
+                guard let span = now[take], let g = groups.firstIndex(where: { $0.takes.contains(take) }) else { continue }
+                var gained: Range<Tick>
+                switch edges.edge {
+                case .start: gained = span.lowerBound..<Swift.max(span.lowerBound, Swift.min(was.lowerBound, span.upperBound))
+                case .end: gained = Swift.min(span.upperBound, Swift.max(was.upperBound, span.lowerBound))..<span.upperBound
+                }
+                let edge = edges.edge == .start ? was.lowerBound : was.upperBound - 1
+                guard !gained.isEmpty, TakeComp.chosen(take, in: groups[g].comp).contains(where: { $0.contains(edge) }) else { continue }
+                let heard = heardComps(of: groups, within: now)
+                if edges.byTempo, let next = heard.joined().filter({ $0.take != take && $0.end > gained.lowerBound }).map(\.start).min() {
+                    gained = gained.lowerBound..<Swift.max(gained.lowerBound, Swift.min(gained.upperBound, next))
+                }
+                var filled = groups
+                filled.fill(take, in: g, over: [gained], beside: heard)
+                // A comp of more stretches than it may have would not open again: rather silent there.
+                if filled.allSatisfy({ $0.comp.count <= TakeGroup.maximumSegments }) { groups = filled }
+            }
+            if groups != track.takeGroups { tracks[t].takeGroups = groups }
+        }
+    }
+
+    /// The song as a followed clock or Flow plays it, at another tempo than `song`, which it was made
+    /// from: a take heard to its end in the song is heard to its end here too, as after setting that
+    /// tempo in the song (`followTakeEdges`). What is played, never stored.
+    public func keepingTakeEnds(of song: Project) -> Project {
+        guard tempoMap != song.tempoMap, tracks.count == song.tracks.count, let edges = song.takeEnds() else { return self }
+        var played = self
+        played.followTakeEdges(edges)
+        return played
     }
 
     /// `compTake`: take `take` of folder `group` sounds over `start ..< end`, and alone: what any

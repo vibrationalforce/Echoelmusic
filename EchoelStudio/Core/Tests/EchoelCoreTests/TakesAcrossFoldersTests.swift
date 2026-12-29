@@ -16,8 +16,8 @@ final class TakesAcrossFoldersTests: XCTestCase {
         let track = TrackID()
         let kind: TrackKind
         private(set) var ids: [UUID] = []
-        /// How many bars each take was recorded over.
-        private var lengths: [Int] = []
+        /// The take each part was cut from; its own number for one that was recorded.
+        private var roots: [Int] = []
 
         init(_ kind: TrackKind) throws {
             self.kind = kind
@@ -42,12 +42,14 @@ final class TakesAcrossFoldersTests: XCTestCase {
                 try Command.placeClip(track: track, id: PlacementID(id), clip: clip, start: start).apply(to: &project)
             }
             ids.append(id)
-            lengths.append(bars.count)
+            roots.append(number)
             if folded { try Command.foldTake(track: track, take: id, group: TakeGroupID()).apply(to: &project) }
             return number
         }
 
         func held() throws -> Track { try XCTUnwrap(project.track(track)) }
+
+        func root(_ part: Int) -> Int { roots[part] }
 
         /// The folders, their takes by number, in lane order.
         func folders() throws -> [[Int]] {
@@ -76,13 +78,72 @@ final class TakesAcrossFoldersTests: XCTestCase {
         /// The take's end trimmed, or drawn out again, to `bars` bars from its start: no further
         /// than it was recorded, where a file ends and a clip would only be empty.
         mutating func setLength(_ take: Int, bars: Int) throws {
-            guard bars <= lengths[take] else { throw CommandError.invalidValue(parameter: "length", reason: "nothing was recorded there") }
+            let track = try held(), recorded: Tick, command: Command
             if kind == .audio {
-                try Command.trimRegion(track: track, RegionID(ids[take]), offset: 0, length: bars * Self.frames).apply(to: &project)
+                let part = try XCTUnwrap(track.regions.first { $0.id.rawValue == ids[take] })
+                recorded = Tick((try XCTUnwrap(project.mediaFile(part.media)).frameCount - part.offset) / Self.frames) * Self.bar
+                command = .trimRegion(track: self.track, part.id, offset: part.offset, length: bars * Self.frames)
             } else {
-                let clip = try XCTUnwrap(try held().placements.first { $0.id.rawValue == ids[take] }).clip
-                try Command.setClipLength(clip, length: Tick(bars) * Self.bar).apply(to: &project)
+                let part = try XCTUnwrap(track.placements.first { $0.id.rawValue == ids[take] })
+                let clip = try XCTUnwrap(track.clips.first { $0.id == part.clip })
+                recorded = Swift.max(clip.length, clip.retainedTail?.sourceLength ?? 0)
+                command = .setClipLength(clip.id, length: Tick(bars) * Self.bar)
             }
+            guard Tick(bars) * Self.bar <= recorded else { throw CommandError.invalidValue(parameter: "length", reason: "nothing was recorded there") }
+            try command.apply(to: &project)
+        }
+
+        /// The take's start trimmed, or drawn out again, to bar line `bar`, as its edge is dragged in Arrange.
+        mutating func trimStart(_ take: Int, toBar bar: Int) throws {
+            let track = try held(), to = Tick(bar) * Self.bar
+            let steps: [Command]?
+            if kind == .audio {
+                let part = try XCTUnwrap(track.regions.first { $0.id.rawValue == ids[take] })
+                steps = Arranging.trimmed(part, edge: .start, byTicks: to - part.start, in: track, project: project, snap: .off)
+            } else {
+                let part = try XCTUnwrap(track.placements.first { $0.id.rawValue == ids[take] })
+                steps = Arranging.trimmed(part, edge: .start, byTicks: to - part.start, in: track, project: project, snap: .off)
+            }
+            guard let steps else { throw CommandError.invalidValue(parameter: "start", reason: "nothing to trim") }
+            for step in steps { try step.apply(to: &project) }
+            // A clip begins with empty time where its start was drawn out; here it gets its key there.
+            guard kind == .instrument, let part = try held().placements.first(where: { $0.id.rawValue == ids[take] }),
+                  let clip = try held().clips.first(where: { $0.id == part.clip }) else { return }
+            let keyless = (0..<Int(clip.length / Self.bar)).filter { bar in !clip.notes.contains { $0.start / Self.bar == Tick(bar) } }
+            guard !keyless.isEmpty else { return }
+            try Command.addNotes(clip.id, keyless.map { Note(pitch: roots[take], start: Tick($0) * Self.bar + 960, length: 480) }).apply(to: &project)
+        }
+
+        /// Take `take` cut in two at bar line `bar`, as Split at Playhead cuts it. The part after the cut is a take of its own.
+        @discardableResult
+        mutating func split(_ take: Int, atBar bar: Int) throws -> Int {
+            let tail = UUID()
+            if kind == .audio {
+                try Command.splitRegion(track: track, RegionID(ids[take]), at: Tick(bar) * Self.bar, newID: RegionID(tail)).apply(to: &project)
+            } else {
+                try Command.splitPlacement(track: track, PlacementID(ids[take]), at: Tick(bar) * Self.bar, head: ClipID(), tail: ClipID(),
+                                           placement: PlacementID(tail)).apply(to: &project)
+            }
+            ids.append(tail)
+            roots.append(roots[take])
+            return ids.count - 1
+        }
+
+        /// Parts `one` and `two` joined, whatever lies over them.
+        mutating func join(_ one: Int, _ two: Int) throws {
+            let command = kind == .audio ? Command.consolidateRegions(track: track, [RegionID(ids[one]), RegionID(ids[two])])
+                                         : Command.consolidatePlacements(track: track, [PlacementID(ids[one]), PlacementID(ids[two])], clip: ClipID())
+            try command.apply(to: &project)
+        }
+
+        /// What Consolidate does to take `take` in Arrange, or nil where it is not offered.
+        func joining(_ take: Int) throws -> Command? {
+            let track = try held()
+            if kind == .audio {
+                let part = try XCTUnwrap(track.regions.first { $0.id.rawValue == ids[take] })
+                return Arranging.consolidated(part, in: track, project: project)
+            }
+            return Arranging.consolidated(try XCTUnwrap(track.placements.first { $0.id.rawValue == ids[take] }), in: track)
         }
 
         /// The takes heard in the middle of each of the first `count` bars, read from what plays
@@ -485,6 +546,146 @@ final class TakesAcrossFoldersTests: XCTestCase {
         XCTAssertEqual(TakeComp.chosen(take, in: comp, within: 50..<250), [50..<100, 200..<250])
         XCTAssertEqual(TakeComp.chosen(take, in: comp, within: 100..<200), [])
         XCTAssertEqual(TakeComp.chosen(other, in: comp, within: 0..<400), [100..<200])
+    }
+
+    /// A take heard to its end is heard to its new end when it is made longer, and to its new start
+    /// when that is drawn earlier: drawn, and not silent. Where another take is heard, that one stays.
+    func testATakeMadeLongerIsHeardToItsNewEdge() throws {
+        for kind in Self.kinds {
+            var s = try Takes(kind)
+            for bars in [0..<2, 0..<4] { try s.record(bars) }
+            try s.setLength(1, bars: 2)
+            try s.choose(0, 0..<2)
+            try s.choose(1, 0..<2)
+            // Its choice ends with the two bars it had; the hidden one was taken by nobody, but was
+            // cleared here to be sure the edge is what counts.
+            var track = try s.held()
+            track.takeGroups[0].comp = [CompSegment(start: 0, end: 2 * Takes.bar, take: s.ids[1])]
+            s.project.tracks[0] = track
+            try s.setLength(1, bars: 4)
+            XCTAssertEqual(try s.heard(4), [[1], [1], [1], [1]], "\(kind): drawn out, it sounds to its end")
+
+            // Not chosen at its end, it stays silent past it.
+            s = try Takes(kind)
+            for bars in [0..<4, 0..<2] { try s.record(bars) }
+            try s.setLength(0, bars: 2)
+            track = try s.held()
+            track.takeGroups[0].comp = [CompSegment(start: 0, end: Takes.bar, take: s.ids[0]),
+                                        CompSegment(start: Takes.bar, end: 2 * Takes.bar, take: s.ids[1])]
+            s.project.tracks[0] = track
+            try s.setLength(0, bars: 4)
+            XCTAssertEqual(try s.heard(4), [[0], [1], [], []], "\(kind): the other take was heard at its end")
+
+            // The start, drawn earlier; and what is heard there already stays heard.
+            s = try Takes(kind)
+            for bars in [2..<4, 0..<4] { try s.record(bars) }
+            try s.trimStart(1, toBar: 2)
+            track = try s.held()
+            track.takeGroups[0].comp = [CompSegment(start: 2 * Takes.bar, end: 4 * Takes.bar, take: s.ids[1])]
+            s.project.tracks[0] = track
+            let apart = s
+            try s.trimStart(1, toBar: 0)
+            XCTAssertEqual(try s.heard(4), [[1], [1], [1], [1]], "\(kind): its start drawn out, it sounds from there")
+            s = apart
+            for bars in [0..<1, 0..<1] { try s.record(bars) }
+            try s.trimStart(1, toBar: 0)
+            XCTAssertEqual(try s.heard(4), [[3], [1], [1], [1]], "\(kind): beside the take heard in bar 1")
+        }
+    }
+
+    /// Repeat the Clip on a folded take: every repeat sounds.
+    func testARepeatedTakeSoundsInEveryBar() throws {
+        var s = try Takes(.instrument)
+        for bars in [0..<2, 0..<2] { try s.record(bars) }
+        let clip = try XCTUnwrap(try s.held().placements.first { $0.id.rawValue == s.ids[1] }).clip
+        let steps = try ClipLength.commands(for: clip, bars: 8, repeating: true, in: s.project).get()
+        for step in steps { try step.apply(to: &s.project) }
+        XCTAssertEqual(try s.heard(8), [[Int]](repeating: [1], count: 8))
+    }
+
+    /// One clip placed twice grows in both places: where the first copy reaches the second, the second
+    /// is heard and goes on.
+    func testTwoCopiesOfOneClipGrowBesideEachOther() throws {
+        var s = try Takes(.instrument)
+        for bars in [0..<1, 0..<1, 2..<3, 2..<3] { try s.record(bars) }
+        let clip = try XCTUnwrap(try s.held().placements.first { $0.id.rawValue == s.ids[1] }).clip
+        var track = try s.held()
+        let copy = try XCTUnwrap(track.placements.firstIndex { $0.id.rawValue == s.ids[3] })
+        track.placements[copy].clip = clip
+        s.project.tracks[0] = track
+        XCTAssertEqual(try s.heard(6), [[1], [], [1], [], [], []])
+        // The clip editor stops at the next clip; a command does not.
+        try Command.setClipLength(clip, length: 4 * Takes.bar).apply(to: &s.project)
+        try Command.addNotes(clip, (1...3).map { Note(pitch: 1, start: Tick($0) * Takes.bar + 960, length: 480) }).apply(to: &s.project)
+        XCTAssertEqual(try s.heard(7), [[1], [1], [1], [1], [1], [1], []])
+        XCTAssertEqual(try s.held().takeGroups.map(\.comp), [[CompSegment(start: 0, end: 2 * Takes.bar, take: s.ids[1])],
+                                                             [CompSegment(start: 2 * Takes.bar, end: 6 * Takes.bar, take: s.ids[3])]])
+    }
+
+    /// A recording at its own speed gets longer in bars at a faster tempo: heard to its end, it is
+    /// heard to its end at every tempo, and the cuts between takes stay on their bars.
+    func testATakeIsHeardToItsEndAtEveryTempo() throws {
+        func ends(_ p: Project, _ track: TrackID) throws -> [Double] {
+            let held = try XCTUnwrap(p.track(track))
+            return held.playedRegions(in: p).map { Double($0.offset + $0.length) / 48_000 }
+        }
+        var s = try Takes(.audio)
+        for bars in [0..<4, 0..<4] { try s.record(bars) }
+        try s.choose(0, 0..<2)
+        let edits: [(String, Command)] = [
+            ("faster", .setTempo(bpm: 150)), ("slower", .setTempo(bpm: 90)), ("much faster", .setTempo(bpm: 180)),
+            ("a change under it", .setTempoChange(at: Takes.bar, bpm: 200)), ("a ramp to it", .setTempoCurve(at: Takes.bar, curve: .linear)),
+            ("without the change", .removeTempoChange(at: Takes.bar)), ("as recorded", .setTempo(bpm: 120)),
+        ]
+        for (name, edit) in edits {
+            try edit.apply(to: &s.project)
+            let played = try s.held().playedRegions(in: s.project)
+            XCTAssertEqual(played.count, 2, name)
+            XCTAssertEqual(try XCTUnwrap(ends(s.project, s.track).last), 8, accuracy: 0.001, "\(name): the end of the recording")
+            let cut = try XCTUnwrap(s.held().takeGroups.first).comp.map(\.end).first
+            XCTAssertEqual(cut, 2 * Takes.bar, "\(name): the cut stays on its bar")
+            XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(s.project)), s.project, name)
+        }
+        // As a followed clock or Flow plays it: as if that tempo had been set, and the song untouched.
+        for bpm in [90.0, 150, 240] {
+            var played = s.project, set = s.project
+            played.tempo = bpm
+            try Command.setTempo(bpm: bpm).apply(to: &set)
+            XCTAssertEqual(played.keepingTakeEnds(of: s.project), set, "\(bpm)")
+        }
+        XCTAssertEqual(s.project.keepingTakeEnds(of: s.project), s.project)
+        // Set to follow the tempo at half its speed, the last take fills twice the bars.
+        try Command.setRegionWarp(track: s.track, RegionID(s.ids[1]), nativeBPM: 240, followsTempo: true).apply(to: &s.project)
+        let last = try XCTUnwrap(try s.held().playedRegions(in: s.project).last)
+        XCTAssertEqual(try XCTUnwrap(Arranging.end(of: last, in: s.project)), 8 * Takes.bar)
+    }
+
+    /// A faster tempo lets a take sound on, up to the next one. It never comes back behind that one.
+    func testAtAFasterTempoATakeEndsWhereTheNextOneIsHeard() throws {
+        var s = try Takes(.audio)
+        for bars in [0..<2, 1..<3] { try s.record(bars) }
+        try s.choose(0, 0..<2)
+        XCTAssertEqual(try s.heard(3), [[0], [0], [1]])
+        try Command.setRegionWarp(track: s.track, RegionID(s.ids[1]), nativeBPM: 120, followsTempo: true).apply(to: &s.project)
+        try Command.setTempo(bpm: 240).apply(to: &s.project)
+        let span = try XCTUnwrap(s.project.takeSpan(s.ids[0], on: try s.held()))
+        XCTAssertEqual(span, 0..<(4 * Takes.bar), "the first lasts four bars now")
+        XCTAssertEqual(try s.heard(5), [[0], [0], [1], [], []])
+        // Drawn out by hand it is wanted there, and is heard on both sides of the other take.
+        try Command.setRegionWarp(track: s.track, RegionID(s.ids[0]), nativeBPM: 60, followsTempo: true).apply(to: &s.project)
+        try Command.setRegionWarp(track: s.track, RegionID(s.ids[0]), nativeBPM: 120, followsTempo: true).apply(to: &s.project)
+        XCTAssertEqual(try s.held().takeGroups.first?.comp.count, 2)
+    }
+
+    /// A take moved to where the song is faster lasts more bars there, and is heard to its end.
+    func testATakeMovedIntoAFasterPartIsHeardToItsEnd() throws {
+        var s = try Takes(.audio)
+        for bars in [0..<2, 0..<2] { try s.record(bars) }
+        try Command.setTempoChange(at: 4 * Takes.bar, bpm: 240).apply(to: &s.project)
+        try s.move(1, toBar: 4)
+        XCTAssertEqual(try s.heard(9), [[], [], [], [], [1], [1], [1], [1], []])
+        try s.move(1, toBar: 0)
+        XCTAssertEqual(try s.heard(9), [[1], [1], [], [], [], [], [], [], []])
     }
 
     /// Record, choose, delete, move, trim, draw out and unfold in any order: no two folders ever

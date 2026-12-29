@@ -2466,7 +2466,7 @@ final class AudioEngine {
             padBus.close()
             self.padBus = nil
         }
-        let project = playing(song)
+        let project = playing(song).keepingTakeEnds(of: song)
         slots.update(for: project)
         session.retain(Set(slots.slots.keys))
         let directSynthSlots = project.tracks.compactMap { track -> Int? in
