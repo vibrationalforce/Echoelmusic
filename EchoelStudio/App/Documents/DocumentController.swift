@@ -162,7 +162,7 @@ final class DocumentController {
     /// The takes being written into the package, each from `newTakeTarget` until it is committed
     /// or given up (`takeAbandoned`). One per take: a take that ends while the next one starts
     /// must not free the package from under the other (review 006, round 1).
-    private var takesInFlight: Set<MediaID> = []
+    private var takesInFlight = TakesInFlight()
     /// Who waits for the last take in flight to land (`takesSettled`).
     @ObservationIgnored private var takeWaiters: [CheckedContinuation<Void, Never>] = []
     /// The name the package follows: a renamed song moves its package to match, once nothing
@@ -205,6 +205,9 @@ final class DocumentController {
     /// Background time asked for while a launch that left waits for its song to load: a suspended
     /// app stops decoding, and one the system then ends would be taken for a crash.
     @ObservationIgnored private var launchBackgroundTask: UIBackgroundTaskIdentifier = .invalid
+    /// Background time asked for from the end of a capture until the take has landed
+    /// (`capturesEnded`).
+    @ObservationIgnored private var landingBackgroundTask: UIBackgroundTaskIdentifier = .invalid
     #endif
     @ObservationIgnored private let log = Logger(subsystem: "com.echoelmusic.studio", category: "documents")
     /// Runs before another song replaces the open one. The app sets it to write the plugins'
@@ -1084,7 +1087,7 @@ final class DocumentController {
         guard !fm.fileExists(atPath: folder.appendingPathComponent(ProjectLibrary.documentName).path) else { return }
         let media = folder.appendingPathComponent(MediaFile.directory)
         let names = (try? fm.contentsOfDirectory(atPath: media.path)) ?? []
-        var writing = Set(takesInFlight.map { "\($0)" })
+        var writing = Set(takesInFlight.ids.map { "\($0)" })
         if let importingMedia { writing.insert("\(importingMedia)") }
         var stayed = 0
         // An import or a take still under way may write here though its file is not there yet —
@@ -2733,6 +2736,8 @@ final class DocumentController {
     /// the Media folder and the line says so. True only when the take is on the song now; the
     /// camera page says nothing else.
     func commitVideoTake(_ url: URL, target: TakeTarget, onto track: TrackID?, at start: Tick) async -> Bool {
+        // A film that ended by itself, on a full disk, is said here for the first time.
+        capturesEnded([target])
         defer {
             takeLanded(target.id)
             followRenamedSong()
@@ -3402,8 +3407,41 @@ final class DocumentController {
             return nil
         }
         if isUnwritten || awaitsFirstWriteAtFreeName { starterMadeFolder = true }
-        takesInFlight.insert(id)
+        takesInFlight.began(id)
         return TakeTarget(id: id, path: path, url: url)
+    }
+
+    /// The capture of these takes is over, whoever ended it; their files close, are read and land.
+    /// Said before the engine or the camera lets go, for that was all that kept an app awake which
+    /// has left the screen: a film ends just then, because iOS takes the camera away, and it lands
+    /// seconds later. Suspended before that, and ended while suspended, the app lost it: no later
+    /// start looks for a film the song does not name.
+    func capturesEnded(_ targets: [TakeTarget]) {
+        for target in targets { takesInFlight.captureEnded(target.id) }
+        if takesInFlight.needTime { beginLandingBackgroundTime() }
+    }
+
+    private func beginLandingBackgroundTime() {
+        #if canImport(UIKit)
+        guard landingBackgroundTask == .invalid else { return }
+        landingBackgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Take landing") { [weak self] in
+            MainActor.assumeIsolated { self?.endLandingBackgroundTime() }
+        }
+        #endif
+    }
+
+    private func endLandingBackgroundTime() {
+        #if canImport(UIKit)
+        guard landingBackgroundTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(landingBackgroundTask)
+        landingBackgroundTask = .invalid
+        #endif
+    }
+
+    /// A take has just come onto the song. In front, the pause after an edit writes it; away from
+    /// there the app can be suspended or swiped away before that pause ends, so it is written now.
+    func writeTakeIfAway() {
+        if isInBackground || isInactive { saveNow() }
     }
 
     /// The take `newTakeTarget` made room for at `target` did not come to be: it could not
@@ -3431,7 +3469,9 @@ final class DocumentController {
     }
 
     private func takeLanded(_ id: MediaID) {
-        takesInFlight.remove(id)
+        takesInFlight.landed(id)
+        writeTakeIfAway()
+        if !takesInFlight.needTime { endLandingBackgroundTime() }
         guard takesInFlight.isEmpty else { return }
         settleLeftBehind()
         let waiting = takeWaiters

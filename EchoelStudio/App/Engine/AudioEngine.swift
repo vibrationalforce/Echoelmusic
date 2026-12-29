@@ -835,11 +835,14 @@ final class AudioEngine {
         clock.endStream()
         if let message { say(message) }
         onPausedFromOutside?()
-        // Playing kept the engine up in the background; paused, it must not stay up silent. After
-        // the caller is done: inside configure (a rate change) the graph is still being rebuilt.
-        if isInBackground {
-            Task { [weak self] in self?.suspendIfIdleInBackground() }
-        }
+        suspendOnceIdle()
+    }
+
+    /// Playing kept the engine up in the background; stopped there, it must not stay up silent.
+    /// After the caller is done: inside configure (a rate change) the graph is still being rebuilt.
+    private func suspendOnceIdle() {
+        guard isInBackground else { return }
+        Task { [weak self] in self?.suspendIfIdleInBackground() }
     }
 
     /// The running take stops capturing input NOW — before the song pauses, the playhead jumps or
@@ -2101,6 +2104,7 @@ final class AudioEngine {
     func stopFromOutside() {
         clockWillMovePlayhead()
         stop()
+        suspendOnceIdle()
     }
 
     /// Moves the playhead by a few milliseconds without a seek (phase correction).

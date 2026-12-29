@@ -414,6 +414,7 @@ final class RecordController {
 
     private func closeAudio(_ lanes: [DocumentController.RecordingLane]) async -> EndedTake? {
         defer { takePhase = .none }
+        documents.capturesEnded(lanes.map(\.file))
         let closed: RecordedTake?
         do {
             closed = try await engine.endTake()
@@ -513,6 +514,8 @@ final class RecordController {
         let commands = LoopRecording.midiCommands(passes, track: held.id, in: store.project)
         let title = passes.count > 1 ? "Loop Record MIDI" : "Record MIDI"
         guard documents.attempt(commands, title: title) else { return }
+        // Notes have no file of their own to be found again by.
+        documents.writeTakeIfAway()
         // One continuous original spans every pass. Associate it with the first retained clip.
         if let original {
             for case let .createClip(_, id, _, _) in commands {

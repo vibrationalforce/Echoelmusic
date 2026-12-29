@@ -176,10 +176,17 @@ final class VideoTakeRecorder {
     /// Ends the take and the song with it, and an audio or MIDI take recorded along with it; the
     /// take lands once its file is closed.
     func stopRecording() {
-        guard life.phase == .recording, let camera else { return }
+        guard life.phase == .recording, camera != nil else { return }
         life.stop()
+        endCapture()
+    }
+
+    /// The film's file closes. An audio or MIDI take recorded along with it ends too, and with it
+    /// what kept the app awake away from the screen: so the film asks for its own time first.
+    private func endCapture() {
+        if let take { documents?.capturesEnded([take.target]) }
         engine?.stopFromOutside()
-        camera.stopRecording()
+        camera?.stopRecording()
     }
 
     /// Releases the camera to the pulse. A take still writing is finished and lands first.
@@ -264,8 +271,7 @@ final class VideoTakeRecorder {
     private func endsTheTake(_ event: VideoTakeLifecycle.Event, stamped generation: UInt64) {
         let wasRecording = life.phase == .recording
         guard life.handle(event, stamped: generation), wasRecording, life.phase == .finishing else { return }
-        engine?.stopFromOutside()
-        camera?.stopRecording()
+        endCapture()
     }
 
     /// The take's file is closed and, when usable, on the song — or `notPlaced`: the camera films
