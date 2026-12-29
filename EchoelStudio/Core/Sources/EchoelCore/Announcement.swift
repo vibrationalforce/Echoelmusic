@@ -43,6 +43,9 @@ public struct StatusStrip: Equatable, Sendable {
     public var audioError: String?
     /// What went wrong with a song, an import or an export, or what an export left out.
     public var documentError: String?
+    /// How many edits the song has refused so far: one more is news, also in the words that
+    /// `documentError` already had.
+    public var refusals: Int
     /// Why the song paused by itself, or which plugin came back.
     public var notice: String?
     /// What MIDI Learn waits for, while it is on.
@@ -53,11 +56,12 @@ public struct StatusStrip: Equatable, Sendable {
     public var exportResult: String?
 
     public init(saveError: String? = nil, audioError: String? = nil, documentError: String? = nil,
-                notice: String? = nil, learning: String? = nil, exportStep: String? = nil,
+                refusals: Int = 0, notice: String? = nil, learning: String? = nil, exportStep: String? = nil,
                 exportResult: String? = nil) {
         self.saveError = saveError
         self.audioError = audioError
         self.documentError = documentError
+        self.refusals = refusals
         self.notice = notice
         self.learning = learning
         self.exportStep = exportStep
@@ -66,7 +70,8 @@ public struct StatusStrip: Equatable, Sendable {
 
     /// What VoiceOver says when the strip goes from `old` to `new`, or nil: a problem as soon as it
     /// stands, urgently; an export when it starts and how it ended, never each step between (a long
-    /// stem export would talk over the music); a line that stays as it was, never again.
+    /// stem export would talk over the music); a line that stays as it was, never again — but a
+    /// refused edit each time, since silence sounds like an edit that was made.
     public static func announcement(from old: StatusStrip, to new: StatusStrip) -> Announcement? {
         var parts: [Announcement] = []
         func arrived(_ text: String?, after previous: String?, _ priority: Announcement.Priority) {
@@ -84,7 +89,7 @@ public struct StatusStrip: Equatable, Sendable {
                 parts.append(Announcement(result, priority: .queued))
             }
         } else {
-            arrived(new.documentError, after: old.documentError, .urgent)
+            arrived(new.documentError, after: new.refusals == old.refusals ? old.documentError : nil, .urgent)
         }
         if old.exportStep == nil, let step = new.exportStep {
             parts.append(Announcement(step, priority: .normal))

@@ -30,6 +30,21 @@ final class AnnouncementTests: XCTestCase {
                        Announcement(message, priority: .urgent))
     }
 
+    /// An edit tried again somewhere else it does not fit is refused in the same words. The strip
+    /// reads as it did, and VoiceOver said nothing: silence sounds like an edit that was made.
+    func testARefusalInTheWordsTheStripAlreadyHasIsSaidAgain() {
+        let line = "Not done: the cut does not fall inside this part."
+        let once = StatusStrip(documentError: line, refusals: 1)
+        let twice = StatusStrip(documentError: line, refusals: 2)
+        let refused = Announcement(line, priority: .urgent)
+        XCTAssertEqual(StatusStrip.announcement(from: quiet, to: once), refused)
+        XCTAssertEqual(StatusStrip.announcement(from: once, to: twice), refused)
+        XCTAssertNil(StatusStrip.announcement(from: twice, to: twice), "a line that stands is not said again")
+        XCTAssertNil(StatusStrip.announcement(from: twice, to: StatusStrip(refusals: 2)), "a line that goes says nothing")
+        let running = StatusStrip(documentError: line, refusals: 1, exportStep: "Exporting the song…")
+        XCTAssertEqual(StatusStrip.announcement(from: running, to: twice), refused, "said once when an export ends with it")
+    }
+
     func testAFinishedExportSaysItsLoudnessAfterWhatIsBeingSaid() {
         let running = StatusStrip(exportStep: "Writing the video…")
         let done = StatusStrip(exportResult: "Last export: -14.0 LUFS · -1.2 dBTP")

@@ -108,6 +108,8 @@ final class DocumentController {
     @ObservationIgnored private let store: ProjectStore
     /// The refusal `attempt` put in `lastError`; the next edit the song takes clears it again.
     @ObservationIgnored private var shownRefusal: String?
+    /// How many edits the song has refused: VoiceOver hears each (`StatusStrip.refusals`).
+    private(set) var refusals = 0
     @ObservationIgnored private var pendingSave: Task<Void, Never>?
     /// When the oldest change the disk does not hold yet arrived (`autosaveLongest`).
     @ObservationIgnored private var firstUnsavedChange: ContinuousClock.Instant?
@@ -3751,6 +3753,7 @@ final class DocumentController {
             DiagnosticLog.app.note(DiagnosticReport.Event.editRefused, because: CommandError.logReason(for: error))
             lastError = line
             shownRefusal = line
+            refusals += 1
             return false
         }
     }

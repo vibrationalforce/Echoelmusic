@@ -1578,13 +1578,14 @@ private struct PlacementBlock: View {
         documents.attempt([command], title: "Place at Next Hit")
     }
 
-    /// Cuts on the magnet's line nearest the playhead (at the playhead with it off); nothing
-    /// happens when that is outside the clip.
+    /// Cuts on the magnet's line nearest the playhead (at the playhead with it off), or says that
+    /// it lies outside the clip.
     private func splitAtPlayhead() {
         let tick = engine.playheadTick(in: store.project)
-        if let command = Arranging.split(placement, in: track, at: tick, meter: meter, snap: snap) {
-            documents.attempt(command)
+        guard let command = Arranging.split(placement, in: track, at: tick, meter: meter, snap: snap) else {
+            return documents.refuse(because: "the cut does not fall inside this clip")
         }
+        documents.attempt(command)
     }
 
     /// Joins the clip with the placements touching or overlapping it into one clip.

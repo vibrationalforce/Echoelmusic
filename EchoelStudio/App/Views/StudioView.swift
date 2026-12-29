@@ -884,6 +884,7 @@ struct TransportBar: View {
         StatusStrip(saveError: documents.saveError,
                     audioError: Self.notices(engine.lastError, midi.inputWarning),
                     documentError: documents.lastError,
+                    refusals: documents.refusals,
                     notice: Self.notices(engine.notice, engine.plugins.notice),
                     learning: midi.isLearning ? learnLine : nil,
                     exportStep: documents.isExporting ? (documents.exportProgress ?? Self.exporting) : nil,
