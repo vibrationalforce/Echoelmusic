@@ -1633,7 +1633,8 @@ private struct LoopPreview: View {
 /// A placed audio region: the file's name over its length. Drag moves it onto the magnet, one
 /// undo step on release; drag an edge to trim it onto the magnet, a top corner's grip to set its
 /// fade (one undo step each); hold for Duplicate, Split at
-/// Playhead (on the magnet), Consolidate (pieces of one file only), Bake Effects and Delete. A video part
+/// Playhead and Trim Start or End to Playhead (on the magnet), Consolidate (pieces of one file
+/// only), Bake Effects and Delete. A video part
 /// shows its hits (CUT); an audio region lands on one within reach and moves to the next on Place
 /// at Next Hit.
 private struct RegionBlock: View {
@@ -1887,6 +1888,8 @@ private struct RegionBlock: View {
         Button("Transcribe…", systemImage: "captions.bubble") { router.sheet = .transcribe(track.id, region.id) }
         Button("Duplicate", systemImage: "plus.square.on.square") { duplicate() }
         Button("Split at Playhead", systemImage: "scissors") { split() }
+        Button("Trim Start to Playhead", systemImage: "arrow.right.to.line") { trimToPlayhead(.start) }
+        Button("Trim End to Playhead", systemImage: "arrow.left.to.line") { trimToPlayhead(.end) }
         if Arranging.consolidated(region, in: track, project: store.project) != nil {
             Button("Consolidate", systemImage: "rectangle.compress.vertical") { consolidate() }
         }
@@ -1932,7 +1935,7 @@ private struct RegionBlock: View {
         let element = view
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(spokenLabel)
-        return fadeActions(trimActions(editActions(moveActions(element))))
+        return fadeActions(trimActions(cutActions(editActions(moveActions(element)))))
     }
 
     private func moveActions(_ view: some View) -> some View {
@@ -1952,6 +1955,13 @@ private struct RegionBlock: View {
             .accessibilityAction(named: "Consolidate") { consolidate() }
             .accessibilityAction(named: "Bake Effects") { if canBake { bake() } }
             .accessibilityAction(named: "Remove from Song") { remove() }
+    }
+
+    /// The trims at the playhead — the same doors as the hold menu.
+    private func cutActions(_ view: some View) -> some View {
+        view
+            .accessibilityAction(named: "Trim Start to Playhead") { trimToPlayhead(.start) }
+            .accessibilityAction(named: "Trim End to Playhead") { trimToPlayhead(.end) }
     }
 
     private func trimActions(_ view: some View) -> some View {
@@ -2112,6 +2122,22 @@ private struct RegionBlock: View {
         let project = store.project
         let at = snap.nearest(engine.playheadTick(in: project), meter: project.meterMap)
         documents.attempt(.splitRegion(track: track.id, region.id, at: at, newID: RegionID()))
+    }
+
+    /// Drops what lies before the playhead (`.start`) or after it (`.end`): the edge goes to the
+    /// magnet's line nearest the playhead, where Split at Playhead cuts. The file keeps all of it
+    /// — dragging the edge back shows it again — and it is one undo step. What stays is said, or
+    /// why nothing was trimmed.
+    private func trimToPlayhead(_ edge: Arranging.Edge) {
+        let project = store.project
+        guard let commands = Arranging.trimmed(region, edge: edge, to: engine.playheadTick(in: project), in: track,
+                                               project: project, snap: snap) else {
+            return documents.refuse(because: "the cut does not fall inside this part")
+        }
+        let title = edge == .start ? "Trim Start to Playhead" : "Trim End to Playhead"
+        guard documents.attempt(commands, title: title) else { return }
+        let placed = store.project.track(track.id)?.regions.first { $0.id == region.id } ?? region
+        ArrangeSpeech.say(edge == .start ? "Starts at " + ArrangeSpeech.position(placed.start, meter: meter) : "End trimmed")
     }
 
     private func duplicate() {

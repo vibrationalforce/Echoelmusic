@@ -3681,6 +3681,14 @@ final class DocumentController {
         attempting { try store.perform(commands, title: title) }
     }
 
+    /// What a view's plan had nothing to offer for, said as a refusal of the song is (`attempt`):
+    /// in the status strip, which VoiceOver also hears, and gone with the next edit the song
+    /// takes. `clause` is what follows "Not done:" — a clause of its own, without a full stop
+    /// ("the cut does not fall inside this part").
+    func refuse(because clause: String) {
+        _ = attempting { throw CommandError.invalidValue(parameter: "plan", reason: clause) }
+    }
+
     func editMapping(_ selection: ModulationRouteSelection, _ edit: (inout ModulationRoute) -> Void) {
         _ = attempting { try selection.edit(in: store, edit) }
     }
