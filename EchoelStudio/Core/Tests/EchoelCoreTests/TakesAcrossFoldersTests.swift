@@ -605,6 +605,10 @@ final class TakesAcrossFoldersTests: XCTestCase {
             let apart = s
             try s.trimStart(1, toBar: 0)
             XCTAssertEqual(try s.heard(4), [[1], [1], [1], [1]], "\(kind): its start drawn out, it sounds from there")
+            if kind == .audio {
+                XCTAssertEqual(try s.held().takeGroups[0].comp, [CompSegment(start: 0, end: 4 * Takes.bar, take: s.ids[1])],
+                               "and nothing is chosen past its end")
+            }
             s = apart
             for bars in [0..<1, 0..<1] { try s.record(bars) }
             try s.trimStart(1, toBar: 0)
@@ -707,6 +711,24 @@ final class TakesAcrossFoldersTests: XCTestCase {
         XCTAssertEqual(try s.heard(9), [[1], [1], [], [], [], [], [], [], []])
     }
 
+    /// A folder whose comp has as many stretches as one may have takes no more for a take that got
+    /// longer: with one too many the song would not open again.
+    func testALongerTakeNeverGivesACompTooManyStretches() throws {
+        for kind in Self.kinds {
+            var s = try Takes(kind)
+            for bars in [0..<4, 0..<2] { try s.record(bars) }
+            try s.setLength(1, bars: 1)
+            let full = [CompSegment(start: 0, end: Takes.bar, take: s.ids[1])] + (1..<Tick(TakeGroup.maximumSegments)).map {
+                CompSegment(start: Takes.bar + $0 * 2, end: Takes.bar + $0 * 2 + 1, take: s.ids[0])
+            }
+            s.project.tracks[0].takeGroups[0].comp = full
+            XCTAssertNoThrow(try s.project.validate())
+            try s.setLength(1, bars: 2)
+            XCTAssertEqual(try s.held().takeGroups[0].comp, full, "\(kind)")
+            XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(s.project)), s.project, "\(kind): the saved song opens again")
+        }
+    }
+
     /// A take cut in two and joined again is heard as before, also while its folder goes on: moved
     /// away from the takes it was recorded with, with an ordinary part beside it, or half of it chosen.
     func testJoiningTheHalvesOfATakeChangesNothingThatIsHeard() throws {
@@ -782,6 +804,48 @@ final class TakesAcrossFoldersTests: XCTestCase {
         try s.join(1, s.split(1, atBar: 2))
         XCTAssertEqual(try s.heard(4), before)
         XCTAssertEqual(try s.folders(), [[0, 1]])
+        // With the other take moved away Consolidate offers it, for a recording. The notes of two
+        // clips would be one list, with the rejected ones in it: not offered there.
+        for kind in Self.kinds {
+            s = try Takes(kind)
+            for bars in [0..<4, 0..<4] { try s.record(bars) }
+            try s.move(1, toBar: 8)
+            try s.choose(0, 1..<3)
+            try s.split(0, atBar: 2)
+            let before = try s.heard(12), offered = try s.joining(0)
+            XCTAssertEqual(offered != nil, kind == .audio, "\(kind)")
+            try offered?.apply(to: &s.project)
+            XCTAssertEqual(try s.heard(12), before, "\(kind)")
+        }
+    }
+
+    /// A recording cut anywhere and joined again plays every frame it played, also at a tempo at
+    /// which the end of a part rounds a tick short of the cut, or short of where the whole ends.
+    func testACutRecordingJoinsWithoutAGapAtAnyTempo() throws {
+        var short = 0, moved = 0
+        for (round, tempo) in [97.3, 113.0, 133.7, 171.1].enumerated() {
+            var s = try Takes(.audio)
+            for bars in [0..<4, 0..<4] { try s.record(bars) }
+            try Command.setTempo(bpm: tempo).apply(to: &s.project)
+            try s.move(0, toBar: 16)
+            let whole = try s.held().playedRegions(in: s.project)
+            XCTAssertEqual(whole.map(\.length), [4 * Takes.frames])
+            let end = try XCTUnwrap(whole.first.flatMap { Arranging.end(of: $0, in: s.project) })
+            for step in 1...60 {
+                let at = Tick(step) * end / 61 + Tick(round)
+                var cut = s
+                let tail = RegionID()
+                try Command.splitRegion(track: s.track, RegionID(s.ids[1]), at: at, newID: tail).apply(to: &cut.project)
+                let halves = try cut.held().regions.filter { $0.id.rawValue == s.ids[1] || $0.id == tail }
+                let ends = halves.map { Arranging.end(of: $0, in: cut.project) }
+                if ends.first != at { short += 1 }
+                if ends.last != end { moved += 1 }
+                try XCTUnwrap(cut.joining(1), "\(tempo) BPM, tick \(at)").apply(to: &cut.project)
+                XCTAssertEqual(try cut.held().playedRegions(in: cut.project), whole, "\(tempo) BPM, tick \(at)")
+            }
+        }
+        XCTAssertGreaterThan(short, 0, "no cut rounded")
+        XCTAssertGreaterThan(moved, 0, "no end moved")
     }
 
     /// Joined, a rejected take would sound again. Consolidate is not offered then, and the command
