@@ -707,6 +707,137 @@ final class TakesAcrossFoldersTests: XCTestCase {
         XCTAssertEqual(try s.heard(9), [[1], [1], [], [], [], [], [], [], []])
     }
 
+    /// A take cut in two and joined again is heard as before, also while its folder goes on: moved
+    /// away from the takes it was recorded with, with an ordinary part beside it, or half of it chosen.
+    func testJoiningTheHalvesOfATakeChangesNothingThatIsHeard() throws {
+        for kind in Self.kinds {
+            var s = try Takes(kind)
+            for bars in [0..<2, 0..<2, 0..<2] { try s.record(bars) }
+            try s.move(2, toBar: 4)
+            try s.choose(1, 0..<1)
+            let before = try s.heard(6)
+            XCTAssertEqual(before, [[1], [], [], [], [2], [2]], "\(kind)")
+            let tail = try s.split(2, atBar: 5)
+            for half in [2, tail] {
+                var joined = s
+                try XCTUnwrap(joined.joining(half), "\(kind): offered").apply(to: &joined.project)
+                XCTAssertEqual(try joined.heard(6), before, "\(kind)")
+                XCTAssertEqual(try joined.folders(), [[0, 1, 2]], "\(kind): one lane again")
+                XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(joined.project)), joined.project)
+            }
+        }
+    }
+
+    /// An ordinary clip joined with a take that lies beside it: one take, heard whole, in the folder
+    /// the take was in, whichever of the two comes first, and no rejected take sounds again.
+    func testAnOrdinaryClipJoinsATakeInItsFolder() throws {
+        for (first, second) in [(true, false), (false, true)] {
+            var s = try Takes(.instrument)
+            for bars in [0..<1, 0..<1] { try s.record(bars) }
+            try s.move(1, toBar: 4)
+            XCTAssertEqual(try s.heard(6), [[], [], [], [], [1], []])
+            if first { try s.record(3..<4, folded: false) }
+            if second { try s.record(5..<6, folded: false) }
+            let before = try s.heard(6)
+            try XCTUnwrap(s.joining(1)).apply(to: &s.project)
+            XCTAssertEqual(try s.heard(6), before)
+            let track = try s.held()
+            XCTAssertEqual(track.takeGroups.map(\.takes.count), [2], "the rejected take keeps its lane")
+            XCTAssertEqual(track.placements.count, 2)
+            XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(s.project)), s.project)
+        }
+    }
+
+    /// Consolidate is offered by what is heard: a choice a trim has hidden does not stand in its way.
+    func testConsolidateIsOfferedByWhatIsHeard() throws {
+        for kind in Self.kinds {
+            var s = try Takes(kind)
+            for bars in [0..<4, 0..<1] { try s.record(bars) }
+            try s.choose(0, 0..<1)
+            try s.move(1, toBar: 6)
+            if kind == .audio {
+                try s.setLength(0, bars: 3)
+            } else {
+                // Drawn out by an empty bar and back again: no note is hidden, a choice is.
+                let clip = try XCTUnwrap(try s.held().placements.first { $0.id.rawValue == s.ids[0] }).clip
+                for length in [5, 4] { try Command.setClipLength(clip, length: Tick(length) * Takes.bar).apply(to: &s.project) }
+            }
+            let before = try s.heard(8), track = try s.held()
+            let span = try XCTUnwrap(s.project.takeSpan(s.ids[0], on: track))
+            XCTAssertGreaterThan(try XCTUnwrap(track.takeGroups.first?.comp.first { $0.take == s.ids[0] }).end, span.upperBound, "a hidden choice")
+            try s.split(0, atBar: 1)
+            try XCTUnwrap(s.joining(0), "\(kind)").apply(to: &s.project)
+            XCTAssertEqual(try s.heard(8), before, "\(kind)")
+        }
+    }
+
+    /// The halves of a recording join again where they are heard only in part, as long as their
+    /// folder goes on: what was chosen of either half stays chosen.
+    func testHalvesHeardInPartJoinInAFolderThatGoesOn() throws {
+        var s = try Takes(.audio)
+        for bars in [0..<4, 0..<4] { try s.record(bars) }
+        try s.choose(0, 1..<3)
+        let before = try s.heard(4)
+        XCTAssertEqual(before, [[1], [0], [0], [1]])
+        try s.join(1, s.split(1, atBar: 2))
+        XCTAssertEqual(try s.heard(4), before)
+        XCTAssertEqual(try s.folders(), [[0, 1]])
+    }
+
+    /// Joined, a rejected take would sound again. Consolidate is not offered then, and the command
+    /// says why and leaves the song as it was.
+    func testJoiningIsRefusedWhereARejectedTakeWouldSoundAgain() throws {
+        func refused(_ s: Takes, _ parts: [Int], _ reason: String, line: UInt = #line) throws {
+            for part in parts { XCTAssertNil(try s.joining(part), line: line) }
+            var copy = s.project
+            let command = s.kind == .audio ? Command.consolidateRegions(track: s.track, parts.map { RegionID(s.ids[$0]) })
+                                           : Command.consolidatePlacements(track: s.track, parts.map { PlacementID(s.ids[$0]) }, clip: ClipID())
+            XCTAssertThrowsError(try command.apply(to: &copy), line: line) { error in
+                XCTAssertTrue("\(error)".contains(reason), "\(error)", line: line)
+            }
+            XCTAssertEqual(copy, s.project, line: line)
+        }
+        for kind in Self.kinds {
+            // The other take deleted: the two halves are a folder of their own, and one is rejected.
+            var s = try Takes(kind)
+            for bars in [0..<2, 0..<2] { try s.record(bars) }
+            let tail = try s.split(1, atBar: 1)
+            try s.choose(0, 1..<2)
+            try s.remove(0)
+            XCTAssertEqual(try s.heard(2), [[1], []], "\(kind)")
+            try refused(s, [1, tail], "not heard whole")
+        }
+        // A take heard in part beside an ordinary clip, while its folder goes on: one list of notes.
+        var s = try Takes(.instrument)
+        for bars in [0..<1, 2..<4, 2..<4] { try s.record(bars) }
+        try s.choose(1, 3..<4)
+        try refused(s, [0, 2], "not heard whole")
+        // Takes of two folders that both go on: the joined clip could stay in one of them only.
+        s = try Takes(.instrument)
+        for bars in [0..<1, 0..<1, 4..<5, 4..<5] { try s.record(bars) }
+        try s.move(1, toBar: 8)
+        try s.move(3, toBar: 9)
+        XCTAssertEqual(try s.heard(10), [[], [], [], [], [], [], [], [], [1], [3]])
+        try refused(s, [1, 3], "two folders")
+    }
+
+    /// The lane asks once which of its parts can be joined, and gets for each what each is offered.
+    func testTheLaneKnowsWhichPartsJoin() throws {
+        for kind in Self.kinds {
+            var s = try Takes(kind)
+            for bars in [0..<2, 0..<2, 4..<6, 7..<8] { try s.record(bars) }
+            try s.split(2, atBar: 5)
+            try s.split(1, atBar: 1)
+            try s.choose(0, 0..<1)
+            let track = try s.held()
+            let joinable = kind == .audio ? Set(Arranging.joinable(in: track, project: s.project).map(\.rawValue))
+                                          : Set(Arranging.joinable(in: track).map(\.rawValue))
+            for take in s.ids.indices { XCTAssertEqual(joinable.contains(s.ids[take]), try s.joining(take) != nil, "\(kind), \(take)") }
+            XCTAssertTrue(joinable.isSuperset(of: [s.ids[2], s.ids[4]]), "\(kind): the halves of a plain part")
+            XCTAssertFalse(joinable.contains(s.ids[3]), "\(kind): alone")
+        }
+    }
+
     /// Record, choose, delete, move, trim, draw out and unfold in any order: no two folders ever
     /// choose one place, so one of their takes at most is heard there; a new take is heard alone
     /// over its whole span; and no edit silences a take it does not touch, or lets one sound.
@@ -795,5 +926,94 @@ final class TakesAcrossFoldersTests: XCTestCase {
                 XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(s.project)), s.project)
             }
         }
+    }
+
+    /// Cut, join, trim and draw out takes and their halves in any order: a cut and a join change
+    /// nothing that is heard, and a part drawn out from an edge it is heard at is heard there,
+    /// beside the takes chosen there and never over them.
+    func testCutsJoinsAndLongerTakesKeepWhatIsHeard() throws {
+        var cuts = 0, joins = 0, gains = 0
+        for kind in Self.kinds {
+            for round in 0..<32 {
+                var seed = UInt64(20_261_230 + round) &* 2_654_435_761
+                func next(_ range: ClosedRange<Int>) -> Int {
+                    seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+                    return range.lowerBound + Int((seed >> 33) % UInt64(range.count))
+                }
+                let bars = 8
+                var s = try Takes(kind)
+                for _ in 0...next(2...5) {
+                    let length = next(1...5), start = next(0...(bars - length))
+                    try s.record(start..<(start + length), folded: next(0...3) > 0)
+                }
+                var alive = Array(s.ids.indices), steps: [String] = []
+                for _ in 0..<40 {
+                    let before = s, was = try s.heard(bars), part = alive[next(0...(alive.count - 1))]
+                    guard let old = s.project.takeSpan(s.ids[part], on: try s.held()) else { return XCTFail("a part without a span") }
+                    let from = Int(old.lowerBound / Takes.bar), to = Int(old.upperBound / Takes.bar)
+                    let track = try s.held(), folder = track.takeGroup(holding: s.ids[part])
+                    let stored = folder.map { TakeComp.chosen(s.ids[part], in: $0.comp) } ?? [old]
+                    let others = s.project.heardComps(of: track.takeGroups, on: track).joined().filter { $0.take != s.ids[part] }
+                    var expected = was
+                    do {
+                        switch next(0...4) {
+                        case 0:
+                            guard to - from > 1 else { continue }
+                            let bar = next((from + 1)...(to - 1))
+                            steps.append("cut \(part) at \(bar)")
+                            alive.append(try s.split(part, atBar: bar))
+                            cuts += 1
+                        case 1:
+                            // With the part of the same recording that goes on after it: as offered, or named.
+                            guard let on = alive.first(where: { other in
+                                s.root(other) == s.root(part) && (try? s.held()).flatMap { s.project.takeSpan(s.ids[other], on: $0) }?.lowerBound == old.upperBound
+                            }) else { continue }
+                            steps.append("join \(part) and \(on)")
+                            try s.join(part, on)
+                            joins += 1
+                        case 2:
+                            guard let folder, to > from else { continue }
+                            let first = next(from...(to - 1)), last = next((first + 1)...to)
+                            steps.append("choose \(part) over \(first)..<\(last)")
+                            try s.choose(part, first..<last)
+                            expected = try s.heard(bars)
+                            for bar in 0..<bars where bar < first || bar >= last { XCTAssertEqual(expected[bar], was[bar], "\(folder.id)") }
+                        default:
+                            let atEnd = next(0...1) == 0, line = atEnd ? next((from + 1)...bars) : next(0...(to - 1))
+                            steps.append("\(atEnd ? "end" : "start") of \(part) to \(line)")
+                            if atEnd { try s.setLength(part, bars: line - from) } else { try s.trimStart(part, toBar: line) }
+                            guard let span = s.project.takeSpan(s.ids[part], on: try s.held()) else { return XCTFail("a part without a span") }
+                            for bar in 0..<bars {
+                                let middle = Tick(bar) * Takes.bar + 960, root = s.root(part)
+                                let isGained = span.contains(middle) && !old.contains(middle), isLost = old.contains(middle) && !span.contains(middle)
+                                let edge = atEnd ? old.upperBound - 1 : old.lowerBound
+                                let sounds = folder == nil || (stored.contains { $0.contains(edge) || $0.contains(middle) }
+                                                               && !others.contains { $0.range.contains(middle) })
+                                if isGained, sounds { expected[bar] = (expected[bar] + [root]).sorted(); gains += 1 }
+                                if isLost, stored.contains(where: { $0.contains(middle) }), let at = expected[bar].firstIndex(of: root) { expected[bar].remove(at: at) }
+                            }
+                        }
+                    } catch {
+                        s = before
+                        steps.removeLast()
+                        continue
+                    }
+                    let what = "\(kind), round \(round): " + steps.suffix(12).joined(separator: "; ")
+                    let sounding = try s.heard(bars)
+                    XCTAssertEqual(sounding, expected, what)
+                    guard sounding == expected else { break }
+                    let now = try s.held(), comps = now.takeGroups.flatMap(\.comp).sorted { $0.start < $1.start }
+                    XCTAssertFalse(zip(comps, comps.dropFirst()).contains { $0.end > $1.start }, what)
+                    let left = Set(now.regions.map(\.id.rawValue) + now.placements.map(\.id.rawValue))
+                    alive.removeAll { !left.contains(s.ids[$0]) }
+                }
+                XCTAssertNoThrow(try s.project.validate())
+                XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(s.project)), s.project)
+            }
+        }
+        // Enough of each to mean something.
+        XCTAssertGreaterThan(cuts, 150)
+        XCTAssertGreaterThan(joins, 50)
+        XCTAssertGreaterThan(gains, 50)
     }
 }

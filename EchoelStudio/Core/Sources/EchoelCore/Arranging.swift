@@ -800,45 +800,65 @@ public enum Arranging {
     }
 
     /// The command that joins the placement with every placement touching or overlapping it, and
-    /// theirs in turn — the run it sits in. Nil when it stands alone, and when the run holds a take
-    /// its folder does not play whole: joined, a rejected take would sound again.
+    /// theirs in turn — the run it sits in. Nil when it stands alone, and when joining would change
+    /// what is heard of its takes (`Track.takeGroups(joining:into:asOneClip:)`).
     public static func consolidated(_ placement: Placement, in track: Track) -> Command? {
-        let spans: [(PlacementID, Tick, Tick)] = track.placements.compactMap { p in Self.end(of: p, in: track).map { (p.id, p.start, $0) } }
-        let run = Self.run(containing: placement.id, spans: spans, slack: 0)
-        guard run.count >= 2 else { return nil }
-        for (id, start, stop) in spans where run.contains(id) {
-            guard let folder = track.takeGroup(holding: id.rawValue) else { continue }
-            guard TakeComp.chosen(id.rawValue, in: folder.comp) == [start..<stop] else { return nil }
-        }
-        return .consolidatePlacements(track: track.id, run, clip: ClipID())
+        joinableRuns(in: track).first { $0.contains(placement.id) }.map { .consolidatePlacements(track: track.id, $0, clip: ClipID()) }
+    }
+
+    /// Every placement `consolidated` joins with others: worked out once for a lane, as each of its
+    /// blocks asks — a long loop take lies there as hundreds of clips.
+    public static func joinable(in track: Track) -> Set<PlacementID> {
+        Set(joinableRuns(in: track).joined())
+    }
+
+    private static func joinableRuns(in track: Track) -> [[PlacementID]] {
+        let lengths = Dictionary(track.clips.lazy.map { ($0.id, $0.length) }, uniquingKeysWith: { first, _ in first })
+        let spans: [(PlacementID, Tick, Tick)] = track.placements.compactMap { p in lengths[p.clip].map { (p.id, p.start, p.start + $0) } }
+        return runs(of: spans, slack: 0).filter { run in
+            guard run.count >= 2, let first = run.first else { return false }
+            return (try? track.takeGroups(joining: run.map { ($0.0.rawValue, $0.1..<$0.2) }, into: first.0.rawValue, asOneClip: true)) != nil
+        }.map { $0.map(\.0) }
     }
 
     /// The command that joins the audio region with the pieces it continues or that continue it —
-    /// only when that needs no render (`Project.joinedWithoutRendering`). Nil otherwise.
+    /// only when that needs no render (`Project.joinedWithoutRendering`) and changes nothing that is
+    /// heard of its takes. Nil otherwise.
     public static func consolidated(_ region: AudioRegion, in track: Track, project: Project) -> Command? {
-        let spans: [(RegionID, Tick, Tick)] = track.regions.compactMap { r in Self.end(of: r, in: project).map { (r.id, r.start, $0) } }
-        // A split's end can round a tick short of where the next piece starts.
-        let run = Self.run(containing: region.id, spans: spans, slack: 1)
-        let pieces = track.regions.filter { run.contains($0.id) }
-        guard run.count >= 2, project.joinedWithoutRendering(pieces) != nil else { return nil }
-        return .consolidateRegions(track: track.id, run)
+        joinableRuns(in: track, project: project).first { $0.contains(region.id) }.map { .consolidateRegions(track: track.id, $0) }
     }
 
-    /// The ids of the spans connected to `id` by touching or overlapping (within `slack` ticks), in
-    /// order of start.
-    static func run<ID: Equatable>(containing id: ID, spans: [(ID, Tick, Tick)], slack: Tick) -> [ID] {
-        var group: [ID] = []
+    /// Every audio region `consolidated` joins with others, worked out once for a lane.
+    public static func joinable(in track: Track, project: Project) -> Set<RegionID> {
+        Set(joinableRuns(in: track, project: project).joined())
+    }
+
+    private static func joinableRuns(in track: Track, project: Project) -> [[RegionID]] {
+        let spans: [(RegionID, Tick, Tick)] = track.regions.compactMap { r in end(of: r, in: project).map { (r.id, r.start, $0) } }
+        let regions = Dictionary(track.regions.lazy.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        // A split's end can round a tick short of where the next piece starts.
+        return runs(of: spans, slack: 1).filter { run in
+            guard run.count >= 2, let joined = project.joinedWithoutRendering(run.compactMap { regions[$0.0] }) else { return false }
+            return (try? track.takeGroups(joining: run.map { ($0.0.rawValue, $0.1..<Swift.max($0.1, $0.2)) },
+                                          into: joined.id.rawValue, asOneClip: false)) != nil
+        }.map { $0.map(\.0) }
+    }
+
+    /// The spans in runs connected by touching or overlapping (within `slack` ticks), each in order
+    /// of start.
+    static func runs<ID>(of spans: [(ID, Tick, Tick)], slack: Tick) -> [[(ID, Tick, Tick)]] {
+        var result: [[(ID, Tick, Tick)]] = []
         var reach: Tick = .min
-        for (spanID, start, stop) in spans.sorted(by: { $0.1 < $1.1 }) {
-            if group.isEmpty || start > reach + slack {
-                if group.contains(id) { return group }
-                group = []
-                reach = stop
+        for span in spans.sorted(by: { $0.1 < $1.1 }) {
+            if result.isEmpty || span.1 > reach + slack {
+                result.append([span])
+                reach = span.2
+            } else {
+                result[result.count - 1].append(span)
+                reach = Swift.max(reach, span.2)
             }
-            group.append(spanID)
-            reach = Swift.max(reach, stop)
         }
-        return group.contains(id) ? group : []
+        return result
     }
 }
 

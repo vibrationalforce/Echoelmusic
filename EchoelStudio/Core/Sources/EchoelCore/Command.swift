@@ -1297,12 +1297,15 @@ extension Command {
             }
             let merged = Self.consolidated(parts, id: clipID, name: first.clip.name)
             try Self.validateLength(merged.length)
+            let folders = try track.takeGroups(joining: parts.map { ($0.placement.id.rawValue, $0.placement.start..<($0.placement.start + $0.clip.length)) },
+                                               into: first.placement.id.rawValue, asOneClip: true)
             let sources = parts.map { $0.clip.id }
             let at = track.clips.firstIndex { sources.contains($0.id) } ?? track.clips.count
             track.placements.removeAll { chosen.contains($0.id) && $0.id != first.placement.id }
             if let p = track.placementIndex(first.placement.id) { track.placements[p].clip = clipID }
             track.clips.insert(merged, at: at)
             for source in Set(sources) { track.removeClipIfUnused(source) }
+            track.takeGroups = folders
             project.tracks[t] = track
 
         case let .makePlacementUnique(trackID, id, clipID):
@@ -1429,8 +1432,18 @@ extension Command {
                                                 reason: "only consecutive parts of one file with matching settings and colour grades can join without rendering")
             }
             let chosen = Set(ids)
-            project.tracks[t].regions.removeAll { chosen.contains($0.id) && $0.id != joined.id }
-            if let r = project.tracks[t].regionIndex(joined.id) { project.tracks[t].regions[r] = joined }
+            var track = project.tracks[t]
+            let parts = regions.map { region -> (id: UUID, span: Range<Tick>) in
+                (region.id.rawValue, region.start..<Swift.max(region.start, Arranging.end(of: region, in: project) ?? region.start))
+            }
+            track.takeGroups = try track.takeGroups(joining: parts, into: joined.id.rawValue, asOneClip: false)
+            track.regions.removeAll { chosen.contains($0.id) && $0.id != joined.id }
+            if let r = track.regionIndex(joined.id) { track.regions[r] = joined }
+            project.tracks[t] = track
+            // The whole can end a tick after its last part did.
+            if let stop = parts.map(\.span.upperBound).max(), stop > joined.start {
+                project.followTakeEdges(Project.TakeEdges(spans: [t: [joined.id.rawValue: joined.start..<stop]]))
+            }
 
         case let .setRegionFades(trackID, id, fadeIn, fadeOut, fadeInCurve, fadeOutCurve):
             let t = try project.requireTrack(trackID)

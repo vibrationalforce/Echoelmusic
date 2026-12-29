@@ -399,6 +399,53 @@ extension Track {
         try Project.validateTakeGroups(of: track)
         self = track
     }
+
+    /// The track's folders once `parts` are joined into one, `kept` (Consolidate). A folder that holds
+    /// further takes goes on, with the joined part in the lane of the first of them, heard where they
+    /// were: left out, it would leave a folder of rejected takes, and the last of those would sound
+    /// again. `asOneClip`: their notes become one list, so a take of them that is not heard whole would
+    /// sound where it was silent. Throws where joining would change what is heard.
+    func takeGroups(joining parts: [(id: UUID, span: Range<Tick>)], into kept: UUID, asOneClip: Bool) throws -> [TakeGroup] {
+        let ids = Set(parts.map(\.id))
+        let goingOn = takeGroups.indices.filter { g in
+            let takes = takeGroups[g].takes
+            return takes.contains(where: ids.contains) && !takes.allSatisfy(ids.contains)
+        }
+        guard goingOn.count <= 1 else {
+            throw Project.invalid("takes", "the parts are takes of two folders. Unfold the takes of one of them first.")
+        }
+        var heard: [Range<Tick>] = [], areWhole = true
+        for part in parts where !part.span.isEmpty {
+            guard let folder = takeGroup(holding: part.id) else {
+                heard.append(part.span)
+                continue
+            }
+            let chosen = TakeComp.chosen(part.id, in: folder.comp, within: part.span)
+            areWhole = areWhole && chosen == [part.span]
+            heard += chosen
+        }
+        guard areWhole || (!asOneClip && !goingOn.isEmpty) else {
+            throw Project.invalid("takes", "a take of them is not heard whole. Use the whole take, or unfold the takes, first.")
+        }
+        guard let g = goingOn.first, let lane = takeGroups[g].takes.firstIndex(where: ids.contains) else { return takeGroups }
+        // A split's end can round a tick short of where the next part starts: no gap.
+        var stretches: [Range<Tick>] = []
+        for next in heard.sorted(by: { $0.lowerBound < $1.lowerBound }) {
+            if let last = stretches.last, next.lowerBound <= last.upperBound + 1 {
+                stretches[stretches.count - 1] = last.lowerBound..<Swift.max(last.upperBound, next.upperBound)
+            } else {
+                stretches.append(next)
+            }
+        }
+        var groups = takeGroups
+        groups[g].takes[lane] = kept
+        for i in groups.indices {
+            groups[i].takes = groups[i].takes.enumerated().filter { (i == g && $0.offset == lane) || !ids.contains($0.element) }.map(\.element)
+            groups[i].comp.removeAll { ids.contains($0.take) }
+        }
+        groups.choose(kept, in: g, over: stretches)
+        return groups.filter { !$0.takes.isEmpty }
+    }
 }
 
 extension Project {

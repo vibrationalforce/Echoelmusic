@@ -1080,23 +1080,25 @@ private struct ArrangeLane: View {
     }
 
     @ViewBuilder private var placementBlocks: some View {
-        let loopEnds = Arranging.loopEnds(in: track)
+        let loopEnds = Arranging.loopEnds(in: track), joinable = Arranging.joinable(in: track)
         ForEach(track.placements) { placement in
             if let clip = track.clips.first(where: { $0.id == placement.clip }) {
                 PlacementBlock(track: track, placement: placement, clip: clip, meter: meter,
                                pointsPerBar: pointsPerBar, open: open, hits: hits,
-                               endsLoop: loopEnds.contains(placement.id))
+                               endsLoop: loopEnds.contains(placement.id), joins: joinable.contains(placement.id))
             }
         }
     }
 
     @ViewBuilder private var regionBlocks: some View {
+        let joinable = Arranging.joinable(in: track, project: project)
         ForEach(track.regions) { region in
             if let file = project.mediaFile(region.media), let stop = Arranging.end(of: region, in: project) {
                 RegionBlock(track: track, region: region, file: file, length: stop - region.start,
                             meter: meter, pointsPerBar: pointsPerBar, hits: hits,
                             ownHits: file.kind == .video
-                                ? Hits.hits(of: region, in: project, file: files[region.media] ?? .none) : [])
+                                ? Hits.hits(of: region, in: project, file: files[region.media] ?? .none) : [],
+                            joins: joinable.contains(region.id))
             }
         }
     }
@@ -1205,6 +1207,8 @@ private struct PlacementBlock: View {
     let hits: [Tick]
     /// Whether this placement is the last of its loop, where the loop grip sits (`Arranging.loopEnds`).
     let endsLoop: Bool
+    /// Whether Consolidate joins it with others (`Arranging.joinable`).
+    let joins: Bool
 
     @State private var dragX: CGFloat = 0
     /// An edge drag in progress, as the edge shows on the magnet's line (2026-11-19).
@@ -1498,7 +1502,7 @@ private struct PlacementBlock: View {
             Button("Make Unique", systemImage: "link.badge.plus") { makeUnique() }
         }
         Button("Split at Playhead", systemImage: "scissors") { splitAtPlayhead() }
-        if Arranging.consolidated(placement, in: track) != nil {
+        if joins {
             Button("Consolidate", systemImage: "rectangle.compress.vertical") { consolidate() }
         }
         Button("Rename Clip…", systemImage: "pencil") { router.sheet = .rename(.clip(clip.id)) }
@@ -1656,6 +1660,8 @@ private struct RegionBlock: View {
     /// Every hit the song's video shows, and — for a video part — the hits it shows itself (CUT).
     let hits: [Tick]
     let ownHits: [Hits.Hit]
+    /// Whether Consolidate joins it with others (`Arranging.joinable`).
+    let joins: Bool
 
     @State private var dragX: CGFloat = 0
     /// Live drag of the left and right edge, in points, until the finger lifts.
@@ -1700,12 +1706,9 @@ private struct RegionBlock: View {
     private var nextHit: Tick? { file.kind == .audio ? Hits.next(after: region.start, in: hits) : nil }
 
     var body: some View {
-        // Asked once for the hold menu and VoiceOver: it looks at every region of the track.
-        let joins = Arranging.consolidated(region, in: track, project: store.project) != nil
         // A tap opens the region's settings, which were only behind a hold (hidden-features audit
         // 2026-11-20, #1). The hold menu stays.
-        accessible(block.onTapGesture { if !contacts.blocksEdits { openSettings() } }.contextMenu { menu(joins: joins) },
-                   joins: joins)
+        accessible(block.onTapGesture { if !contacts.blocksEdits { openSettings() } }.contextMenu { menu })
             .onChange(of: contacts.blocksEdits) { _, blocked in
                 if blocked { dragX = 0; trimLeft = 0; trimRight = 0; fadeDrag = nil }
             }
@@ -1870,13 +1873,13 @@ private struct RegionBlock: View {
     }
 
     /// The hold menu, apart from the block so each expression stays small enough to type-check.
-    @ViewBuilder private func menu(joins: Bool) -> some View {
+    @ViewBuilder private var menu: some View {
         placeActions
         SnapPicker(snap: $snap)
         if !hits.isEmpty {
             Toggle("Snap to Hits", systemImage: "scope", isOn: $snapsToHits)
         }
-        partActions(joins: joins)
+        partActions
     }
 
     /// Its bars as the loop, and its start on the next hit of the song's video.
@@ -1889,7 +1892,7 @@ private struct RegionBlock: View {
 
     /// What this part can do: a video part has no fades, an audio region no color. One list, for
     /// the hold menu and for VoiceOver.
-    @ViewBuilder private func partActions(joins: Bool) -> some View {
+    @ViewBuilder private var partActions: some View {
         switch file.kind {
         case .audio:
             Button("Fades, Gain & Warp…", systemImage: "slider.horizontal.below.rectangle") { openSettings() }
@@ -1942,7 +1945,7 @@ private struct RegionBlock: View {
 
     /// VoiceOver's region: one element, its label, the tap, and every action the hold menu and the
     /// grips offer. Split in groups so each chain stays small enough to type-check.
-    private func accessible(_ view: some View, joins: Bool) -> some View {
+    private func accessible(_ view: some View) -> some View {
         let element = view
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(spokenLabel)
@@ -1951,7 +1954,7 @@ private struct RegionBlock: View {
             .accessibilityAction { openSettings() }
             .accessibilityActions {
                 placeActions
-                partActions(joins: joins)
+                partActions
             }
         return fadeActions(trimActions(moveActions(element)))
     }
