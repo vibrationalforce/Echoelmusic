@@ -426,6 +426,96 @@ final class TakeCompTests: XCTestCase {
         XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(p)), p)
     }
 
+    /// However the takes of a track fall, one of them is heard at a place, never two: a new take
+    /// alone over its whole span, a chosen one alone over its stretch, and nothing else changes.
+    /// Every take that lies over another is in a folder, so it has a lane and can be chosen.
+    /// More takes than two folders hold, on both kinds of track: all over one bar, one or two bars
+    /// long over three, and up to four bars long over four.
+    func testOneTakeIsHeardAtAPlaceHoweverManyAreRecordedOverIt() throws {
+        let bar: Tick = 3_840
+        for kind in [TrackKind.audio, .instrument] {
+            for (round, (bars, longest)) in [(1, 1), (3, 2), (4, 4)].enumerated() {
+                var seed = UInt64(20_261_229 + round)
+                func next(_ range: ClosedRange<Int>) -> Int {
+                    seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+                    return range.lowerBound + Int((seed >> 33) % UInt64(range.count))
+                }
+                var p = Project(tempo: 120)
+                let track = TrackID()
+                try Command.addTrack(id: track, name: "Takes", kind: kind, index: nil).apply(to: &p)
+                /// Which take is heard in each bar, by its number; two in one bar is the fault.
+                func heard() throws -> [[Int]] {
+                    let held = try XCTUnwrap(p.track(track))
+                    var result = [[Int]](repeating: [], count: bars)
+                    if kind == .audio {
+                        for region in held.playedRegions(in: p) {
+                            let stop = Arranging.end(of: region, in: p) ?? region.start
+                            for b in 0..<bars where region.start <= Tick(b) * bar + bar / 2 && stop > Tick(b) * bar + bar / 2 {
+                                result[b].append(try XCTUnwrap(Int(try XCTUnwrap(p.mediaFile(region.media)).name)))
+                            }
+                        }
+                    } else {
+                        // Each take strikes one key a bar, its number told by key and velocity.
+                        for event in PlaybackPlan(compiling: p).tracks[0].events {
+                            if case let .noteOn(velocity) = event.kind {
+                                result[Int(event.tick / bar)].append(Int(event.pitch) * 100 + Int(velocity) - 1)
+                            }
+                        }
+                    }
+                    return result
+                }
+                var spans: [(id: UUID, bars: Range<Int>)] = []
+                var now = try heard()
+                for take in 0..<140 {
+                    let length = next(1...longest), start = next(0...(bars - length))
+                    let id: UUID
+                    if kind == .audio {
+                        let region = RegionID()
+                        id = region.rawValue
+                        let file = MediaFile(name: "\(take)", path: "Media/\(take).wav", frameCount: length * 96_000, sampleRate: 48_000)
+                        try Command.addMedia(file).apply(to: &p)
+                        try Command.placeAudio(track: track, id: region, media: file.id, start: Tick(start) * bar).apply(to: &p)
+                    } else {
+                        let clip = ClipID(), placement = PlacementID()
+                        id = placement.rawValue
+                        try Command.createClip(track: track, id: clip, name: "\(take)", length: Tick(length) * bar).apply(to: &p)
+                        try Command.addNotes(clip, (0..<length).map {
+                            Note(pitch: take / 100, velocity: take % 100 + 1, start: Tick($0) * bar + 960, length: 480)
+                        }).apply(to: &p)
+                        try Command.placeClip(track: track, id: placement, clip: clip, start: Tick(start) * bar).apply(to: &p)
+                    }
+                    try Command.foldTake(track: track, take: id, group: TakeGroupID()).apply(to: &p)
+                    spans.append((id, start..<(start + length)))
+                    var before = now
+                    now = try heard()
+                    for b in 0..<bars {
+                        XCTAssertEqual(now[b], (start..<(start + length)).contains(b) ? [take] : before[b],
+                                       "\(kind), round \(round), take \(take) recorded, bar \(b)")
+                    }
+                    let held = try XCTUnwrap(p.track(track))
+                    for (number, one) in spans.enumerated() where held.takeGroup(holding: one.id) == nil {
+                        XCTAssertFalse(spans.contains { $0.id != one.id && $0.bars.overlaps(one.bars) },
+                                       "\(kind), round \(round): take \(number) lies over another and has no lane, after \(take)")
+                    }
+                    // Now and then the musician chooses another take, for a stretch of whole bars.
+                    guard take % 5 == 4 else { continue }
+                    let number = next(0...take), one = spans[number]
+                    guard let folder = held.takeGroup(holding: one.id) else { continue }
+                    let from = next(one.bars.lowerBound...(one.bars.upperBound - 1)), to = next((from + 1)...one.bars.upperBound)
+                    try Command.compTake(track: track, group: folder.id, take: one.id, start: Tick(from) * bar, end: Tick(to) * bar)
+                        .apply(to: &p)
+                    before = now
+                    now = try heard()
+                    for b in 0..<bars {
+                        XCTAssertEqual(now[b], (from..<to).contains(b) ? [number] : before[b],
+                                       "\(kind), round \(round), take \(number) chosen after \(take), bar \(b)")
+                    }
+                }
+                XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(p)), p)
+            }
+        }
+    }
+
     /// A track whose folder over bar 1 holds as many takes as one can, the last one chosen.
     private func fullFolder() throws -> (project: Project, track: TrackID, last: RegionID) {
         var p = Project(tempo: 120)
@@ -454,8 +544,10 @@ final class TakeCompTests: XCTestCase {
         }
     }
 
-    func testATakeRecordedOverAFullFolderStaysBesideItAndSoundsAlone() throws {
-        var (p, track, _) = try fullFolder()
+    /// The folder over bar 1 is full: the next take opens a further one with the take it was
+    /// recorded over, so each of them has a lane. The older take goes on where the new one ends.
+    func testATakeRecordedOverAFullFolderOpensAFurtherFolderAndSoundsAlone() throws {
+        var (p, track, last) = try fullFolder()
         for takes in 1...3 {
             let region = RegionID()
             try Command.placeAudio(track: track, id: region, media: second.id, start: 0).apply(to: &p)
@@ -463,26 +555,34 @@ final class TakeCompTests: XCTestCase {
             try Command.foldTake(track: track, take: region.rawValue, group: TakeGroupID()).apply(to: &p)
             let vocal = try XCTUnwrap(p.track(track))
             let played = vocal.playedRegions(in: p)
-            XCTAssertEqual(played.filter { $0.start < 1_920 }.map(\.media), [second.id], "over its half bar the new take alone")
-            XCTAssertEqual(played.filter { $0.start >= 1_920 - 20 && $0.media == first.id }.count, 1, "then the folder goes on")
+            // The older take rises over the 10 ms of the cut, so it starts up to 20 ticks before it.
+            XCTAssertEqual(played.filter { $0.start < 1_920 - 20 }.map(\.media), [second.id], "over its half bar the new take alone")
+            XCTAssertEqual(played.filter { $0.start >= 1_920 - 20 }.map(\.media), [first.id], "then the take before it goes on")
             XCTAssertEqual(vocal.regions.count, TakeGroup.maximumTakes + takes)
-            XCTAssertEqual(vocal.takeGroups.map(\.takes.count), takes == 1 ? [64] : [64, takes])
+            XCTAssertEqual(vocal.takeGroups.map(\.takes.count), [63, 1 + takes])
+            XCTAssertEqual(vocal.takeGroups.last?.takes.first, last.rawValue)
+            XCTAssertEqual(vocal.takeGroups.last?.takes.last, region.rawValue)
+            XCTAssertEqual(Set(vocal.takeGroups.flatMap(\.takes)), Set(vocal.regions.map(\.id.rawValue)), "every take has its lane")
             XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(p)), p)
         }
     }
 
+    /// A folder with one place left and two loose parts over the same bar: the new take cannot
+    /// join it with both, so all three share a further folder and the new take is heard alone.
     func testClipsTakenBesideANearlyFullFolderNeverOverfillIt() throws {
         var (p, track, last) = try fullFolder()
         try Command.removeRegion(track: track, last).apply(to: &p)
-        for _ in 0..<2 { // two plain parts over the same bar, placed by hand
-            try Command.placeAudio(track: track, id: RegionID(), media: first.id, start: 0).apply(to: &p)
+        let loose = [RegionID(), RegionID()]
+        for part in loose { // two plain parts over the same bar, placed by hand
+            try Command.placeAudio(track: track, id: part, media: first.id, start: 0).apply(to: &p)
         }
         let new = RegionID()
         try Command.placeAudio(track: track, id: new, media: second.id, start: 0).apply(to: &p)
         try Command.foldTake(track: track, take: new.rawValue, group: TakeGroupID()).apply(to: &p)
-        let folder = try XCTUnwrap(p.track(track)?.takeGroup(holding: new.rawValue))
-        XCTAssertEqual(folder.takes.count, TakeGroup.maximumTakes)
-        XCTAssertEqual(folder.takes.last, new.rawValue)
+        let vocal = try XCTUnwrap(p.track(track))
+        XCTAssertEqual(vocal.takeGroups.map(\.takes.count), [TakeGroup.maximumTakes - 1, 3])
+        XCTAssertEqual(vocal.takeGroup(holding: new.rawValue)?.takes, (loose + [new]).map(\.rawValue))
+        XCTAssertEqual(vocal.playedRegions(in: p).map(\.id), [new], "heard alone")
         XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(p)), p)
     }
 

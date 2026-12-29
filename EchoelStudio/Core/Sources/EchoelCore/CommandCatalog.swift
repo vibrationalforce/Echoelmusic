@@ -706,7 +706,7 @@ public enum CommandCatalog {
                                summary: "Stacks a take (an audio region, or a placed clip on an instrument track) with the takes it overlaps as lanes of one take folder; it sounds over its whole span. Nothing to fold with changes nothing.",
                                parameters: [P("track", .trackID, "The audio or instrument track."),
                                             P("take", .string, "The region's or placement's identifier."),
-                                            P("group", .string, "Identifier for a new folder, used when the take overlaps none.")])
+                                            P("group", .string, "Identifier for a new folder, used when the take overlaps none, or only full ones.")])
         case .compTake:
             return CommandSpec(name: "take.comp", title: "Choose Take",
                                summary: "Chooses which take of a folder sounds over a stretch of the timeline. The takes stay as recorded; at a cut between two takes they cross over in 10 ms.",

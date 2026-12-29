@@ -206,8 +206,8 @@ public enum LoopRecording {
     }
 
     /// One Store transaction for files recorded on the same input clock. Every pass is kept, at its
-    /// original sample offset: a pass the take folder over the loop has no room for stays in the
-    /// song beside it (`foldTake`), in a further folder with the passes after it.
+    /// original sample offset: where the take folder over the loop is full, the next pass opens a
+    /// further one with the pass before it (`foldTake`).
     public static func audioCommands(_ passes: [AudioPass], tracks: [(track: TrackID, media: MediaFile)],
                                      in project: Project) -> [Command] {
         guard !passes.isEmpty else { return [] }
@@ -597,7 +597,7 @@ public enum LoopRecording {
 
     /// One transaction even when Undo or deletion removed the armed instrument during the take.
     /// Never reuse a deleted ID or attach a take to an unrelated track at its old index. Every
-    /// pass is kept, as for audio: one a full take folder has no room for stays beside it.
+    /// pass is kept, as for audio.
     public static func midiCommands(_ passes: [MIDIPass], track: TrackID, in project: Project) -> [Command] {
         guard !passes.isEmpty else { return [] }
         if let held = project.track(track), held.kind == .instrument {
