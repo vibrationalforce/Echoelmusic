@@ -224,6 +224,28 @@ final class TakesAcrossFoldersTests: XCTestCase {
         }
     }
 
+    /// The lanes under a track: every take once, oldest first, numbered from 1 through all its
+    /// folders. "Take 7" is one take, for the eye and for VoiceOver.
+    func testTheLanesOfAllFoldersAreNumberedThrough() throws {
+        for kind in Self.kinds {
+            var s = try Takes(kind)
+            XCTAssertEqual(try s.held().takeLanes, [])
+            try s.record(0..<1)
+            XCTAssertEqual(try s.held().takeLanes, [], "a single part is no take yet")
+            for _ in 1..<70 { try s.record(0..<1) }
+            XCTAssertEqual(try s.folders().count, 2, "more takes than one folder holds")
+            var lanes = try s.held().takeLanes
+            XCTAssertEqual(lanes.map(\.number), Array(1...70), "\(kind)")
+            XCTAssertEqual(lanes.map(\.take), s.ids, "\(kind)")
+            for lane in lanes { XCTAssertEqual(try s.held().takeGroup(holding: lane.take)?.id, lane.group) }
+
+            try s.remove(3)
+            lanes = try s.held().takeLanes
+            XCTAssertEqual(lanes.map(\.number), Array(1...69), "\(kind): no gap where one was removed")
+            XCTAssertEqual(lanes.map(\.take), s.ids.enumerated().filter { $0.offset != 3 }.map(\.element), "\(kind)")
+        }
+    }
+
     /// One command can thin out two folders at once: a file deleted takes every take cut from it
     /// along. The two takes left over lie over one another, so they are one folder.
     func testTwoTakesLeftAloneOverOnePlaceShareAFolder() throws {

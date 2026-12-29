@@ -166,7 +166,7 @@ struct ArrangeView: View {
                 }
             ForEach(project.tracks) { track in
                 trackName(track, showsHits: !hits.isEmpty)
-                ForEach(TakeLanes.rows(of: track)) { row in TakeLaneName(row: row) }
+                ForEach(track.takeLanes) { row in TakeLaneName(row: row) }
                 ForEach(Self.lanes(of: .track(track.id), in: project), id: \.target) { lane in
                     AutomationName(lane: lane)
                 }
@@ -202,7 +202,7 @@ struct ArrangeView: View {
                     ArrangeLane(track: track, project: project, pointsPerBar: pointsPerBar,
                                 open: open, importAudio: importAudio, files: files, hits: hits)
                         .frame(width: laneWidth, height: rowHeight(project))
-                    ForEach(TakeLanes.rows(of: track)) { row in
+                    ForEach(track.takeLanes) { row in
                         TakeLane(track: track, project: project, row: row, pointsPerBar: pointsPerBar)
                             .frame(width: laneWidth, height: TakeLanes.rowHeight * canvas.scale.y)
                     }
@@ -470,7 +470,7 @@ extension ArrangeView {
         guard !project.tracks.isEmpty, visible.isFinite, visible > 0 else { return base }
         var fixed = headerHeight + Theme.Size.touch
         for track in project.tracks {
-            fixed += CGFloat(TakeLanes.rows(of: track).count) * TakeLanes.rowHeight
+            fixed += CGFloat(track.takeLanes.count) * TakeLanes.rowHeight
             fixed += CGFloat(lanes(of: .track(track.id), in: project).count
                              + (showsModulation ? routes(of: .track(track.id), in: project).count : 0)) * base
         }

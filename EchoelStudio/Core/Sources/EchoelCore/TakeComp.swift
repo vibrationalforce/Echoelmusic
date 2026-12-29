@@ -44,6 +44,14 @@ public struct CompSegment: Codable, Equatable, Hashable, Sendable {
     var range: Range<Tick> { start..<end }
 }
 
+/// One take's lane under its track: the folder it is in, and its number on the track from 1.
+public struct TakeLaneRow: Hashable, Sendable, Identifiable {
+    public let group: TakeGroupID
+    public let take: UUID
+    public let number: Int
+    public var id: UUID { take }
+}
+
 public enum TakeComp {
     /// Half the crossfade at a cut between two takes: 5 ms either side, so the outgoing take falls
     /// and the incoming one rises over 10 ms around the cut — short enough not to smear an attack,
@@ -154,6 +162,13 @@ extension Track {
 
     public func takeGroupIndex(_ id: TakeGroupID) -> Int? {
         takeGroups.firstIndex { $0.id == id }
+    }
+
+    /// A lane for every take, folder after folder, oldest on top. Numbered on from folder to
+    /// folder, so no two lanes of the track share a name.
+    public var takeLanes: [TakeLaneRow] {
+        let takes = takeGroups.flatMap { group in group.takes.map { (group: group.id, take: $0) } }
+        return takes.enumerated().map { TakeLaneRow(group: $0.element.group, take: $0.element.take, number: $0.offset + 1) }
     }
 
     /// The folder `take` is in, if any.

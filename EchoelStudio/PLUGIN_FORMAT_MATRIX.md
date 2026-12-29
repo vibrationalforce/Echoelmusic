@@ -4,7 +4,7 @@
 
 Audit: 2026-12-29. Combined source before ledger refresh: `acb2fb9bc21abaa2029485c94a1aae71ce22157e`. Feature snapshot: 2026-12-22.
 
-Rechecked the arrangement and document controls after a refused edit is said each time. Only source locations moved.
+Rechecked the take lanes after their list moved into Core. Only source locations moved.
 
 **Coverage:** 196 existing actions in 42 domains; 4 instruments, 40 effects and one legacy AU identity. All actions mapped exactly once to a primary target family.
 

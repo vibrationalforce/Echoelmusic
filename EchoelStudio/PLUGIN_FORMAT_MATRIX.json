@@ -3,11 +3,11 @@
   "audit_date": "2026-12-29",
   "source": {
     "commit": "acb2fb9bc21abaa2029485c94a1aae71ce22157e",
-    "feature_matrix_blob": "f1459fcf799b45f38f4a4f52a6320220c63ea1c5",
+    "feature_matrix_blob": "0fb248171d68a8ac924571f94871739f6c8dbfdd",
     "auv3_plist_blob": "71a54dfef83b567f00532d0d1df958fa158745b5",
     "feature_snapshot": "2026-12-22"
   },
-  "note": "Rechecked the arrangement and document controls after a refused edit is said each time. Only source locations moved.",
+  "note": "Rechecked the take lanes after their list moved into Core. Only source locations moved.",
   "formats": [
     {
       "id": "AUv3",
