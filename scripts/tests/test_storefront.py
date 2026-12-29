@@ -43,6 +43,14 @@ class StorefrontTests(unittest.TestCase):
         self.assertNotIn('USD 10', result)
         self.assertNotIn('Request free access', result)
 
+    def test_no_null_review_or_audio_as_app(self):
+        for key in ('approval_evidence', 'fulfilment_evidence', 'release_evidence'):
+            for ref in ('0' * 40, None, 123):
+                with self.subTest(key=key, ref=ref), self.assertRaises(ValueError):
+                    sf.render(HOME, dict(BASE, **{key: ref}))
+        with self.assertRaises(ValueError):
+            sf.render(HOME, dict(BASE, kind='audio'))
+
     def test_missing_evidence_and_unreviewed_routes(self):
         for key in ('approval_evidence','fulfilment_evidence','release_evidence','price_label','licence','product'):
             with self.subTest(key), self.assertRaises(ValueError):

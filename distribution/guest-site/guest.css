@@ -1,0 +1,44 @@
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+:root { background: black; color: #e0e0e0; color-scheme: dark; font: 1.0625rem/1.53 system-ui, sans-serif }
+body { margin: auto; max-width: 46rem; padding: 0 clamp(1rem, 5vw, 2rem) 2rem; overflow-wrap: anywhere }
+header, .buttons, .record { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem }
+header { padding: 1.25rem 0 }
+header strong { font-size: 1.25rem; letter-spacing: -.05em }
+#lang { margin-left: auto; padding: .5rem; border-color: transparent; text-decoration: underline; font-weight: 500 }
+.badge, .label { font-size: .79rem; letter-spacing: .12em; font-weight: 650 }
+.badge { border: 1px solid; padding: .1rem .37rem; border-radius: 4px }
+.record { background: #0e0e12; border: 1px solid #323235; border-radius: 12px; padding: clamp(1rem, 4vw, 1.7rem); gap: 1rem }
+svg { width: 30%; max-width: 11rem; flex-shrink: 0 }
+.record div { flex: 1; min-width: 0 }
+h1 { margin: .25rem 0; font-size: clamp(1.6rem, 5vw, 2.45rem); line-height: 1.15; letter-spacing: -.04em }
+h2 { font-size: 1.23rem; margin: 0 }
+section { padding: 1.3rem 0 }
+section + section + section { border-top: 1px solid #38383c }
+#size,.label,p { color: #bdbdc1 }
+#size { font-size: .9rem }
+#price { display: block; margin-top: .5rem; font-variant-numeric: tabular-nums }
+p { margin: .45rem 0 1rem }
+#status { font-weight: 550; color: #eee }
+#status[data-paid] { color: #4dd98c }
+button { min-height: 48px; color: inherit; background: transparent; border: 1px solid #888; border-radius: 8px; padding: .72rem 1rem; font: 600 .95rem/1.35 system-ui, sans-serif; cursor: pointer; max-width: 100% }
+button:hover { background: #1b1b1e }
+button:focus-visible { outline: 3px solid #fff; outline-offset: 4px }
+button:disabled { opacity: .7; cursor: wait }
+#start,#file,#pay { background: #e0e0e0; color: #000; border-color: #e0e0e0 }
+#start:hover,#file:hover,#pay:hover { background: #fff }
+#account { margin-top: 1.25rem }
+@media (max-width: 32rem) {
+  .buttons button, #link { width: 100% }
+  header { gap: .46rem }
+  .record { gap: .75rem }
+  svg { width: 23% }
+}
+
+fieldset { margin: 1rem 0; min-width: 0; padding: .8rem; border: 1px solid #666; border-radius: 8px }
+label { display: flex; align-items: flex-start; gap: .75rem; min-height: 48px; padding: .65rem 0; cursor: pointer }
+label:first-of-type { flex-wrap: wrap; align-items: center }
+select { min-height: 48px; padding: 0 .4rem; font: inherit; max-width: 100% }
+input[type=checkbox] { flex: 0 0 1.4rem; height: 1.4rem; margin: .15rem 0 }
+input:focus-visible, select:focus-visible { outline: 3px solid white; outline-offset: 3px }
+#pay:disabled { cursor: default }
