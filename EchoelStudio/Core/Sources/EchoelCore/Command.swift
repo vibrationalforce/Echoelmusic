@@ -208,7 +208,8 @@ public enum Command: Codable, Equatable, Sendable {
     /// the takes it overlaps: into the folder one of them is in, else into a new folder `group`.
     /// The take sounds over its whole span from then on. Nothing to fold with changes nothing.
     case foldTake(track: TrackID, take: UUID, group: TakeGroupID)
-    /// The comp of folder `group`: take `take` sounds from `start` to `end` (ticks).
+    /// The comp of folder `group`: take `take` sounds from `start` to `end` (ticks), and alone —
+    /// what another folder of the track chose there falls silent.
     case compTake(track: TrackID, group: TakeGroupID, take: UUID, start: Tick, end: Tick)
     /// Unfolds folder `group`: its takes stay as plain regions or placements and all sound.
     case removeTakeGroup(track: TrackID, TakeGroupID)

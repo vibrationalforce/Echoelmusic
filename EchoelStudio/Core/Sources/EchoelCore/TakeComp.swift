@@ -394,7 +394,10 @@ extension Project {
         tracks[t] = track
     }
 
-    /// `compTake`: take `take` of folder `group` sounds over `start ..< end`.
+    /// `compTake`: take `take` of folder `group` sounds over `start ..< end`, and alone: what any
+    /// other folder of the track chose there falls silent under it, as under a new take
+    /// (`foldTake`). Two folders lie over one place after a run over both, or after a loop take of
+    /// more passes than one folder holds.
     mutating func compTake(_ take: UUID, in group: TakeGroupID, on trackID: TrackID, from start: Tick, to end: Tick) throws {
         let t = try requireTrack(trackID)
         var track = tracks[t]
@@ -409,6 +412,9 @@ extension Project {
             throw Self.invalid("take", "the selection must stay within the take")
         }
         track.takeGroups[g].comp = TakeComp.painting(track.takeGroups[g].comp, take: take, from: start, to: end)
+        for other in track.takeGroups.indices where other != g {
+            track.takeGroups[other].comp = TakeComp.clearing(track.takeGroups[other].comp, from: start, to: end)
+        }
         try Self.validateTakeGroups(of: track)
         tracks[t] = track
     }

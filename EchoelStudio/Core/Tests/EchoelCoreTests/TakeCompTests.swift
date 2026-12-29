@@ -356,6 +356,76 @@ final class TakeCompTests: XCTestCase {
         XCTAssertEqual(p.track(track)?.takeGroups.map(\.takes.count), [3, 2], "no take is lost")
     }
 
+    /// Two folders can lie over one place: a run recorded over two folders joins the first, and a
+    /// long loop take goes on in a further folder when one is full. A take chosen in one of them
+    /// sounds alone over its stretch. What the other folder chose there falls silent, as it does
+    /// under a new take, and sounds again when it is chosen again.
+    func testATakeChosenInOneFolderIsHeardAloneOverItsStretch() throws {
+        var p = Project(tempo: 120)
+        let track = TrackID()
+        let run = MediaFile(name: "Run", path: "Media/run.wav", frameCount: 192_000, sampleRate: 48_000)
+        try Command.addTrack(id: track, name: "Vocal", kind: .audio, index: nil).apply(to: &p)
+        for file in [first, second, run] { try Command.addMedia(file).apply(to: &p) }
+        var takes: [RegionID] = []
+        for (file, start) in [(first, 0), (second, 0), (first, 3_840), (second, 3_840), (run, 0)] as [(MediaFile, Tick)] {
+            let region = RegionID()
+            takes.append(region)
+            try Command.placeAudio(track: track, id: region, media: file.id, start: start).apply(to: &p)
+            try Command.foldTake(track: track, take: region.rawValue, group: TakeGroupID()).apply(to: &p)
+        }
+        let folders = try XCTUnwrap(p.track(track)).takeGroups
+        XCTAssertEqual(folders.map(\.takes.count), [3, 2])
+        /// The files heard at `tick`, by the regions the track plays.
+        func heard(at tick: Tick) throws -> [MediaID] {
+            try XCTUnwrap(p.track(track)).playedRegions(in: p).filter { region in
+                region.start <= tick && (Arranging.end(of: region, in: p) ?? region.start) > tick
+            }.map(\.media)
+        }
+        XCTAssertEqual(try heard(at: 5_760), [run.id])
+        // Bar 2 from the second folder: its take alone, and the run goes on sounding in bar 1.
+        let before = p
+        try Command.compTake(track: track, group: folders[1].id, take: takes[3].rawValue, start: 3_840, end: 7_680).apply(to: &p)
+        XCTAssertEqual(try heard(at: 5_760), [second.id], "the run is silent under the take chosen in the other folder")
+        XCTAssertEqual(try heard(at: 1_920), [run.id], "outside the stretch nothing changes")
+        XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(p)), p)
+        // The run chosen again for bar 2: it alone.
+        try Command.compTake(track: track, group: folders[0].id, take: takes[4].rawValue, start: 3_840, end: 7_680).apply(to: &p)
+        XCTAssertEqual(try heard(at: 5_760), [run.id])
+        XCTAssertEqual(try heard(at: 1_920), [run.id])
+        XCTAssertEqual(try XCTUnwrap(p.track(track)).playedRegions(in: p).map(\.media), [run.id])
+        XCTAssertEqual(p.track(track)?.takeGroups.map(\.takes), before.track(track)?.takeGroups.map(\.takes), "no take is lost")
+    }
+
+    /// The same for takes played on an instrument: after a choice in one folder, the notes of
+    /// what another folder chose there are not struck.
+    func testAnInstrumentTakeChosenInOneFolderIsHeardAloneOverItsStretch() throws {
+        var p = Project(tempo: 120)
+        let track = TrackID()
+        try Command.addTrack(id: track, name: "Keys", kind: .instrument, index: nil).apply(to: &p)
+        var takes: [PlacementID] = []
+        // Two takes of bar 1, two of bar 2, then one run over both bars; each strikes its own key in each bar.
+        for (pitch, start, bars) in [(60, 0, 1), (61, 0, 1), (62, 3_840, 1), (63, 3_840, 1), (64, 0, 2)] as [(Int, Tick, Int)] {
+            let clip = ClipID(), placement = PlacementID()
+            takes.append(placement)
+            try Command.createClip(track: track, id: clip, name: "Take", length: Tick(bars) * 3_840).apply(to: &p)
+            try Command.addNotes(clip, (0..<bars).map { Note(pitch: pitch, start: Tick($0) * 3_840 + 960, length: 480) }).apply(to: &p)
+            try Command.placeClip(track: track, id: placement, clip: clip, start: start).apply(to: &p)
+            try Command.foldTake(track: track, take: placement.rawValue, group: TakeGroupID()).apply(to: &p)
+        }
+        let folders = try XCTUnwrap(p.track(track)).takeGroups
+        XCTAssertEqual(folders.map(\.takes.count), [3, 2])
+        /// The keys struck, in order.
+        func struck() -> [Int] {
+            PlaybackPlan(compiling: p).tracks[0].events.filter { if case .noteOn = $0.kind { true } else { false } }.map { Int($0.pitch) }
+        }
+        XCTAssertEqual(struck(), [64, 64])
+        try Command.compTake(track: track, group: folders[1].id, take: takes[3].rawValue, start: 3_840, end: 7_680).apply(to: &p)
+        XCTAssertEqual(struck(), [64, 63], "bar 2 strikes the chosen take alone")
+        try Command.compTake(track: track, group: folders[0].id, take: takes[4].rawValue, start: 3_840, end: 7_680).apply(to: &p)
+        XCTAssertEqual(struck(), [64, 64])
+        XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(p)), p)
+    }
+
     /// A track whose folder over bar 1 holds as many takes as one can, the last one chosen.
     private func fullFolder() throws -> (project: Project, track: TrackID, last: RegionID) {
         var p = Project(tempo: 120)
