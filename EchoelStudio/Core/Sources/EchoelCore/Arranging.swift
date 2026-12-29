@@ -735,6 +735,36 @@ public enum Arranging {
         return trimmed(region, edge: edge, byTicks: delta, in: track, project: project, snap: .off)
     }
 
+    /// The commands that take a video part out and close the gap it leaves: the removal, then every
+    /// part of the track that begins after it, moved up by the time the removed part showed. One
+    /// undo step. A part runs at the speed of its file, so each later part is laid by the clock —
+    /// where the song is that many seconds earlier — and not by a count of ticks, which a tempo
+    /// change would make wrong. Pauses that were in the picture stay as long as they were. Parts
+    /// before it, other tracks, markers and subtitles do not move.
+    ///
+    /// Nil on any track but a video track, and when another part of the track begins while this
+    /// one shows: two parts on top of each other leave no single gap to close.
+    public static func removedClosingGap(_ region: AudioRegion, in track: Track, project: Project) -> [Command]? {
+        guard track.kind == .video, track.regions.contains(where: { $0.id == region.id }),
+              let file = project.mediaFile(region.media), file.sampleRate > 0, file.sampleRate.isFinite,
+              let stop = Self.end(of: region, in: project) else { return nil }
+        let others = track.regions.filter { $0.id != region.id }
+        guard !others.contains(where: { $0.start >= region.start && $0.start < stop }) else { return nil }
+        let map = project.tempoMap
+        let taken = Double(region.length) / file.sampleRate
+        var commands: [Command] = [.removeRegion(track: track.id, region.id)]
+        for later in others where later.start >= stop {
+            let position = map.position(atSeconds: map.seconds(at: later.start) - taken)
+            guard position.isFinite else { return nil }
+            let start = Swift.max(region.start, MusicalTime.integer(position.rounded()))
+            if start != later.start {
+                commands.append(.moveRegion(track: track.id, later.id, start: start))
+            }
+        }
+        var scratch = project
+        return applied(commands, to: &scratch) ? commands : nil
+    }
+
     /// The command that joins the placement with every placement touching or overlapping it, and
     /// theirs in turn — the run it sits in. Nil when it stands alone, and when the run holds a take
     /// its folder does not play whole: joined, a rejected take would sound again.
