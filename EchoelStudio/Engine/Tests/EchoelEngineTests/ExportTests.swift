@@ -432,6 +432,47 @@ final class ExportTests: XCTestCase {
         XCTAssertEqual(Array(export[44..<50]), [0xFF, 0xFF, 0x7F, 0x01, 0x00, 0x80])
     }
 
+    /// Count samples, not frames. The writer emits the same bytes across block boundaries.
+    func testWAVReportsOnlyActualOverloadsAndReplacements() throws {
+        let left: [Float] = [1, -1.5, .nan, -1, 0, .infinity]
+        let right: [Float] = [-1, 1.1, 1.5, 0, -.infinity, 1]
+        for depth in [WAVFile.BitDepth.sixteen, .twentyFour, .float32] {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("counts-\(UUID()).wav")
+            defer { try? FileManager.default.removeItem(at: url) }
+            let writer = try WAVWriter(url: url, sampleRate: 48_000, bitDepth: depth)
+            try left.withUnsafeBufferPointer { l in
+                try right.withUnsafeBufferPointer { r in
+                    let lp = try XCTUnwrap(l.baseAddress), rp = try XCTUnwrap(r.baseAddress)
+                    try writer.append(left: lp, right: rp, count: 2)
+                    XCTAssertEqual(writer.clippedSamples, depth == .float32 ? 0 : 2)
+                    XCTAssertEqual(writer.silencedSamples, 0)
+                    try writer.append(left: lp + 2, right: rp + 2, count: 4)
+                }
+            }
+            try writer.finish()
+            XCTAssertEqual(writer.frameCount, 6)
+            XCTAssertEqual(writer.clippedSamples, depth == .float32 ? 0 : 3)
+            XCTAssertEqual(writer.silencedSamples, 3)
+            XCTAssertEqual(try Data(contentsOf: url),
+                           WAVFile.data(left: left, right: right, sampleRate: 48_000, bitDepth: depth))
+        }
+    }
+
+    func testWAVCountsOnlySuccessfulWritesAfterMonoDownmix() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("mono-\(UUID()).wav")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let writer = try WAVWriter(url: url, sampleRate: 44_100, channels: 1)
+        let left: [Float] = [2, 2, .nan, 2], right: [Float] = [-2, 1, 0, 0]
+        try writer.append(left: left, right: right, count: 0)
+        XCTAssertEqual(writer.clippedSamples, 0)
+        try writer.append(left: left, right: right, count: 4)
+        try writer.finish()
+        XCTAssertThrowsError(try writer.append(left: left, right: right, count: 4))
+        XCTAssertEqual(writer.frameCount, 4)
+        XCTAssertEqual(writer.clippedSamples, 1)
+        XCTAssertEqual(writer.silencedSamples, 1)
+    }
+
     func testTheHeaderNeverCountsPastWhatRIFFCanHold() {
         let header = WAVFile.header(frames: .max, sampleRate: 48_000, bitDepth: .twentyFour)
         func u32(_ at: Int) -> UInt32 { header[at..<at + 4].enumerated().reduce(0) { $0 | UInt32($1.element) << (8 * $1.offset) } }
