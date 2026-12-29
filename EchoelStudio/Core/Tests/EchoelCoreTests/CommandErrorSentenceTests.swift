@@ -17,6 +17,13 @@ final class CommandErrorSentenceTests: XCTestCase {
         XCTAssertEqual(CommandError.duplicateID("x").sentence, "Not done: that is already in the song.")
     }
 
+    /// A reason of two sentences ends in a full stop of its own. The line still ends in one.
+    func testARefusalEndsInOneFullStop() {
+        XCTAssertEqual(CommandError.invalidValue(parameter: "start", reason: "another take is selected there. Choose a free stretch.").sentence,
+                       "Not done: another take is selected there. Choose a free stretch.")
+        XCTAssertEqual(CommandError.invalidValue(parameter: "start", reason: ".").sentence, "Not done: that does not fit here.")
+    }
+
     /// A cut that would not fall inside the clip or the region is refused with that reason. The
     /// status line can only say why when the reason reads as a clause of its own.
     func testARefusedSplitSaysThatTheCutIsNotInside() throws {

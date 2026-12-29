@@ -1916,12 +1916,13 @@ extension CommandError {
         }
     }
 
-    /// `reason` trimmed, when it reads as a clause of its own; nil for one written against a
-    /// parameter name (its first word "must", "needs" or "need"), one that does not start with a
-    /// letter ("0…14") and an empty one. Decided here only, so the sentence and the app's report,
-    /// which says whether the status line gave a reason (`DiagnosticReport`), cannot disagree.
+    /// `reason` trimmed, also of a full stop of its own (the sentence sets it), when it reads as a
+    /// clause of its own; nil for one written against a parameter name (its first word "must",
+    /// "needs" or "need"), one that does not start with a letter ("0…14") and an empty one. Decided
+    /// here only, so the sentence and the app's report, which says whether the status line gave a
+    /// reason (`DiagnosticReport`), cannot disagree.
     static func readableClause(_ reason: String) -> String? {
-        let clause = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        let clause = reason.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
         let leading = clause.split(separator: " ").first.map(String.init) ?? ""
         guard !clause.isEmpty, !["must", "needs", "need"].contains(leading),
               clause.first.map({ $0.isLetter }) == true else { return nil }
