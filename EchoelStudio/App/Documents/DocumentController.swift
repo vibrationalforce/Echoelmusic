@@ -2872,9 +2872,7 @@ final class DocumentController {
             }
         }
         // Freeze the look before the first suspension and reject an unaccepted composite.
-        let look = options.reelLook == .voxel
-            ? FieldLookChoice(primary: .voxel, material: .current)
-            : (options.reelLook?.choice ?? FieldLookChoice.onThisDevice)
+        let look = options.reelLook?.choice(material: .current) ?? FieldLookChoice.onThisDevice
         guard !options.fieldLayer.isVisible || look.allowsVideoOverlay else {
             lastError = "Colour Clouds is a standalone look. Choose another look or turn Field Layer off before exporting video."
             return nil

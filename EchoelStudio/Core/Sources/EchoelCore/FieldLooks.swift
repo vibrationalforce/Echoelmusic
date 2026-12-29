@@ -530,7 +530,10 @@ public enum FieldLookPreset: String, CaseIterable, Sendable {
         }
     }
 
-    public var choice: FieldLookChoice {
+    public var choice: FieldLookChoice { choice(material: .init()) }
+
+    /// One preset resolver for single exports and reviewed batches.
+    public func choice(material: FieldVoxelMaterial) -> FieldLookChoice {
         switch self {
         case .pulse: FieldLookChoice(primary: .rings)
         case .colourClouds: FieldLookChoice(primary: .colourClouds)
@@ -540,7 +543,7 @@ public enum FieldLookPreset: String, CaseIterable, Sendable {
         case .prism: FieldLookChoice(primary: .film, partner: .water, mix: 0.35, fold: 6)
         case .weave: FieldLookChoice(primary: .weave, partner: .moire, mix: 0.25)
         case .deep: FieldLookChoice(primary: .depth, partner: .dish, mix: 0.40)
-        case .voxel: FieldLookChoice(primary: .voxel)
+        case .voxel: FieldLookChoice(primary: .voxel, material: material)
         case .tuning: FieldLookChoice(primary: .moire)
         }
     }

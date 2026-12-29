@@ -14,6 +14,23 @@ final class ReelCampaignTests: XCTestCase {
         return Project(tempo: 150, tracks: [track, camera], media: [file])
     }
 
+    func testReviewedReelsKeepTheVoxelMaterialOnlyOnVoxelVersions() throws {
+        let copper = FieldVoxelMaterial(surface: .copper, mixPercent: 60)
+        var settings = ReelCampaign.Settings()
+        settings.look = .voxel
+        settings.material = copper
+        let variations = try ReelCampaign(in: song(), playhead: 0, settings: settings)
+        settings.compareHooks = true
+        settings.hooks = ["A", "B", "C"]
+        let comparison = try ReelCampaign(in: song(), playhead: 0, settings: settings)
+        settings.material = .init(surface: .jade)
+        let expected = FieldLookChoice(primary: .voxel, material: copper)
+        XCTAssertEqual(variations.versions.first?.choice, expected)
+        for version in variations.versions.dropFirst() { XCTAssertEqual(version.choice, version.look.choice) }
+        XCTAssertEqual(comparison.versions.map(\.choice), [expected, expected, expected])
+        XCTAssertEqual(expected.listening, [.voxel])
+    }
+
     func testVisualDefaultsNeverIncludeFootageAndSupportThreeLengths() throws {
         let source = song()
         for bars in [4, 8, 16] {
