@@ -548,6 +548,25 @@ final class TakesAcrossFoldersTests: XCTestCase {
         XCTAssertEqual(TakeComp.chosen(other, in: comp, within: 0..<400), [100..<200])
     }
 
+    /// A take whose start was trimmed goes back toward the start of the song: what the trim has
+    /// hidden before it does not refuse the move, and is gone where it would lie before bar 1.
+    func testATrimmedTakeMovesBackToTheStartOfTheSong() throws {
+        for kind in Self.kinds {
+            var s = try Takes(kind)
+            for bars in [2..<3, 2..<3, 0..<4] { try s.record(bars) }
+            XCTAssertEqual(try s.folders(), [[0, 1, 2]])
+            try s.trimStart(2, toBar: 2)
+            XCTAssertEqual(try s.heard(4), [[], [], [2], [2]], "\(kind)")
+            try s.move(2, toBar: 0)
+            XCTAssertEqual(try s.heard(4), [[2], [2], [], []], "\(kind): heard whole at bar 1")
+            XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(s.project)), s.project)
+            // The part before the trim is there again when the start is drawn out, as far as the song goes.
+            try s.move(2, toBar: 1)
+            try s.trimStart(2, toBar: 0)
+            XCTAssertEqual(try s.heard(4), [[2], [2], [2], []], "\(kind)")
+        }
+    }
+
     /// A take heard to its end is heard to its new end when it is made longer, and to its new start
     /// when that is drawn earlier: drawn, and not silent. Where another take is heard, that one stays.
     func testATakeMadeLongerIsHeardToItsNewEdge() throws {

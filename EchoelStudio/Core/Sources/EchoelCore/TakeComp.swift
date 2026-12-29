@@ -476,14 +476,18 @@ extension Project {
         var track = tracks[t]
         var groups = track.takeGroups
         guard delta != 0, let g = groups.firstIndex(where: { $0.takes.contains(take) }), let span = takeSpan(take, on: track) else { return }
-        let chosen = TakeComp.chosen(take, in: groups[g].comp)
-        guard chosen.allSatisfy({ $0.lowerBound >= -delta && $0.upperBound <= MusicalTime.maximumTick - delta }) else {
+        let chosen = TakeComp.chosen(take, in: groups[g].comp), heard = TakeComp.chosen(take, in: groups[g].comp, within: span)
+        guard heard.allSatisfy({ $0.lowerBound >= -delta && $0.upperBound <= MusicalTime.maximumTick - delta }) else {
             throw Self.invalid("start", "moving this take would put a selected part outside the song")
         }
+        // What a trim has hidden may lie outside the song now: only what is left of it goes along.
         func moved(_ stretches: [Range<Tick>]) -> [Range<Tick>] {
-            stretches.map { ($0.lowerBound + delta)..<($0.upperBound + delta) }
+            stretches.compactMap { stretch in
+                let start = Swift.max(0, stretch.lowerBound + delta), end = Swift.min(MusicalTime.maximumTick, stretch.upperBound + delta)
+                return start < end ? start..<end : nil
+            }
         }
-        let sounding = moved(TakeComp.chosen(take, in: groups[g].comp, within: span))
+        let sounding = moved(heard)
         groups[g].comp.removeAll { $0.take == take }
         let others = heardComps(of: groups, on: track)
         guard others.allSatisfy({ TakeComp.clearing($0, under: sounding) == $0 }) else {
