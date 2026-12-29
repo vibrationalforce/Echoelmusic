@@ -10,11 +10,11 @@ enum TakeLanes {
     /// One lane's height, the same in the name column and on the timeline.
     static let rowHeight: CGFloat = Theme.Size.touch
 
-    /// Every lane of `track`, in order: the folder, the take, its number among the folder's takes.
+    /// Every lane of `track`, in order: the folder, the take, its number on the track. Counted on
+    /// from folder to folder, so no two lanes of a track share a name.
     static func rows(of track: Track) -> [Row] {
-        track.takeGroups.flatMap { group in
-            group.takes.enumerated().map { Row(group: group.id, take: $0.element, number: $0.offset + 1) }
-        }
+        let lanes = track.takeGroups.flatMap { group in group.takes.map { (group: group.id, take: $0) } }
+        return lanes.enumerated().map { Row(group: $0.element.group, take: $0.element.take, number: $0.offset + 1) }
     }
 
     struct Row: Identifiable, Hashable {
