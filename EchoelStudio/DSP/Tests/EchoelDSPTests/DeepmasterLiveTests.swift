@@ -46,6 +46,25 @@ final class DeepmasterLiveTests: XCTestCase {
         }
     }
 
+    func testALiveChainThatStartsOverSoundsLikeANewOneWithItsSettings() {
+        var settings = Deepmaster.Settings()
+        settings.console = 2
+        settings.consoleDrive = 12
+        settings.body.mix = 50
+        settings.push = 12
+        settings.ceiling = -3
+        let new = Deepmaster(sampleRate: rate, settings: settings, live: true)
+        let old = Deepmaster(sampleRate: rate, live: true)
+        old.settings = settings
+        old.reset()
+        for n in 0..<2_400 {
+            let x = sine(220, amplitude: 0.5, at: n)
+            let expected = new.tick(x, -x), heard = old.tick(x, -x)
+            XCTAssertEqual(heard.0, expected.0, accuracy: 1e-12, "left \(n)")
+            XCTAssertEqual(heard.1, expected.1, accuracy: 1e-12, "right \(n)")
+        }
+    }
+
     func testAnUnlimitedSineIsTheInputTimesThePushOnEverySample() {
         var settings = Deepmaster.Settings()
         settings.push = 6

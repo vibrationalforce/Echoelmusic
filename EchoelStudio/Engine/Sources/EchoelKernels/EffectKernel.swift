@@ -562,6 +562,11 @@ public final class EffectKernel: @unchecked Sendable {
                 }
             }
             if !isGliding { applySettings() }
+            // The sound starts at what is set now, the song's key too. Several effects smooth their own
+            // values and were made at their defaults, from which the first milliseconds of an export
+            // would glide. The Duck and Whirltool take their first values at once, and may already
+            // know the host's place in its song, which a reset would forget.
+            if !hasProcessed, !keepsTime { reset() }
         }
         hasProcessed = true
         guard isGliding else {

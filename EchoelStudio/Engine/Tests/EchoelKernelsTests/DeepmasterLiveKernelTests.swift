@@ -47,17 +47,16 @@ final class DeepmasterLiveKernelTests: XCTestCase {
         settings.push = 6
         settings.ceiling = Double(Float(-1))
         settings.limiterRelease = Double(Float(0.12)) * 1_000
-        // The kernel is made with the defaults and takes its settings afterwards, so the ceiling glides
-        // to its value (10 ms) as it does there; the unit goes the same way.
-        let unit = Deepmaster(sampleRate: rate, live: true)
-        unit.settings = settings
+        // The kernel starts at the values set before its first block, as the unit starts at the
+        // settings it is made with.
+        let unit = Deepmaster(sampleRate: rate, settings: settings, live: true)
         var expected = [Float]()
         for x in tone { expected.append(Float(unit.tick(Double(x), Double(x)).0)) }
         var worst: Float = 0
         for (a, b) in zip(l, expected) { worst = Swift.max(worst, abs(a - b)) }
         XCTAssertLessThan(worst, 1e-4)
-        let peak = l.dropFirst(4_800).map { abs($0) }.max() ?? 0
-        XCTAssertLessThanOrEqual(peak, Float(pow(10.0, -1.0 / 20)) * 1.0001, "no sample above the ceiling once it has glided there (10 time constants of 10 ms)")
+        let peak = l.map { abs($0) }.max() ?? 0
+        XCTAssertLessThanOrEqual(peak, Float(pow(10.0, -1.0 / 20)) * 1.0001, "no sample above the ceiling, the first one included")
         XCTAssertLessThanOrEqual(kernel.gainReduction, 0, "the meter reads a reduction, never a gain")
     }
 }

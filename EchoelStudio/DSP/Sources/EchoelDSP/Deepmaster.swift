@@ -657,6 +657,7 @@ public final class Deepmaster: @unchecked Sendable {
         limiterGain = 1
         liveCeiling = ceilingTarget
         bandBlend = bandTarget
+        colourBlend = circuit == 0 && even == 0 && odd == 0 ? (0, 0) : (1, 1)
         liveReduction = 0
         hasRendered = false
         configureLinkedDrive()
