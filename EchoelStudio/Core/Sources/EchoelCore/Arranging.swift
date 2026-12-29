@@ -705,6 +705,36 @@ public enum Arranging {
         return .splitPlacement(track: track.id, placement.id, at: tick, head: ClipID(), tail: ClipID(), placement: PlacementID())
     }
 
+    // MARK: - Cutting parts at the playhead
+
+    /// The command that cuts the audio or video part on the magnet's line nearest `tick` — the
+    /// playhead, read when the musician asks; with the magnet off, at `tick` itself. Nil when the
+    /// part is not on `track` or the line leaves nothing of its file on one side: exactly when
+    /// `splitRegion` would refuse, so a view can say so before the cut is asked for.
+    public static func split(_ region: AudioRegion, in track: Track, at tick: Tick, project: Project,
+                             snap: SnapGrid) -> Command? {
+        guard track.regions.contains(where: { $0.id == region.id }) else { return nil }
+        let line = snap.nearest(tick, meter: project.meterMap)
+        guard line > region.start, let elapsed = project.fileFrames(of: region, at: line), elapsed.isFinite,
+              elapsed.rounded() >= 1, elapsed.rounded() < Double(region.length) else { return nil }
+        return .splitRegion(track: track.id, region.id, at: line, newID: RegionID())
+    }
+
+    /// The commands that trim the part's start or end to the magnet's line nearest `tick`: what lies
+    /// before the line goes (`.start`) or what lies after it (`.end`), and what stays sits where it
+    /// sat in the song. One undo step. Nil when the line is not inside the part — a trim to the
+    /// playhead never makes a part longer.
+    public static func trimmed(_ region: AudioRegion, edge: Edge, to tick: Tick, in track: Track, project: Project,
+                               snap: SnapGrid) -> [Command]? {
+        guard track.regions.contains(where: { $0.id == region.id }),
+              let stop = Self.end(of: region, in: project) else { return nil }
+        let line = snap.nearest(tick, meter: project.meterMap)
+        guard line > region.start, line < stop else { return nil }
+        // The line is already on the magnet: the drag it stands for needs no second snap.
+        let delta = edge == .start ? line - region.start : line - stop
+        return trimmed(region, edge: edge, byTicks: delta, in: track, project: project, snap: .off)
+    }
+
     /// The command that joins the placement with every placement touching or overlapping it, and
     /// theirs in turn — the run it sits in. Nil when it stands alone, and when the run holds a take
     /// its folder does not play whole: joined, a rejected take would sound again.
