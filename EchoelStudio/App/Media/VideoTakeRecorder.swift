@@ -173,11 +173,12 @@ final class VideoTakeRecorder {
         }
     }
 
-    /// Ends the take and the song with it; the take lands once its file is closed.
+    /// Ends the take and the song with it, and an audio or MIDI take recorded along with it; the
+    /// take lands once its file is closed.
     func stopRecording() {
         guard life.phase == .recording, let camera else { return }
         life.stop()
-        engine?.stop()
+        engine?.stopFromOutside()
         camera.stopRecording()
     }
 
@@ -259,11 +260,11 @@ final class VideoTakeRecorder {
     }
 
     /// An interruption or an error: a running take is cut short — its file closes and it lands —
-    /// and the song stops with it, as Stop would.
+    /// and the song stops with it, as `stopRecording()` stops it.
     private func endsTheTake(_ event: VideoTakeLifecycle.Event, stamped generation: UInt64) {
         let wasRecording = life.phase == .recording
         guard life.handle(event, stamped: generation), wasRecording, life.phase == .finishing else { return }
-        engine?.stop()
+        engine?.stopFromOutside()
         camera?.stopRecording()
     }
 

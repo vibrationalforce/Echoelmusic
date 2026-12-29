@@ -2094,6 +2094,15 @@ final class AudioEngine {
         onPausedFromOutside?()
     }
 
+    /// The song stops with something that is not the transport: the camera's take ended. An audio
+    /// or MIDI take recorded along with it ends first, with what it captured. Left running it
+    /// showed as recording and wrote nothing, and the next Play joined what followed to it at a
+    /// playhead that had jumped. The playhead goes where `stop()` puts it.
+    func stopFromOutside() {
+        clockWillMovePlayhead()
+        stop()
+    }
+
     /// Moves the playhead by a few milliseconds without a seek (phase correction).
     func nudge(seconds: Double) {
         guard let core, seconds.isFinite else { return }
