@@ -274,13 +274,13 @@ final class DiagnosticReportTests: XCTestCase {
     /// What the app writes for a refused edit is read back as the sentence its status line showed,
     /// and the line holds fixed words only: never the edit's own reason, which can quote a value.
     func testEachRefusalTheAppWritesIsReadBackAsWhatTheStatusLineSaid() throws {
-        let inside = CommandError.invalidValue(parameter: "at", reason: "must fall inside the region")
+        let empty = CommandError.invalidValue(parameter: "name", reason: "must not be empty")
         let range = CommandError.invalidValue(parameter: "channel", reason: "0…14")
         // Each with the sentence its status line showed; the report quotes that sentence's clause.
         let quoted: [(error: any Error, sentence: String)] = [
             (CommandError.unknownTrack(TrackID()), CommandError.unknownTrack(TrackID()).sentence),
             (CommandError.duplicateID("x"), CommandError.duplicateID("x").sentence),
-            (inside, inside.sentence),
+            (empty, empty.sentence),
             (range, range.sentence),
             (ElsewhereError(), "Not done: that does not fit here."),
         ]
