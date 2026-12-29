@@ -7703,7 +7703,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/TakeLanesView.swift:107, App/Views/TakeLanesView.swift:106",
+        "found": "door=App/Views/TakeLanesView.swift:108, App/Views/TakeLanesView.swift:107",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-155",

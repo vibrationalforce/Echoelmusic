@@ -16,6 +16,8 @@ final class TakesAcrossFoldersTests: XCTestCase {
         let track = TrackID()
         let kind: TrackKind
         private(set) var ids: [UUID] = []
+        /// How many bars each take was recorded over.
+        private var lengths: [Int] = []
 
         init(_ kind: TrackKind) throws {
             self.kind = kind
@@ -40,6 +42,7 @@ final class TakesAcrossFoldersTests: XCTestCase {
                 try Command.placeClip(track: track, id: PlacementID(id), clip: clip, start: start).apply(to: &project)
             }
             ids.append(id)
+            lengths.append(bars.count)
             if folded { try Command.foldTake(track: track, take: id, group: TakeGroupID()).apply(to: &project) }
             return number
         }
@@ -70,8 +73,10 @@ final class TakesAcrossFoldersTests: XCTestCase {
             try command.apply(to: &project)
         }
 
-        /// The take's end trimmed, or drawn out again, to `bars` bars from its start.
+        /// The take's end trimmed, or drawn out again, to `bars` bars from its start: no further
+        /// than it was recorded, where a file ends and a clip would only be empty.
         mutating func setLength(_ take: Int, bars: Int) throws {
+            guard bars <= lengths[take] else { throw CommandError.invalidValue(parameter: "length", reason: "nothing was recorded there") }
             if kind == .audio {
                 try Command.trimRegion(track: track, RegionID(ids[take]), offset: 0, length: bars * Self.frames).apply(to: &project)
             } else {
@@ -304,9 +309,92 @@ final class TakesAcrossFoldersTests: XCTestCase {
         }
     }
 
+    /// What a trim has hidden is not heard, so it takes no place: a take that joins the folder
+    /// goes on sounding there.
+    func testAHiddenChoiceDoesNotSilenceATakeThatJoinsTheFolder() throws {
+        for kind in Self.kinds {
+            var s = try Takes(kind)
+            try s.record(0..<8)
+            try s.record(0..<4)
+            try s.choose(0, 0..<4)
+            try s.setLength(0, bars: 4)
+            try s.record(4..<8)
+            XCTAssertEqual(try s.heard(8), [[0], [0], [0], [0], [2], [2], [2], [2]])
+            // Recorded across the seam, the new take brings the loose one into the folder of the trimmed one.
+            try s.record(3..<5)
+            XCTAssertEqual(try s.folders(), [[0, 1, 2, 3]])
+            XCTAssertEqual(try s.heard(8), [[0], [0], [0], [3], [3], [2], [2], [2]], "\(kind)")
+            try s.setLength(0, bars: 8)
+            XCTAssertEqual(try s.heard(8), [[0], [0], [0], [3], [3], [2], [2], [2]], "\(kind): drawn out again, it takes nothing back")
+        }
+    }
+
+    /// Nor does it stand in the way of a move, on either side: a take goes where nothing is heard,
+    /// and what a trim has hidden of the moved one yields to a take chosen where it would come to lie.
+    func testAHiddenChoiceDoesNotRefuseAMove() throws {
+        for kind in Self.kinds {
+            var s = try Takes(kind)
+            try s.record(0..<4)
+            try s.record(0..<2)
+            try s.setLength(0, bars: 2)
+            XCTAssertEqual(try s.heard(4), [[1], [1], [], []])
+            try s.move(1, toBar: 2)
+            XCTAssertEqual(try s.heard(4), [[], [], [1], [1]], "\(kind)")
+            try s.setLength(0, bars: 4)
+            XCTAssertEqual(try s.heard(4), [[], [], [1], [1]], "\(kind): drawn out again, it stays silent under the moved take")
+
+            s = try Takes(kind)
+            for bars in [0..<4, 0..<2, 4..<6, 4..<6] { try s.record(bars) }
+            try s.choose(0, 0..<2)
+            try s.setLength(0, bars: 2)
+            try s.move(0, toBar: 2)
+            XCTAssertEqual(try s.heard(6), [[], [], [0], [0], [3], [3]], "\(kind)")
+            try s.setLength(0, bars: 4)
+            XCTAssertEqual(try s.heard(6), [[], [], [0], [0], [3], [3]], "\(kind)")
+        }
+    }
+
+    /// What a trim has hidden of a take moves with it, and sounds when it is drawn out again there.
+    func testAHiddenChoiceMovesWithItsTake() throws {
+        for kind in Self.kinds {
+            var s = try Takes(kind)
+            for bars in [0..<1, 0..<3] { try s.record(bars) }
+            try s.setLength(1, bars: 1)
+            try s.move(1, toBar: 2)
+            XCTAssertEqual(try s.heard(5), [[], [], [1], [], []], "\(kind)")
+            try s.setLength(1, bars: 3)
+            XCTAssertEqual(try s.heard(5), [[], [], [1], [1], [1]], "\(kind)")
+        }
+    }
+
+    /// A new take joins the folder heard where it was recorded, not one that only has a hidden
+    /// choice there.
+    func testATakeJoinsTheFolderHeardWhereItWasRecorded() throws {
+        for kind in Self.kinds {
+            var s = try Takes(kind)
+            for bars in [0..<2, 0..<2] { try s.record(bars) }
+            try s.setLength(1, bars: 1)
+            for bars in [2..<3, 2..<3] { try s.record(bars) }
+            XCTAssertEqual(try s.heard(3), [[1], [], [3]])
+            try s.record(1..<3)
+            XCTAssertEqual(try s.folders(), [[0, 1], [2, 3, 4]], "\(kind)")
+            XCTAssertEqual(try s.heard(3), [[1], [4], [4]], "\(kind)")
+        }
+    }
+
+    /// A lane shows a take as used where it is heard: a choice a trim has hidden is not shown.
+    func testALaneShowsWhatIsHeardOfATake() throws {
+        let take = UUID(), other = UUID()
+        let comp = [CompSegment(start: 0, end: 100, take: take), CompSegment(start: 100, end: 200, take: other),
+                    CompSegment(start: 200, end: 300, take: take), CompSegment(start: 300, end: 400, take: take)]
+        XCTAssertEqual(TakeComp.chosen(take, in: comp, within: 50..<250), [50..<100, 200..<250])
+        XCTAssertEqual(TakeComp.chosen(take, in: comp, within: 100..<200), [])
+        XCTAssertEqual(TakeComp.chosen(other, in: comp, within: 0..<400), [100..<200])
+    }
+
     /// Record, choose, delete, move, trim, draw out and unfold in any order: no two folders ever
     /// choose one place, so one of their takes at most is heard there; a new take is heard alone
-    /// over its whole span; and a deleted one changes nothing where another of them is heard.
+    /// over its whole span; and no edit silences a take it does not touch, or lets one sound.
     func testNoOrderOfEditsMakesTwoFoldersChooseOnePlace() throws {
         for kind in Self.kinds {
             for round in 0..<24 {
@@ -322,7 +410,7 @@ final class TakesAcrossFoldersTests: XCTestCase {
                     let before = s, was = try s.heard(bars)
                     let roll = alive.count < 2 ? 0 : next(0...10)
                     let take = alive.isEmpty ? 0 : alive[next(0...(alive.count - 1))]
-                    var removed: Int?, recorded = 0..<0
+                    var removed: Int?, touched: Int?, recorded = 0..<0, chosen = 0..<0
                     do {
                         switch roll {
                         case 0...3:
@@ -336,7 +424,8 @@ final class TakesAcrossFoldersTests: XCTestCase {
                             let from = Int(span.lowerBound / Takes.bar), to = Int(span.upperBound / Takes.bar)
                             let first = next(from...(to - 1)), last = next((first + 1)...to)
                             steps.append("choose \(take) over \(first)..<\(last)")
-                            try s.choose(take, first..<last)
+                            chosen = first..<last
+                            try s.choose(take, chosen)
                         case 6, 7:
                             steps.append("remove \(take)")
                             try s.remove(take)
@@ -346,10 +435,12 @@ final class TakesAcrossFoldersTests: XCTestCase {
                             let to = next(0...(bars - 1))
                             steps.append("move \(take) to \(to)")
                             try s.move(take, toBar: to)
+                            touched = take
                         case 9:
                             let length = next(1...bars)
                             steps.append("\(take) as long as \(length)")
                             try s.setLength(take, bars: length)
+                            touched = take
                         default:
                             guard let folder = try s.held().takeGroup(holding: s.ids[take]), next(0...3) == 0 else { continue }
                             steps.append("unfold the folder of \(take)")
@@ -362,15 +453,26 @@ final class TakesAcrossFoldersTests: XCTestCase {
                     }
                     let what = "\(kind), round \(round): " + steps.suffix(12).joined(separator: "; ")
                     let track = try s.held()
-                    let chosen = track.takeGroups.flatMap(\.comp).sorted { $0.start < $1.start }
-                    XCTAssertFalse(zip(chosen, chosen.dropFirst()).contains { $0.end > $1.start }, what)
+                    let comps = track.takeGroups.flatMap(\.comp).sorted { $0.start < $1.start }
+                    XCTAssertFalse(zip(comps, comps.dropFirst()).contains { $0.end > $1.start }, what)
                     func foldered(_ takes: [Int]) -> [Int] { takes.filter { track.takeGroup(holding: s.ids[$0]) != nil } }
                     let now = try s.heard(bars)
                     for bar in 0..<bars {
-                        XCTAssertLessThanOrEqual(foldered(now[bar]).count, 1, "bar \(bar), \(what)")
-                        if recorded.contains(bar) { XCTAssertEqual(now[bar], [s.ids.count - 1], "bar \(bar), \(what)") }
-                        if let removed, !foldered(was[bar].filter { $0 != removed }).isEmpty {
-                            XCTAssertEqual(now[bar], was[bar].filter { $0 != removed }, "bar \(bar), \(what)")
+                        let here = "bar \(bar), \(what)", (then, now) = (was[bar], now[bar])
+                        XCTAssertLessThanOrEqual(foldered(now).count, 1, here)
+                        if !recorded.isEmpty {
+                            if recorded.contains(bar) {
+                                XCTAssertEqual(now, [s.ids.count - 1], here)
+                            } else if then.count < 2 {
+                                XCTAssertEqual(now, then, here)
+                            }
+                        } else if !chosen.isEmpty {
+                            XCTAssertEqual(chosen.contains(bar) ? foldered(now) : now, chosen.contains(bar) ? [take] : then, here)
+                        } else if let removed {
+                            let left = then.filter { $0 != removed }
+                            XCTAssertEqual(foldered(left).isEmpty ? now.filter(left.contains) : now, left, here)
+                        } else if let touched {
+                            XCTAssertEqual(now.filter { $0 != touched }, then.filter { $0 != touched }, here)
                         }
                     }
                     XCTAssertNoThrow(try s.project.validate(), what)

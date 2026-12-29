@@ -651,7 +651,7 @@ Counts: DOOR_ONLY 54, NOT_FOUND 4, PARTIAL 32, PINNED 13, PINNED_CORE 6.
 - ST-152 `DOOR_ONLY` — door=App/Views/StudioView.swift:2076, App/Views/StudioView.swift:2089 path from this door to store.perform and its tests not traced
 - ST-153 `DOOR_ONLY` — door=App/Views/StudioView.swift:2140 path from this door to store.perform and its tests not traced
 - ST-154 `DOOR_ONLY` — door=App/Views/ClipMIDIShareButton.swift:16 path from this door to store.perform and its tests not traced
-- ST-155 `DOOR_ONLY` — door=App/Views/TakeLanesView.swift:107, App/Views/TakeLanesView.swift:106 path from this door to store.perform and its tests not traced
+- ST-155 `DOOR_ONLY` — door=App/Views/TakeLanesView.swift:108, App/Views/TakeLanesView.swift:107 path from this door to store.perform and its tests not traced
 - ST-156 `DOOR_ONLY` — door=App/Views/StudioView.swift:708 Loop toggle plus Record; path to store.perform and its tests not traced
 - ST-157 `DOOR_ONLY` — door=App/Views/RegionEditView.swift:172, App/Views/RegionEditView.swift:163 path from this door to store.perform and its tests not traced
 - ST-158 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:358 path from this door to store.perform and its tests not traced

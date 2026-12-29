@@ -1235,7 +1235,7 @@ extension Command {
             try Self.validateStart(start)
             if case .movePlacement = self {
                 let delta = start - project.tracks[t].placements[p].start
-                try project.tracks[t].moveCompWindows(of: id.rawValue, by: delta)
+                try project.moveComp(of: id.rawValue, onTrackAt: t, by: delta)
             }
             project.tracks[t].placements[p].start = start
             project.tracks[t].placements.sort { $0.start < $1.start }
@@ -1384,7 +1384,7 @@ extension Command {
             try Self.validateStart(start)
             if case .moveRegion = self {
                 let delta = start - project.tracks[t].regions[r].start
-                try project.tracks[t].moveCompWindows(of: id.rawValue, by: delta)
+                try project.moveComp(of: id.rawValue, onTrackAt: t, by: delta)
             }
             project.tracks[t].regions[r].start = start
             project.tracks[t].regions.sort { $0.start < $1.start }

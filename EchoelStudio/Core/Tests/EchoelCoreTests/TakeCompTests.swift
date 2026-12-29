@@ -66,7 +66,7 @@ final class TakeCompTests: XCTestCase {
         XCTAssertEqual(groups[0].comp, [CompSegment(start: 0, end: 1_920, take: s.b.rawValue),
                                         CompSegment(start: 1_920, end: 3_840, take: c.rawValue)])
         var folders = [TakeGroup(takes: [s.a.rawValue, s.b.rawValue], comp: [CompSegment(start: 100, end: 200, take: s.b.rawValue)])]
-        folders.fill(s.a.rawValue, in: 0, over: [0..<300])
+        folders.fill(s.a.rawValue, in: 0, over: [0..<300], beside: folders.map(\.comp))
         XCTAssertEqual(folders[0].comp,
                        [CompSegment(start: 0, end: 100, take: s.a.rawValue), CompSegment(start: 100, end: 200, take: s.b.rawValue),
                         CompSegment(start: 200, end: 300, take: s.a.rawValue)])

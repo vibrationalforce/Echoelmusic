@@ -86,9 +86,15 @@ public enum TakeComp {
         return from < to ? from..<to : nil
     }
 
-    /// The stretches `take` sounds over in `comp`, in order.
+    /// The stretches `comp` names `take` for, in order: also those a trim has hidden, which stay
+    /// stored for the day the take is drawn out again.
     public static func chosen(_ take: UUID, in comp: [CompSegment]) -> [Range<Tick>] {
         comp.filter { $0.take == take }.map(\.range)
+    }
+
+    /// The stretches `take`, lying over `span`, is heard for in `comp`, in order.
+    public static func chosen(_ take: UUID, in comp: [CompSegment], within span: Range<Tick>) -> [Range<Tick>] {
+        chosen(take, in: comp).map { $0.clamped(to: span) }.filter { !$0.isEmpty }
     }
 
     /// Touching stretches of one take as one.
@@ -118,11 +124,12 @@ extension [TakeGroup] {
         self[g].comp = TakeComp.merged(self[g].comp)
     }
 
-    /// `take` of folder `g` sounds over the parts of `stretches` where no folder has chosen a take:
-    /// an older take that joins fills the gaps and takes nothing from the takes chosen there.
-    mutating func fill(_ take: UUID, in g: Int, over stretches: [Range<Tick>]) {
+    /// `take` of folder `g` sounds over the parts of `stretches` where none of `heard`, what the
+    /// folders sound of their takes now, does: an older take that joins fills the gaps and takes
+    /// nothing from the takes heard there.
+    mutating func fill(_ take: UUID, in g: Int, over stretches: [Range<Tick>], beside heard: [[CompSegment]]) {
         let wanted = stretches.map { CompSegment(start: $0.lowerBound, end: $0.upperBound, take: take) }
-        let taken = flatMap(\.comp).map(\.range).sorted { $0.lowerBound < $1.lowerBound }
+        let taken = heard.joined().map(\.range).sorted { $0.lowerBound < $1.lowerBound }
         choose(take, in: g, over: TakeComp.clearing(wanted, under: taken).map(\.range))
     }
 
@@ -147,28 +154,6 @@ extension Track {
 
     public func takeGroupIndex(_ id: TakeGroupID) -> Int? {
         takeGroups.firstIndex { $0.id == id }
-    }
-
-    /// Move the take's selected windows with it, including choices hidden by a trim. The other
-    /// lanes stay in song time, and none of them, in whichever folder, is chosen where a window
-    /// goes. Validate before mutating either the folder or the take.
-    mutating func moveCompWindows(of take: UUID, by delta: Tick) throws {
-        guard delta != 0, let g = takeGroups.firstIndex(where: { $0.takes.contains(take) }) else { return }
-        var windows = TakeComp.chosen(take, in: takeGroups[g].comp)
-        guard !windows.isEmpty else { return }
-        for i in windows.indices {
-            guard windows[i].lowerBound >= -delta, windows[i].upperBound <= MusicalTime.maximumTick - delta else {
-                throw Project.invalid("start", "moving this take would put a selected part outside the song")
-            }
-            windows[i] = (windows[i].lowerBound + delta)..<(windows[i].upperBound + delta)
-        }
-        var groups = takeGroups
-        groups[g].comp.removeAll { $0.take == take }
-        guard groups.allSatisfy({ TakeComp.clearing($0.comp, under: windows) == $0.comp }) else {
-            throw Project.invalid("start", "another take is selected there. Choose a free stretch or unfold the takes first.")
-        }
-        groups.choose(take, in: g, over: windows)
-        takeGroups = groups
     }
 
     /// The folder `take` is in, if any.
@@ -210,6 +195,19 @@ extension Project {
             return placement.start..<stop
         case .returnTrack, .video:
             return nil
+        }
+    }
+
+    /// What each of `groups` sounds of the takes of `track`: its comp, cut to where every take lies
+    /// now. A choice past the end of a trimmed take stays in the comp for the day the take is drawn
+    /// out again; until then it is a gap (`Track.playedRegions`), and another take may go there.
+    func heardComps(of groups: [TakeGroup], on track: Track) -> [[CompSegment]] {
+        let spans = takeSpans(on: track)
+        return groups.map { group in
+            group.comp.compactMap { segment in
+                guard let range = spans[segment.take].map(segment.range.clamped), !range.isEmpty else { return nil }
+                return CompSegment(start: range.lowerBound, end: range.upperBound, take: segment.take)
+            }
         }
     }
 
@@ -309,9 +307,9 @@ extension Project {
                 home = i
             }
             var filled = groups
-            filled.fill(take, in: home, over: stretches)
+            filled.fill(take, in: home, over: stretches, beside: heardComps(of: groups, on: track))
             // A comp of more stretches than it may have would not open again: rather a silent lane.
-            if filled[home].comp.count <= TakeGroup.maximumSegments { groups = filled }
+            if filled.allSatisfy({ $0.comp.count <= TakeGroup.maximumSegments }) { groups = filled }
             if home == i { i += 1 } else { groups.remove(at: i) }
         }
         return groups
@@ -387,7 +385,7 @@ extension Track {
 extension Project {
     /// `foldTake`: the take joins the folder it is recorded over, with every loose take it
     /// overlaps, or opens a new folder `newGroup` with them, and sounds over its whole span. Older
-    /// takes that join fill only where nothing is chosen yet. A folder without room for all of
+    /// takes that join fill only where none of the takes is heard. A folder without room for all of
     /// them takes none: the new folder then holds the loose takes and the new one, or, where
     /// nothing lies loose, the full folder's newest take and the new one. More loose takes than
     /// one folder holds, left by one that was unfolded, fill further folders first. So a take that
@@ -410,8 +408,9 @@ extension Project {
         let grouped = Set(groups.lazy.flatMap(\.takes))
         var free = others.filter { !grouped.contains($0) }
         // The folders heard where the take was recorded: the one it goes on from is among them.
+        let sounding = heardComps(of: groups, on: track)
         let heard = crossed.filter { i in
-            groups[i].comp.contains { $0.start < span.upperBound && $0.end > span.lowerBound }
+            sounding[i].contains { $0.start < span.upperBound && $0.end > span.lowerBound }
         }
         let from = heard.isEmpty ? crossed : heard
         let joined: Int
@@ -427,7 +426,8 @@ extension Project {
                 let name = oldest.first { take in !groups.contains { $0.id.rawValue == take } } ?? newGroup.rawValue
                 groups.append(TakeGroup(id: TakeGroupID(name), takes: oldest, comp: []))
                 for other in oldest {
-                    if let otherSpan = takeSpan(other, on: track) { groups.fill(other, in: groups.count - 1, over: [otherSpan]) }
+                    guard let otherSpan = takeSpan(other, on: track) else { continue }
+                    groups.fill(other, in: groups.count - 1, over: [otherSpan], beside: heardComps(of: groups, on: track))
                 }
                 free.removeFirst(oldest.count)
             }
@@ -438,11 +438,39 @@ extension Project {
         groups[joined].takes.removeAll { $0 == take }
         for other in free.prefix(TakeGroup.maximumTakes - 1 - groups[joined].takes.count) {
             groups[joined].takes.append(other)
-            if let otherSpan = takeSpan(other, on: track) { groups.fill(other, in: joined, over: [otherSpan]) }
+            guard let otherSpan = takeSpan(other, on: track) else { continue }
+            groups.fill(other, in: joined, over: [otherSpan], beside: heardComps(of: groups, on: track))
         }
         // The new take last: the bottom lane, and what sounds over its span.
         groups[joined].takes.append(take)
         groups.choose(take, in: joined, over: [span])
+        track.takeGroups = groups
+        try Self.validateTakeGroups(of: track)
+        tracks[t] = track
+    }
+
+    /// Take `take` of the track at `t` moves by `delta` ticks, and the stretches chosen of it move
+    /// with it; the other lanes stay in song time. Refused where another take is heard, in
+    /// whichever folder. What a trim has hidden, of this take or another, neither refuses a move
+    /// nor comes back over it. Nothing changes before all of it is checked.
+    mutating func moveComp(of take: UUID, onTrackAt t: Int, by delta: Tick) throws {
+        var track = tracks[t]
+        var groups = track.takeGroups
+        guard delta != 0, let g = groups.firstIndex(where: { $0.takes.contains(take) }), let span = takeSpan(take, on: track) else { return }
+        let chosen = TakeComp.chosen(take, in: groups[g].comp)
+        guard chosen.allSatisfy({ $0.lowerBound >= -delta && $0.upperBound <= MusicalTime.maximumTick - delta }) else {
+            throw Self.invalid("start", "moving this take would put a selected part outside the song")
+        }
+        func moved(_ stretches: [Range<Tick>]) -> [Range<Tick>] {
+            stretches.map { ($0.lowerBound + delta)..<($0.upperBound + delta) }
+        }
+        let sounding = moved(TakeComp.chosen(take, in: groups[g].comp, within: span))
+        groups[g].comp.removeAll { $0.take == take }
+        let others = heardComps(of: groups, on: track)
+        guard others.allSatisfy({ TakeComp.clearing($0, under: sounding) == $0 }) else {
+            throw Self.invalid("start", "another take is selected there. Choose a free stretch or unfold the takes first.")
+        }
+        groups.fill(take, in: g, over: moved(chosen), beside: others)
         track.takeGroups = groups
         try Self.validateTakeGroups(of: track)
         tracks[t] = track

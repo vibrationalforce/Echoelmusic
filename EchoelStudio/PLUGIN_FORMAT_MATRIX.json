@@ -3,11 +3,11 @@
   "audit_date": "2026-12-29",
   "source": {
     "commit": "acb2fb9bc21abaa2029485c94a1aae71ce22157e",
-    "feature_matrix_blob": "839fde63305ab980d45517adfe09a44daabd13ca",
+    "feature_matrix_blob": "14b67c1ec10ead4efaa1f8d5e2cb67bc6ce64430",
     "auv3_plist_blob": "71a54dfef83b567f00532d0d1df958fa158745b5",
     "feature_snapshot": "2026-12-22"
   },
-  "note": "Rechecked the Arrange and Video Color controls after the video part's menu changed. Only source locations moved. All 196 assignments and 45 registered Audio Unit identities are unchanged. Proposed modules need implementation and host testing.",
+  "note": "Rechecked the take lanes after a hidden choice stopped being shown. Only source locations moved. All 196 assignments and 45 registered Audio Unit identities are unchanged. Proposed modules need implementation and host testing.",
   "formats": [
     {
       "id": "AUv3",

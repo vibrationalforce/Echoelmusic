@@ -59,7 +59,8 @@ struct TakeLane: View {
     private var ticksPerPoint: Double { Double(meter.ticksPerBar(at: 0)) / Double(pointsPerBar) }
     private var span: Range<Tick>? { project.takeSpan(row.take, on: track) }
     private var chosen: [Range<Tick>] {
-        TakeComp.chosen(row.take, in: track.takeGroups.first { $0.id == row.group }?.comp ?? [])
+        guard let span, let group = track.takeGroups.first(where: { $0.id == row.group }) else { return [] }
+        return TakeComp.chosen(row.take, in: group.comp, within: span)
     }
 
     var body: some View {
