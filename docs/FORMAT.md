@@ -305,8 +305,9 @@ oldest first — the lanes from top to bottom; a take is in one folder only. `co
 `start` < `end`, each naming one of the folder's `takes`, at most 4 096. Over a stretch only its
 take sounds; where no stretch lies the folder is silent. The takes are never changed by a comp: a
 region keeps its file, offset and length, a placement its clip. At a cut between two stretches the
-outgoing take falls and the incoming one rises with equal power over 5 ms either side of the cut
-(unless both are pieces of one file that a split left side by side); where a stretch meets silence
+outgoing take falls and the incoming one rises with equal power over 5 ms either side of the cut,
+also between stretches of two folders of a track (unless both are pieces of one file that a split
+left side by side); where a stretch meets silence
 inside a take it rises or falls over the same span; a take's own edges keep its own fades. On an
 instrument track a note sounds when it starts inside a stretch of its take, ended at the
 stretch's end, and so do its bends and controllers. How the crossfade is drawn is the player's

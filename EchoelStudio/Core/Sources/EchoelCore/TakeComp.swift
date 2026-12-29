@@ -504,18 +504,19 @@ extension Track {
     /// The audio regions the track plays: each region outside a folder as it is, and for each
     /// folder the pieces of its takes its comp chooses — at a cut between two takes the outgoing
     /// one falls and the incoming one rises over `TakeComp.halfCrossfadeSeconds` either side, with
-    /// equal power; where a piece meets silence it rises or falls over the same span, unless it is
-    /// the take's own edge, which keeps the take's own fade. Compiled off the render thread; the
-    /// engine and the export both play this list, so they play the same comp.
+    /// equal power, whether the two lie in one folder or in two; where a piece meets silence it
+    /// rises or falls over the same span, unless it is the take's own edge, which keeps the take's
+    /// own fade. Compiled off the render thread; the engine and the export both play this list, so
+    /// they play the same comp.
     public func playedRegions(in project: Project) -> [AudioRegion] {
         let groups = kind == .audio ? playingTakeGroups : []
         guard !groups.isEmpty else { return regions }
         let grouped = Set(groups.flatMap(\.takes))
         var result = regions.filter { !grouped.contains($0.id.rawValue) }
-        for group in groups {
+        let playing = groups.flatMap { group in
             // Trim only the playback copy, before deciding which cuts can crossfade. A stored
             // choice outside its take stays available for extension but must sound like a gap.
-            let active = group.comp.compactMap { choice -> (region: AudioRegion, segment: CompSegment, stop: Tick)? in
+            group.comp.compactMap { choice -> (region: AudioRegion, segment: CompSegment, stop: Tick)? in
                 guard let region = regions.first(where: { $0.id.rawValue == choice.take }),
                       let stop = Arranging.end(of: region, in: project) else { return nil }
                 var segment = choice
@@ -524,17 +525,17 @@ extension Track {
                 guard segment.start < segment.end else { return nil }
                 return (region, segment, stop)
             }
-            for (i, part) in active.enumerated() {
-                let (region, segment, stop) = part
-                // A cut between two parts of one recording that a split left side by side is no cut:
-                // the file runs on, so nothing fades there.
-                let before = i > 0 && active[i - 1].segment.end == segment.start ? active[i - 1].region : nil
-                let after = i + 1 < active.count && active[i + 1].segment.start == segment.end ? active[i + 1].region : nil
-                let crossIn = before.map { !Self.continues($0, into: region, at: segment.start, in: project) } ?? false
-                let crossOut = after.map { !Self.continues(region, into: $0, at: segment.end, in: project) } ?? false
-                if let piece = Self.piece(of: region, segment, stop: stop, crossIn: crossIn, crossOut: crossOut, in: project) {
-                    result.append(piece)
-                }
+        }
+        // What meets a stretch at its cut, in its own folder or in another of the track.
+        let ending = Dictionary(playing.map { ($0.segment.end, $0.region) }, uniquingKeysWith: { first, _ in first })
+        let starting = Dictionary(playing.map { ($0.segment.start, $0.region) }, uniquingKeysWith: { first, _ in first })
+        for (region, segment, stop) in playing {
+            // A cut between two parts of one recording that a split left side by side is no cut:
+            // the file runs on, so nothing fades there.
+            let crossIn = ending[segment.start].map { !Self.continues($0, into: region, at: segment.start, in: project) } ?? false
+            let crossOut = starting[segment.end].map { !Self.continues(region, into: $0, at: segment.end, in: project) } ?? false
+            if let piece = Self.piece(of: region, segment, stop: stop, crossIn: crossIn, crossOut: crossOut, in: project) {
+                result.append(piece)
             }
         }
         // Stable, so a plain region keeps its place among those starting on its tick.

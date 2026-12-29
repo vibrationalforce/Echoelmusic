@@ -382,6 +382,79 @@ final class TakesAcrossFoldersTests: XCTestCase {
         }
     }
 
+    /// The folder a take lies in is a matter of its lane, not of its sound: the same choices play
+    /// the same pieces, with the same crossfades, whether one folder holds the takes or two; and
+    /// the exports carry them the same way.
+    func testTheSameChoicesSoundTheSameFromOneFolderOrTwo() throws {
+        var seed: UInt64 = 29_122_026
+        func next(_ range: ClosedRange<Int>) -> Int {
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return range.lowerBound + Int((seed >> 33) % UInt64(range.count))
+        }
+        var cuts = 0
+        for round in 0..<60 {
+            var s = try Takes(.audio)
+            for _ in 0..<4 { try s.record(0..<4, folded: false) }
+            // One take trimmed: what is chosen of it past its end is a gap in both songs.
+            try s.setLength(3, bars: next(2...4))
+            var whole: [CompSegment] = [], parts: [[CompSegment]] = [[], []], at: Tick = 0
+            while at < 4 * Takes.bar {
+                let end = Swift.min(at + Tick(next(1...16)) * 240, 4 * Takes.bar), take = next(0...4)
+                if take < 4 {
+                    let segment = CompSegment(start: at, end: end, take: s.ids[take])
+                    if let last = whole.last, last.end == at, last.take != segment.take, (last.take == s.ids[0] || last.take == s.ids[1]) != (take < 2) { cuts += 1 }
+                    whole.append(segment)
+                    parts[take / 2].append(segment)
+                }
+                at = end
+            }
+            var one = s.project, two = s.project
+            one.tracks[0].takeGroups = [TakeGroup(takes: s.ids, comp: TakeComp.merged(whole))]
+            two.tracks[0].takeGroups = [TakeGroup(takes: Array(s.ids[..<2]), comp: TakeComp.merged(parts[0])),
+                                        TakeGroup(takes: Array(s.ids[2...]), comp: TakeComp.merged(parts[1]))]
+            for song in [one, two] { XCTAssertNoThrow(try song.validate()) }
+            XCTAssertEqual(two.tracks[0].playedRegions(in: two), one.tracks[0].playedRegions(in: one), "round \(round)")
+            for rate in [OTIOExport.FrameRate.fps25, .fps60] {
+                XCTAssertEqual(OTIOExport.lanes(for: two, rate: rate), OTIOExport.lanes(for: one, rate: rate), "round \(round), \(rate)")
+            }
+        }
+        XCTAssertGreaterThan(cuts, 60, "enough cuts between the two folders to tell")
+    }
+
+    /// Two halves of one recording side by side run on, also from two folders: nothing fades there.
+    func testARecordingRunsOnFromOneFolderIntoTheNext() throws {
+        var s = try Takes(.audio)
+        for _ in 0..<2 { try s.record(0..<2) }
+        let half = RegionID()
+        try Command.splitRegion(track: s.track, RegionID(s.ids[1]), at: Takes.bar, newID: half).apply(to: &s.project)
+        let track = try s.held()
+        XCTAssertEqual(track.takeGroups.map(\.takes), [[s.ids[0], s.ids[1], half.rawValue]])
+        let played = track.playedRegions(in: s.project)
+        XCTAssertEqual(played.map(\.id.rawValue), [s.ids[1], half.rawValue])
+        XCTAssertTrue(played.allSatisfy { $0.fadeIn == nil && $0.fadeOut == nil })
+        var apart = s.project
+        let other = MediaFile(name: "x", path: "Media/x.wav", frameCount: Takes.frames, sampleRate: 48_000)
+        try Command.addMedia(other).apply(to: &apart)
+        let spare = RegionID()
+        try Command.placeAudio(track: s.track, id: spare, media: other.id, start: Takes.bar).apply(to: &apart)
+        apart.tracks[0].takeGroups = [TakeGroup(takes: [s.ids[0], s.ids[1]], comp: [CompSegment(start: 0, end: Takes.bar, take: s.ids[1])]),
+                                      TakeGroup(takes: [spare.rawValue, half.rawValue],
+                                                comp: [CompSegment(start: Takes.bar, end: 2 * Takes.bar, take: half.rawValue)])]
+        XCTAssertNoThrow(try apart.validate())
+        XCTAssertEqual(apart.tracks[0].playedRegions(in: apart), played)
+
+        // A song saved with two folders that both sound at the cut: the recording still runs on.
+        var both = apart
+        both.tracks[0].takeGroups = [TakeGroup(takes: [s.ids[0], spare.rawValue],
+                                               comp: [CompSegment(start: 0, end: Takes.bar, take: s.ids[0]),
+                                                      CompSegment(start: Takes.bar, end: 2 * Takes.bar, take: spare.rawValue)]),
+                                     TakeGroup(takes: [s.ids[1], half.rawValue],
+                                               comp: [CompSegment(start: 0, end: Takes.bar, take: s.ids[1]),
+                                                      CompSegment(start: Takes.bar, end: 2 * Takes.bar, take: half.rawValue)])]
+        XCTAssertNoThrow(try both.validate())
+        XCTAssertEqual(both.tracks[0].playedRegions(in: both).filter { [s.ids[1], half.rawValue].contains($0.id.rawValue) }, played)
+    }
+
     /// A lane shows a take as used where it is heard: a choice a trim has hidden is not shown.
     func testALaneShowsWhatIsHeardOfATake() throws {
         let take = UUID(), other = UUID()
