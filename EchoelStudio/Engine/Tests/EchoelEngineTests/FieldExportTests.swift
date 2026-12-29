@@ -148,6 +148,18 @@ final class FieldExportTests: XCTestCase {
         XCTAssertEqual(whole.finishedPartials.count, whole.finished.count)
         XCTAssertEqual(read([4_096], partials: false).finished, whole.finished, "the peaks as they were")
         XCTAssertEqual(read([4_096], partials: false).finishedPartials, [])
+        // A real offline analysis feeds the same voxel bands for any mix block layout.
+        let choice = FieldLookChoice(primary: .voxel, material: .init(surface: .jade, mixPercent: 70))
+        let frames = FieldExport.frames(of: Project(tempo: 120), fromSeconds: 0,
+                                         count: whole.finished.count, levels: FieldExport.levels(peaks: whole.finished))
+        let voxels = FieldExport.film(frames, look: choice, partials: whole.finishedPartials)
+        XCTAssertEqual(voxels, FieldExport.film(frames, look: choice, partials: pieces.finishedPartials))
+        XCTAssertTrue(voxels.allSatisfy { $0.look.voxel.accent == 0 })
+        XCTAssertGreaterThan(voxels[10].look.voxel.levels[5], voxels[10].look.voxel.levels[7])
+        XCTAssertGreaterThan(voxels[25].look.voxel.levels[7], voxels[25].look.voxel.levels[5])
+        XCTAssertNotEqual(voxels[10].look.voxel.finish,
+                          FieldExport.film(frames, look: FieldLookPreset.voxel.choice)[10].look.voxel.finish)
+
         // The live analyzer, pushed the same mono to the end of frame 10, hears the same.
         let reference = SpectrumAnalyzer(sampleRate: rate)
         let mono = (0..<(11 * 1_600)).map { (index: Int) -> Float in 0.5 * (left[index] + right[index]) }

@@ -216,6 +216,9 @@ struct ReelStudioView: View {
                     }
                 } label: {
                     Text("\(version.label) · \(version.look.title) · \(version.shots.count) shots")
+                    if version.look == .voxel {
+                        Text("\(version.choice.material.surface.title) · \(version.choice.material.mixPercent)% over ceramic")
+                    }
                 }
             }
             if let text = batch.versions.first?.lettering, !text.lyrics.isEmpty {
@@ -286,6 +289,7 @@ struct ReelStudioView: View {
         }
         let document = store.documentGeneration
         var settings = draft
+        if settings.look == .voxel { settings.material = .current }
         settings.hooks = Array(draft.hooks.prefix(count))
         settings.lyrics = switch words {
         case .off: .off

@@ -44,6 +44,7 @@ struct FieldView: View {
     @AppStorage(FieldPattern.blendMixStorageKey) private var mixPercent = FieldPattern.standardMixPercent
     @AppStorage(FieldMeter.storageKey) private var meterName = FieldMeter.off.rawValue
     @AppStorage(FieldFold.storageKey) private var foldSegments = 1
+    private var voxelSettings = FieldMaterialSettings()
     /// True for the Field on an external display (`ExternalFieldRoot`); every other Field yields
     /// to it while it shows, so one renderer draws at a time.
     let onStage: Bool
@@ -90,7 +91,7 @@ struct FieldView: View {
                            pattern: FieldPattern(stored: patternName),
                            partner: FieldPattern.blend(stored: partnerName),
                            mix: Double(Swift.min(Swift.max(mixPercent, 0), 100)) / 100,
-                           fold: FieldFold.segments(stored: foldSegments))
+                           fold: FieldFold.segments(stored: foldSegments), material: voxelSettings.material)
                 .background(Theme.Color.background)
                 .accessibilityHidden(true)
                 .overlay { FieldSpokenValue().allowsHitTesting(false) }
@@ -116,10 +117,12 @@ private struct FieldToneReadout: View {
         let tonic = 60 + ((context.root % 12) + 12) % 12
         #if canImport(MetalKit) && canImport(UIKit)
         let clouds = MetalField.isAvailable && FieldPattern(stored: patternName) == .colourClouds
+        let voxels = MetalField.isAvailable && FieldPattern(stored: patternName) == .voxel
         #else
-        let clouds = false
+        let clouds = false, voxels = false
         #endif
-        if let text = clouds ? "Measured partials · octave colours" : ToneLight.readout(pitch: tonic, concertPitch: context.concertPitch) {
+        let caption = voxels ? "Master partials · bass to treble" : "Measured partials · octave colours"
+        if let text = (clouds || voxels) ? caption : ToneLight.readout(pitch: tonic, concertPitch: context.concertPitch) {
             Text(text)
                 .font(Theme.Font.caption)
                 .monospacedDigit()
@@ -131,7 +134,7 @@ private struct FieldToneReadout: View {
                 .background(Theme.Color.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.small))
                 .padding(Theme.Space.s)
                 .allowsHitTesting(false)
-                .accessibilityLabel(clouds ? "Measured partials of the master output, colours repeat by octave" : (ToneLight.spokenReadout(pitch: tonic, concertPitch: context.concertPitch) ?? text))
+                .accessibilityLabel((clouds || voxels) ? caption : (ToneLight.spokenReadout(pitch: tonic, concertPitch: context.concertPitch) ?? text))
         }
     }
 }
@@ -154,6 +157,9 @@ private struct FieldSpokenValue: View {
 
     private var spoken: String {
         var parts = [engine.isPlaying ? "Playing" : "Stopped", FieldPattern(stored: patternName).title]
+        if FieldPattern(stored: patternName) == .voxel {
+            parts.append("Twelve stacks from bass to treble. Height follows the measured level.")
+        }
         if FieldPattern(stored: patternName) == .colourClouds { parts.append("Octave colours from measured master partials") }
         if let bpm = strap.beatsPerMinute { parts.append("pulse \(bpm) beats per minute") }
         // The Moiré look shows the tuning: say the third and its beat.
