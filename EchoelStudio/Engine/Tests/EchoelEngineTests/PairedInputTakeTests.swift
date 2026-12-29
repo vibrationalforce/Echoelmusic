@@ -118,7 +118,7 @@ final class PairedInputTakeTests: XCTestCase {
             let passes = LoopRecording.audioPasses(frameCount: 48_000, startSample: 48_000, startPlayed: 96_000,
                                                    latency: 240, wraps: [], loop: nil, time: time, meter: project.meterMap)
             let store = ProjectStore(project: project)
-            try store.perform(LoopRecording.audioCommands(passes, tracks: pairs, in: project, loop: nil), title: "Record")
+            try store.perform(LoopRecording.audioCommands(passes, tracks: pairs, in: project), title: "Record")
             let saved = try ProjectCodec.decode(ProjectCodec.encode(store.project))
             XCTAssertEqual(saved.tracks.count, count + 1)
             XCTAssertEqual(Set(saved.tracks.map(\.name)).count, count + 1)
@@ -152,7 +152,7 @@ final class PairedInputTakeTests: XCTestCase {
         let passes = LoopRecording.audioPasses(frameCount: 12_000, startSample: 48_000, startPlayed: 96_000, latency: 240,
                                               wraps: [], loop: nil, time: time, meter: project.meterMap)
         let store = ProjectStore(project: project)
-        try store.perform(LoopRecording.audioCommands(passes, tracks: pairs, in: project, loop: nil), title: "Record Two Tracks")
+        try store.perform(LoopRecording.audioCommands(passes, tracks: pairs, in: project), title: "Record Two Tracks")
         let saved = try ProjectCodec.decode(ProjectCodec.encode(store.project))
         let a = try XCTUnwrap(saved.track(ids[0])?.regions.first)
         let b = try XCTUnwrap(saved.track(ids[1])?.regions.first)

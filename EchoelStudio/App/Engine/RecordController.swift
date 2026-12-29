@@ -510,7 +510,7 @@ final class RecordController {
                                               hostedInstrument: held.hostedInstrument,
                                               builtInSynth: held.builtInSynth, history: loop.history)
         guard !passes.isEmpty else { return }
-        let commands = LoopRecording.midiCommands(passes, track: held.id, in: store.project, loop: loop.loop)
+        let commands = LoopRecording.midiCommands(passes, track: held.id, in: store.project)
         let title = passes.count > 1 ? "Loop Record MIDI" : "Record MIDI"
         guard documents.attempt(commands, title: title) else { return }
         // One continuous original spans every pass. Associate it with the first retained clip.

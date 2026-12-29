@@ -3558,7 +3558,7 @@ final class DocumentController {
             files.append(file)
         }
         let sources = zip(lanes, files).map { (track: $0.0.track, media: $0.1) }
-        let commands = LoopRecording.audioCommands(passes, tracks: sources, in: before, loop: take.loop)
+        let commands = LoopRecording.audioCommands(passes, tracks: sources, in: before)
         for (file, read) in zip(files, reads) {
             if let buffer = read.buffer { samples[file.id] = buffer }
             mediaChannels[file.id] = 2
@@ -3624,8 +3624,7 @@ final class DocumentController {
         // Every pass of a loop folds the same way, oldest first, so the newest sounds — and the
         // whole loop record is ONE undo step, as a take always was: one Record, one Stop, one
         // file; an undo per pass would leave the file in the song after the last pass went.
-        let commands = LoopRecording.audioCommands(passes, tracks: [(track: track, media: file)],
-                                                   in: store.project, loop: take.loop)
+        let commands = LoopRecording.audioCommands(passes, tracks: [(track: track, media: file)], in: store.project)
         // A take is never refused, but one that takes the song past its memory budget is said, by
         // the files the song plays that the next open would leave silent (R9) — which, not how
         // many: a take can push one out while a leftover drops back in (second night review).

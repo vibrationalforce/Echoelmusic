@@ -205,10 +205,11 @@ public enum LoopRecording {
         return result
     }
 
-    /// One Store transaction for files recorded on the same input clock. Per-track take-folder
-    /// limits still apply to a loop pass; every retained pass keeps its original sample offset.
+    /// One Store transaction for files recorded on the same input clock. Every pass is kept, at its
+    /// original sample offset: a pass the take folder over the loop has no room for stays in the
+    /// song beside it (`foldTake`), in a further folder with the passes after it.
     public static func audioCommands(_ passes: [AudioPass], tracks: [(track: TrackID, media: MediaFile)],
-                                     in project: Project, loop: Range<Tick>?) -> [Command] {
+                                     in project: Project) -> [Command] {
         guard !passes.isEmpty else { return [] }
         var commands: [Command] = []
         var names = project.tracks.map(\.name)
@@ -216,19 +217,16 @@ public enum LoopRecording {
             // The take is read asynchronously. The same song can have lost a track by
             // the time it lands. Don't resurrect that ID or mix two inputs onto one lane.
             let destination: TrackID
-            let capacity: Int
             if let track = project.track(source.track), track.kind == .audio {
                 destination = source.track
-                capacity = loop.map { room(on: track, in: project, over: $0) } ?? passes.count
             } else {
                 destination = TrackID()
                 let name = Names.unique(TakeRecovery.trackName, taken: names)
                 names.append(name)
                 commands.append(.addTrack(id: destination, name: name, kind: .audio, index: nil))
-                capacity = TakeGroup.maximumTakes
             }
             commands.append(.addMedia(source.media))
-            commands += audioCommands(newest(passes, room: capacity), media: source.media, track: destination)
+            commands += audioCommands(passes, media: source.media, track: destination)
         }
         return commands
     }
@@ -598,38 +596,17 @@ public enum LoopRecording {
     }
 
     /// One transaction even when Undo or deletion removed the armed instrument during the take.
-    /// Never reuse a deleted ID or attach a take to an unrelated track at its old index.
-    public static func midiCommands(_ passes: [MIDIPass], track: TrackID, in project: Project,
-                                    loop: Range<Tick>?) -> [Command] {
+    /// Never reuse a deleted ID or attach a take to an unrelated track at its old index. Every
+    /// pass is kept, as for audio: one a full take folder has no room for stays beside it.
+    public static func midiCommands(_ passes: [MIDIPass], track: TrackID, in project: Project) -> [Command] {
         guard !passes.isEmpty else { return [] }
         if let held = project.track(track), held.kind == .instrument {
-            let limit = loop.map { room(on: held, in: project, over: $0) } ?? passes.count
             let number = Names.number(after: "Take", taken: held.clips.map(\.name))
-            return midiCommands(newest(passes, room: limit), track: track, firstNumber: number)
+            return midiCommands(passes, track: track, firstNumber: number)
         }
         let destination = TrackID()
         let name = Names.unique(TakeRecovery.trackName, taken: project.tracks.map(\.name))
         return [.addTrack(id: destination, name: name, kind: .instrument, index: nil)]
-            + midiCommands(newest(passes, room: TakeGroup.maximumTakes), track: destination, firstNumber: 1)
-    }
-
-    // MARK: - Room in the folder
-
-    /// How many new takes a folder over `span` on `track` can still take: a folder holds at most
-    /// `TakeGroup.maximumTakes`, and every take already there over the span joins it. At least one,
-    /// so the newest pass is always kept.
-    public static func room(on track: Track, in project: Project, over span: Range<Tick>) -> Int {
-        let ids: [UUID] = switch track.kind {
-        case .audio: track.regions.map(\.id.rawValue)
-        case .instrument: track.placements.map(\.id.rawValue)
-        case .returnTrack, .video: []
-        }
-        let there = ids.filter { project.takeSpan($0, on: track)?.overlaps(span) == true }.count
-        return Swift.max(1, TakeGroup.maximumTakes - there)
-    }
-
-    /// The newest `room` of `passes`: a loop that ran longer than a folder holds keeps its last.
-    public static func newest<Pass>(_ passes: [Pass], room: Int) -> [Pass] {
-        Array(passes.suffix(Swift.max(1, room)))
+            + midiCommands(passes, track: destination, firstNumber: 1)
     }
 }

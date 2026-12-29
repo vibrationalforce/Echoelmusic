@@ -407,7 +407,7 @@ final class LoopRecordingTests: XCTestCase {
                 try store.perform(.addTrack(id: id, name: "Keys", kind: .instrument, index: nil))
                 if undo { store.undo() } else { try store.perform(.removeTrack(id)) }
                 let before = store.project
-                let commands = LoopRecording.midiCommands(passes, track: id, in: before, loop: nil)
+                let commands = LoopRecording.midiCommands(passes, track: id, in: before)
                 try store.perform(commands, title: "Record MIDI")
                 let saved = store.project
                 XCTAssertNil(saved.track(id))
@@ -657,8 +657,122 @@ extension LoopRecordingTests {
         let again = MediaFile(name: "Take 65", path: "Media/take-65.caf", frameCount: barFrames, sampleRate: rate)
         let passes = LoopRecording.audioPasses(frameCount: barFrames, startSample: 0, startPlayed: 0, latency: 0,
                                                wraps: [], loop: nil, time: time, meter: meter)
-        let commands = LoopRecording.audioCommands(passes, tracks: [(track: track, media: again)], in: project, loop: nil)
+        let commands = LoopRecording.audioCommands(passes, tracks: [(track: track, media: again)], in: project)
         XCTAssertNoThrow(try apply(commands, to: &project), "the take is refused whole")
         XCTAssertTrue(project.tracks.contains { $0.regions.contains { $0.media == again.id } }, "the new take is in the song")
+    }
+
+    // MARK: - More passes than one folder holds
+
+    /// A take folder holds 64 takes. A loop take that ran longer still keeps every pass: the ones
+    /// after the folder filled are takes of a further folder over the same loop, the newest sounding.
+    /// Also when the armed track is gone at Stop and the take lands on the recovered track.
+    func testEveryPassOfALongMIDILoopTakeReachesTheSong() throws {
+        let played = TakeGroup.maximumTakes + 6
+        var events: [LoopRecording.Event] = []
+        for pass in 0..<played {
+            let base = Int64(pass * loopFrames)
+            events.append(note(UInt8(30 + pass), at: base + 24_000, sample: 24_000, on: true))
+            events.append(note(UInt8(30 + pass), at: base + 36_000, sample: 36_000, on: false))
+        }
+        let passes = LoopRecording.midiPasses(events, from: .init(sample: 0, played: 0),
+                                              to: .init(sample: 383_000, played: Int64(played * loopFrames - 1_000)),
+                                              wraps: (1..<played).map { Int64($0 * loopFrames) }, loop: loop,
+                                              latency: 0, time: time, meter: meter)
+        XCTAssertEqual(passes.count, played)
+        for gone in [false, true] {
+            var project = Project(tempo: 120)
+            let armed = TrackID()
+            if !gone { try Command.addTrack(id: armed, name: "Keys", kind: .instrument, index: nil).apply(to: &project) }
+            try apply(LoopRecording.midiCommands(passes, track: armed, in: project), to: &project)
+            let held = try XCTUnwrap(gone ? project.tracks.last : project.track(armed))
+            XCTAssertEqual(held.clips.map { $0.notes.map(\.pitch) }, (0..<played).map { [30 + $0] }, "no pass is dropped")
+            XCTAssertEqual(held.clips.map(\.name), (1...played).map { "Take \($0)" })
+            XCTAssertEqual(held.placements.count, played, "every pass is placed on the loop")
+            XCTAssertEqual(held.takeGroups.map(\.takes.count), [TakeGroup.maximumTakes, 6], "a second folder beside the full one")
+            XCTAssertEqual(heardPitches(on: held.id, in: project), [UInt8(30 + played - 1)], "the newest pass alone sounds")
+            XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(project)), project, "the saved song opens again")
+        }
+    }
+
+    /// Two folders fill and a third begins: the pass after a full folder stands alone until the
+    /// next one joins it. Every pass is in the song, in the order it was played.
+    func testALoopTakeFillsFolderAfterFolder() throws {
+        let played = 2 * TakeGroup.maximumTakes + 3
+        let pitch = { (pass: Int) in UInt8(20 + pass % 100) }
+        var events: [LoopRecording.Event] = []
+        for pass in 0..<played {
+            let base = Int64(pass * loopFrames)
+            events.append(note(pitch(pass), at: base + 24_000, sample: 24_000, on: true))
+            events.append(note(pitch(pass), at: base + 36_000, sample: 36_000, on: false))
+        }
+        let passes = LoopRecording.midiPasses(events, from: .init(sample: 0, played: 0),
+                                              to: .init(sample: 383_000, played: Int64(played * loopFrames - 1_000)),
+                                              wraps: (1..<played).map { Int64($0 * loopFrames) }, loop: loop,
+                                              latency: 0, time: time, meter: meter)
+        var project = Project(tempo: 120)
+        let armed = TrackID()
+        try Command.addTrack(id: armed, name: "Keys", kind: .instrument, index: nil).apply(to: &project)
+        try apply(LoopRecording.midiCommands(passes, track: armed, in: project), to: &project)
+        let held = try XCTUnwrap(project.track(armed))
+        XCTAssertEqual(held.clips.map { $0.notes.map(\.pitch) }, (0..<played).map { [Int(pitch($0))] }, "no pass is dropped")
+        XCTAssertEqual(held.placements.count, played)
+        XCTAssertEqual(held.takeGroups.map(\.takes.count), [TakeGroup.maximumTakes, TakeGroup.maximumTakes, 3])
+        XCTAssertEqual(heardPitches(on: armed, in: project), [pitch(played - 1)], "the newest pass alone sounds")
+        XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(project)), project, "the saved song opens again")
+    }
+
+    /// The folder over the loop is already full, as after a long evening of takes. The next loop
+    /// take keeps every pass beside it; the full folder is silent under the newest.
+    func testALoopTakeOverAFullFolderKeepsEveryPass() throws {
+        var (project, track, first) = try audioSong(frameCount: barFrames)
+        for _ in 0..<TakeGroup.maximumTakes {
+            let take = RegionID()
+            try Command.placeAudio(track: track, id: take, media: first.id, start: 0).apply(to: &project)
+            try Command.foldTake(track: track, take: take.rawValue, group: TakeGroupID()).apply(to: &project)
+        }
+        let frames = 3 * loopFrames
+        let again = MediaFile(name: "Take 65", path: "Media/take-65.caf", frameCount: frames, sampleRate: rate)
+        let passes = LoopRecording.audioPasses(frameCount: frames, startSample: 0, startPlayed: 0, latency: 0,
+                                               wraps: [384_000, 768_000], loop: loop, time: time, meter: meter)
+        XCTAssertEqual(passes.count, 3)
+        try apply(LoopRecording.audioCommands(passes, tracks: [(track: track, media: again)], in: project), to: &project)
+        let held = try XCTUnwrap(project.track(track))
+        XCTAssertEqual(held.regions.filter { $0.media == again.id }.map(\.offset), [0, 384_000, 768_000],
+                       "every pass of the file has its region")
+        XCTAssertEqual(held.takeGroups.map(\.takes.count), [TakeGroup.maximumTakes, 3])
+        let heard = held.playedRegions(in: project)
+        XCTAssertEqual(heard.map(\.media), [again.id], "the full folder is silent under the loop")
+        XCTAssertEqual(heard.map(\.offset), [768_000], "and the newest pass sounds")
+        XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(project)), project, "the saved song opens again")
+    }
+
+    func testEveryPassOfALongAudioLoopTakeReachesTheSong() throws {
+        let played = TakeGroup.maximumTakes + 6
+        let frames = played * loopFrames
+        let passes = LoopRecording.audioPasses(frameCount: frames, startSample: 0, startPlayed: 0, latency: 0,
+                                               wraps: (1..<played).map { Int64($0 * loopFrames) }, loop: loop,
+                                               time: time, meter: meter)
+        XCTAssertEqual(passes.count, played)
+        for gone in [false, true] {
+            var (project, track, _) = try audioSong(frameCount: barFrames)
+            if gone { try Command.removeTrack(track).apply(to: &project) }
+            let file = MediaFile(name: "Take 2", path: "Media/take-2.caf", frameCount: frames, sampleRate: rate)
+            try apply(LoopRecording.audioCommands(passes, tracks: [(track: track, media: file)], in: project), to: &project)
+            let held = try XCTUnwrap(gone ? project.tracks.last : project.track(track))
+            XCTAssertEqual(held.regions.map(\.offset), (0..<played).map { $0 * loopFrames }, "no pass is dropped")
+            XCTAssertEqual(held.takeGroups.map(\.takes.count), [TakeGroup.maximumTakes, 6])
+            XCTAssertEqual(held.playedRegions(in: project).map(\.offset), [(played - 1) * loopFrames], "the newest pass sounds")
+            XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(project)), project, "the saved song opens again")
+        }
+    }
+
+    /// The pitches the compiled song strikes on `track`, in order.
+    private func heardPitches(on track: TrackID, in project: Project) -> [UInt8] {
+        let events = PlaybackPlan(compiling: project).tracks.first { $0.track == track }?.events ?? []
+        return events.compactMap { event in
+            if case .noteOn = event.kind { return event.pitch }
+            return nil
+        }
     }
 }
