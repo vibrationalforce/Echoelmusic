@@ -8046,7 +8046,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "performanceControls",
-        "found": "door=App/Views/ArrangeView.swift:1880",
+        "found": "door=App/Views/ArrangeView.swift:1895",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-162",
@@ -8308,7 +8308,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/RegionColorView.swift:101, App/Views/RegionColorView.swift:108",
+        "found": "door=App/Views/RegionColorView.swift:102, App/Views/RegionColorView.swift:109",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-167",
