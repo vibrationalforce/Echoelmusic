@@ -737,10 +737,16 @@ public enum Arranging {
 
     /// The commands that take a video part out and close the gap it leaves: the removal, then every
     /// part of the track that begins after it, moved up by the time the removed part showed. One
-    /// undo step. A part runs at the speed of its file, so each later part is laid by the clock —
-    /// where the song is that many seconds earlier — and not by a count of ticks, which a tempo
-    /// change would make wrong. Pauses that were in the picture stay as long as they were. Parts
-    /// before it, other tracks, markers and subtitles do not move.
+    /// undo step. A part runs at the speed of its file, so the parts are laid by the clock — where
+    /// the song is that many seconds earlier — and not by a count of ticks, which a tempo change
+    /// would make wrong. Parts before it, other tracks, markers and subtitles do not move.
+    ///
+    /// A part begins on a whole tick, and after a tempo change the clock rarely falls on one. So
+    /// the parts move as the sequence they are: one that touched the part before it (within a
+    /// tick, the rounding of a split) is laid where that part now stops, on its end tick, as a
+    /// copy is laid after its original — it never begins after the picture before it has ended,
+    /// which would be a frame of the film with nothing in it. One that began after a pause, or
+    /// while the part before it still showed, keeps that distance in time.
     ///
     /// Nil on any track but a video track, and when another part of the track begins while this
     /// one shows: two parts on top of each other leave no single gap to close.
@@ -751,14 +757,38 @@ public enum Arranging {
         let others = track.regions.filter { $0.id != region.id }
         guard !others.contains(where: { $0.start >= region.start && $0.start < stop }) else { return nil }
         let map = project.tempoMap
-        let taken = Double(region.length) / file.sampleRate
+        let began = map.seconds(at: region.start)
+        // The part the picture last came from: where it stopped before, by how much it has moved
+        // up, where it stops now, and one frame of its file — what a cut rounds its end to.
+        var reach = (stop: stop, moved: Double(region.length) / file.sampleRate, ends: began, frame: 1 / file.sampleRate)
+        var reached = began + reach.moved
         var commands: [Command] = [.removeRegion(track: track.id, region.id)]
-        for later in others where later.start >= stop {
-            let position = map.position(atSeconds: map.seconds(at: later.start) - taken)
+        for later in others.sorted(by: { $0.start < $1.start }) where later.start >= stop {
+            guard let media = project.mediaFile(later.media), media.sampleRate > 0, media.sampleRate.isFinite,
+                  let laterStop = Self.end(of: later, in: project) else { return nil }
+            let was = map.seconds(at: later.start)
+            let position: Double
+            if later.start >= reach.stop, later.start <= reach.stop + 1 {
+                // It touched: the tick the part before it now ends on. That end is whole frames of
+                // a file, so it can miss a tick's own time by a frame; within that it is the tick,
+                // and a part cut on a bar line stays on one. Otherwise the tick before the end.
+                let exact = map.position(atSeconds: reach.ends)
+                let nearest = exact.rounded()
+                let onTick = abs(map.seconds(atPosition: nearest) - reach.ends) <= reach.frame + 1e-9
+                position = onTick ? nearest : exact.rounded(.down)
+            } else {
+                position = map.position(atSeconds: was - reach.moved).rounded()
+            }
             guard position.isFinite else { return nil }
-            let start = Swift.max(region.start, MusicalTime.integer(position.rounded()))
+            let start = Swift.max(region.start, MusicalTime.integer(position))
             if start != later.start {
                 commands.append(.moveRegion(track: track.id, later.id, start: start))
+            }
+            let duration = Double(later.length) / media.sampleRate
+            if was + duration > reached {
+                let begins = map.seconds(at: start)
+                reach = (stop: laterStop, moved: was - begins, ends: begins + duration, frame: 1 / media.sampleRate)
+                reached = was + duration
             }
         }
         var scratch = project

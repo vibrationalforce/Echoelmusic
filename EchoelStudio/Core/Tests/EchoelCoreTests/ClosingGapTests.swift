@@ -10,9 +10,9 @@ final class ClosingGapTests: XCTestCase {
     private let loop = MediaFile(name: "Loop", path: "Media/loop.wav", frameCount: 480_000, sampleRate: 48_000)
 
     /// Twenty seconds of picture from tick 0, cut at every tick of `cuts`.
-    private func sequence(cuts: [Tick], tempoChanges: [(Tick, Double)] = [])
+    private func sequence(cuts: [Tick], tempo: Double = 120, tempoChanges: [(Tick, Double)] = [])
         throws -> (Project, video: TrackID, parts: [RegionID]) {
-        var project = Project(tempo: 120)
+        var project = Project(tempo: tempo)
         let video = TrackID(), first = RegionID()
         for (tick, bpm) in tempoChanges { try Command.setTempoChange(at: tick, bpm: bpm).apply(to: &project) }
         try Command.addTrack(id: video, name: "Video 1", kind: .video, index: nil).apply(to: &project)
@@ -86,19 +86,98 @@ final class ClosingGapTests: XCTestCase {
         XCTAssertEqual(gaps(in: project), 0, accuracy: 1e-4)
         let map = project.tempoMap
         let starts = try XCTUnwrap(project.track(video)).regions.map { map.seconds(at: $0.start) }
+        // A tick is never longer than this in the song (its slowest tempo is 63).
+        let tick = 60.0 / 63 / 960
         for index in parts.indices {
             let commands = try XCTUnwrap(try closing(parts[index], on: video, in: project), "part \(index)")
             let closed = try applying(commands, to: project)
             let after = try XCTUnwrap(closed.track(video)).regions
             XCTAssertEqual(after.count, parts.count - 1)
-            XCTAssertEqual(gaps(in: closed), 0, accuracy: 1e-3, "no gap after part \(index) went")
-            // Each part after the removed one is seen earlier by exactly its length, to the tick.
+            try assertTouching(after, in: closed, "after part \(index) went")
+            // Each part after the removed one is seen earlier by the removed part's length. A part
+            // begins on a whole tick, so each cut between here and the removed part may add one.
             let taken = (index + 1 < starts.count ? starts[index + 1] : VideoPlan.programEnd(of: project)) - starts[index]
-            for (old, region) in zip(parts.indices.filter { $0 != index }, after) {
+            for (place, (old, region)) in zip(parts.indices.filter { $0 != index }, after).enumerated() {
                 let expected = old < index ? starts[old] : starts[old] - taken
-                XCTAssertEqual(map.seconds(at: region.start), expected, accuracy: 0.002, "part \(old) after part \(index) went")
+                let slack = old < index ? 1e-9 : Double(place - index) * (tick + 2.0 / 48_000) + 1e-4
+                XCTAssertEqual(map.seconds(at: region.start), expected, accuracy: slack, "part \(old) after part \(index) went")
             }
             XCTAssertNoThrow(try closed.validate())
+        }
+    }
+
+    /// Between two parts that touch, the picture never stops: the later one begins no later than
+    /// the earlier one ends — by more than the one frame of its file a cut rounds to — and less
+    /// than a tick before it.
+    private func assertTouching(_ regions: [AudioRegion], in project: Project, _ message: String,
+                                file: StaticString = #filePath, line: UInt = #line) throws {
+        let map = project.tempoMap
+        for (earlier, later) in zip(regions, regions.dropFirst()) {
+            let media = try XCTUnwrap(project.mediaFile(earlier.media), file: file, line: line)
+            let ends = map.seconds(at: earlier.start) + Double(earlier.length) / media.sampleRate
+            let begins = map.seconds(at: later.start)
+            let tick = map.seconds(at: later.start + 1) - begins
+            XCTAssertLessThanOrEqual(begins - ends, 1 / media.sampleRate + 1e-9,
+                                     "a moment with no picture before tick \(later.start), \(message)", file: file, line: line)
+            XCTAssertLessThan(ends - begins, tick + 1 / media.sampleRate,
+                              "more than a tick on top of each other at tick \(later.start), \(message)", file: file, line: line)
+        }
+    }
+
+    /// Cut anywhere, at any tempo and through tempo changes: whichever part goes, the parts that
+    /// touched still touch. A part laid on the nearest tick of the clock alone would begin up to a
+    /// tick after the part before it stops — a frame of the film with no picture.
+    func testPartsThatTouchedNeverLeaveAMomentWithoutPicture() throws {
+        var seed: UInt64 = 20_261_229
+        func next(_ range: ClosedRange<Int>) -> Int {
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return range.lowerBound + Int((seed >> 33) % UInt64(range.count))
+        }
+        var closedSongs = 0
+        for round in 0..<120 {
+            var changes: [(Tick, Double)] = []
+            var at: Tick = 0
+            for _ in 0..<(round % 4) {
+                at += Tick(next(960...9_600))
+                changes.append((at, Double(next(600...2_000)) / 10))
+            }
+            var cuts: [Tick] = []
+            var cut: Tick = 0
+            // Six cuts at most 1 920 ticks apart end before the take's twenty seconds do, at 60 and up.
+            for _ in 0..<6 {
+                cut += Tick(next(240...1_920))
+                cuts.append(cut)
+            }
+            let (project, video, parts) = try sequence(cuts: cuts, tempoChanges: changes)
+            try assertTouching(try XCTUnwrap(project.track(video)).regions, in: project, "as it was cut, round \(round)")
+            for index in parts.indices.dropLast() {
+                let commands = try XCTUnwrap(try closing(parts[index], on: video, in: project), "round \(round), part \(index)")
+                let closed = try applying(commands, to: project)
+                let after = try XCTUnwrap(closed.track(video)).regions
+                XCTAssertEqual(after.count, parts.count - 1)
+                try assertTouching(after, in: closed, "round \(round), part \(index) removed")
+                closedSongs += 1
+            }
+        }
+        XCTAssertEqual(closedSongs, 120 * 6)
+    }
+
+    /// At one tempo a cut on a tick stays on a tick, and on the same one a count of ticks gives:
+    /// the frame a cut rounds to never moves a part off the line it was cut on.
+    func testAtOneTempoEveryPartStaysOnItsLine() throws {
+        let cuts: [Tick] = [960, 2_000, 3_840, 5_001, 7_680, 9_999, 11_520]
+        for tempo in [60.0, 93, 120, 174.5] {
+            let (project, video, parts) = try sequence(cuts: cuts, tempo: tempo)
+            for index in parts.indices.dropLast() {
+                let before = try XCTUnwrap(project.track(video)).regions
+                // The split rounds a part's last frame, so its end can read a tick short.
+                let length = before[index + 1].start - before[index].start
+                let commands = try XCTUnwrap(try closing(parts[index], on: video, in: project))
+                let closed = try applying(commands, to: project)
+                let after = try XCTUnwrap(closed.track(video)).regions
+                let expected = before.filter { $0.id != parts[index] }.map { $0.start > before[index].start ? $0.start - length : $0.start }
+                XCTAssertEqual(after.map(\.start), expected, "tempo \(tempo), part \(index)")
+            }
         }
     }
 
