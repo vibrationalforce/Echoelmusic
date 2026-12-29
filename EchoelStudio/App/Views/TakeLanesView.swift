@@ -34,6 +34,7 @@ struct TakeLaneName: View {
 struct TakeLane: View {
     @Environment(ArrangeContacts.self) private var contacts
     @Environment(ProjectStore.self) private var store
+    @Environment(DocumentController.self) private var documents
     @Environment(AudioEngine.self) private var engine
     @AppStorage(SnapGrid.storageKey) private var snap: SnapGrid = .standard
     let track: Track
@@ -114,16 +115,19 @@ struct TakeLane: View {
 
     private func choose(_ stretch: Range<Tick>?) {
         guard let stretch else { return }
-        try? store.perform(.compTake(track: track.id, group: row.group, take: row.take,
-                                     start: stretch.lowerBound, end: stretch.upperBound))
+        documents.attempt(.compTake(track: track.id, group: row.group, take: row.take,
+                                    start: stretch.lowerBound, end: stretch.upperBound))
     }
 
     private func useAtPlayhead() {
         let at = engine.playheadTick(in: store.project)
-        choose(span.flatMap { TakeComp.stretch(tappedAt: at, in: $0, meter: meter) })
+        guard let bar = span.flatMap({ TakeComp.stretch(tappedAt: at, in: $0, meter: meter) }) else {
+            return documents.refuse(because: "the playhead is outside this take")
+        }
+        choose(bar)
     }
 
     private func unfold() {
-        try? store.perform(.removeTakeGroup(track: track.id, row.group))
+        documents.attempt(.removeTakeGroup(track: track.id, row.group))
     }
 }

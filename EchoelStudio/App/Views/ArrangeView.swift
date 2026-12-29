@@ -1430,11 +1430,11 @@ private struct PlacementBlock: View {
     private func loopToPlayhead() {
         let tick = engine.playheadTick(in: store.project)
         guard let found = Arranging.loop(containing: placement, in: track), tick >= found.head.start + found.length else {
-            return ArrangeSpeech.say("Not looped: the playhead is before the end of the loop's first clip.")
+            return documents.refuse(because: "the playhead is before the end of the loop's first clip")
         }
         guard let end = Arranging.loopEnd(of: placement, at: tick, in: track, meter: meter, snap: snap),
               let commands = Arranging.looped(placement, at: tick, in: track, project: store.project, snap: snap) else {
-            return ArrangeSpeech.say("Not looped: the loop already ends at " + ArrangeSpeech.position(found.end, meter: meter))
+            return documents.refuse(because: "the loop already ends at " + ArrangeSpeech.position(found.end, meter: meter))
         }
         guard documents.attempt(commands, title: "Loop Clip") else { return }
         ArrangeSpeech.say("Loop ends at " + ArrangeSpeech.position(end, meter: meter))
@@ -1524,17 +1524,22 @@ private struct PlacementBlock: View {
                 .accessibilityAction { open(track.id, clip.id) }
                 .accessibilityAction(named: "Move One Bar Later") { move(byBars: 1) }
                 .accessibilityAction(named: "Move One Bar Earlier") { move(byBars: -1) }
-                .accessibilityAction(named: "Place at Next Hit") { placeAtNextHit() }
                 .accessibilityAction(named: "Duplicate") { duplicate() }
                 .accessibilityAction(named: "Duplicate as Linked") { duplicateLinked() }
-                .accessibilityAction(named: "Make Unique") { makeUnique() }
                 .accessibilityAction(named: "Split at Playhead") { splitAtPlayhead() }
+                .accessibilityActions { offeredActions }
         )
+    }
+
+    /// Offered only where they do something, as in the hold menu.
+    @ViewBuilder private var offeredActions: some View {
+        if nextHit != nil { Button("Place at Next Hit") { placeAtNextHit() } }
+        if uses >= 2 { Button("Make Unique") { makeUnique() } }
+        if joins { Button("Consolidate") { consolidate() } }
     }
 
     private func trimActions(_ view: some View) -> some View {
         view
-            .accessibilityAction(named: "Consolidate") { consolidate() }
             .accessibilityAction(named: "Lengthen End One Bar") { trim(.end, bars: 1) }
             .accessibilityAction(named: "Shorten End One Bar") { trim(.end, bars: -1) }
             .accessibilityAction(named: "Start One Bar Earlier") { trim(.start, bars: -1) }
@@ -1544,11 +1549,15 @@ private struct PlacementBlock: View {
             .accessibilityAction(named: "Delete Clip Everywhere") { documents.attempt(.deleteClip(clip.id)) }
     }
 
+    /// VoiceOver's move, on the bar; where the clip now starts is said, or why it stayed.
     private func move(byBars bars: Tick) {
-        if let command = Arranging.moved(placement, in: track,
-                                         byTicks: Arranging.ticks(movingBars: bars, from: placement.start, meter: meter), meter: meter) {
-            documents.attempt(command)
+        guard let command = Arranging.moved(placement, in: track,
+                                            byTicks: Arranging.ticks(movingBars: bars, from: placement.start, meter: meter), meter: meter) else {
+            return ArrangeSpeech.say("Not moved: the clip starts at bar 1.")
         }
+        guard documents.attempt(command) else { return }
+        let placed = store.project.track(track.id)?.placements.first { $0.id == placement.id } ?? placement
+        ArrangeSpeech.say("Moved to " + ArrangeSpeech.position(placed.start, meter: meter))
     }
 
     /// The block's VoiceOver label: name, where, how long, and whether it is a linked copy.
@@ -1561,14 +1570,14 @@ private struct PlacementBlock: View {
 
     /// An independent copy right after it: a clip of its own, one undo step.
     private func duplicate() {
-        if let commands = Arranging.copied(placement, in: track) { documents.attempt(commands, title: "Duplicate") }
+        guard let commands = Arranging.copied(placement, in: track) else { return documents.refuse(because: ArrangeSpeech.noRoom) }
+        documents.attempt(commands, title: "Duplicate")
     }
 
     /// A linked copy right after it: the same clip again, so a note edit is heard in both.
     private func duplicateLinked() {
-        if let command = Arranging.duplicated(placement, in: track) {
-            documents.attempt([command], title: "Duplicate as Linked")
-        }
+        guard let command = Arranging.duplicated(placement, in: track) else { return documents.refuse(because: ArrangeSpeech.noRoom) }
+        documents.attempt([command], title: "Duplicate as Linked")
     }
 
     /// Gives this placement a clip of its own; nothing happens when nothing else plays its clip.
@@ -1594,7 +1603,8 @@ private struct PlacementBlock: View {
 
     /// Joins the clip with the placements touching or overlapping it into one clip.
     private func consolidate() {
-        if let command = Arranging.consolidated(placement, in: track) { documents.attempt(command) }
+        guard let command = Arranging.consolidated(placement, in: track) else { return documents.refuse(because: ArrangeSpeech.nothingToJoin) }
+        documents.attempt(command)
     }
 
     private func remove() {
@@ -2145,13 +2155,18 @@ private struct RegionBlock: View {
     }
 
     private func duplicate() {
-        guard let commands = Arranging.duplicated(region, in: track, project: store.project) else { return }
+        guard let commands = Arranging.duplicated(region, in: track, project: store.project) else {
+            return documents.refuse(because: ArrangeSpeech.noRoom)
+        }
         documents.attempt(commands, title: "Duplicate Region")
     }
 
     /// Joins the region with the pieces of the same file it continues — only when no bounce is needed.
     private func consolidate() {
-        if let command = Arranging.consolidated(region, in: track, project: store.project) { documents.attempt(command) }
+        guard let command = Arranging.consolidated(region, in: track, project: store.project) else {
+            return documents.refuse(because: ArrangeSpeech.nothingToJoin)
+        }
+        documents.attempt(command)
     }
 }
 
@@ -2252,6 +2267,10 @@ private struct RegionWaveform: View {
 /// nothing moved. Said the app's one way (`Theme.Accessibility`).
 @MainActor
 enum ArrangeSpeech {
+    /// What follows "Not done:" (`DocumentController.refuse`).
+    static let noRoom = "there is no room for a copy after it"
+    static let nothingToJoin = "there is nothing it can join with"
+
     static func say(_ text: String) {
         Theme.Accessibility.announce(Announcement(text, priority: .normal))
     }
