@@ -320,6 +320,36 @@ final class PlaybackPlanTests: XCTestCase {
         XCTAssertEqual(PlaybackPlan.firstIndex(in: [], atOrAfter: 0), 0)
     }
 
+    /// A transport put on a line and not played since stands on that line. Its sample, rounded
+    /// down, read back falls just before it at most tempos: a cut "at the playhead" left the tick
+    /// before the line behind, and a jam that starts "from this bar" started a bar early.
+    func testATransportThatHasPlayedNothingStandsOnTheTickItWasPutAt() {
+        let sixteenth = MusicalTime.ticksPerQuarter / 4
+        for rate in [44_100.0, 48_000, 96_000] {
+            var early = 0
+            for bpm in [60.0, 90, 100, 110, 120, 128, 140, 173.5] {
+                let time = TimeConversion(bpm: bpm, sampleRate: rate)
+                for line in 0..<512 {
+                    let tick = Tick(line) * sixteenth
+                    let sample = time.sample(at: tick)
+                    XCTAssertEqual(time.tick(atSample: sample, restingAt: tick), tick, "\(bpm) BPM at \(rate) Hz")
+                    if time.tick(atSample: sample) != tick { early += 1 }
+                }
+            }
+            XCTAssertGreaterThan(early, 1_000, "the plain reading is a tick early on most of these lines")
+        }
+    }
+
+    /// Played on, or read from anywhere else, the playhead is what sounds at its sample.
+    func testATransportThatPlayedOnIsReadFromItsSample() {
+        let time = TimeConversion(bpm: 110, sampleRate: 48_000)
+        let rest: Tick = 3_840, sample = time.sample(at: rest)
+        XCTAssertEqual(time.tick(atSample: sample - 1, restingAt: rest), rest - 1)
+        XCTAssertEqual(time.tick(atSample: sample + 1, restingAt: rest), time.tick(atSample: sample + 1))
+        XCTAssertEqual(time.tick(atSample: 96_000, restingAt: rest), time.tick(atSample: 96_000))
+        XCTAssertEqual(time.tick(atSample: 0, restingAt: rest), 0)
+    }
+
     func testTimeConversionAt120BPM() {
         let time = TimeConversion(bpm: 120, sampleRate: 48_000)
         // One quarter note at 120 BPM is half a second.

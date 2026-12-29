@@ -489,6 +489,13 @@ public struct TimeConversion: Equatable, Sendable {
     public func tick(atSample sample: Int64) -> Tick {
         tempoMap.tick(atSeconds: Double(sample) / sampleRate)
     }
+
+    /// The tick a playhead at `sample` stands on, when the transport last rested on `rest`: `rest`
+    /// itself while the playhead has not left its sample. That one is rounded down, so read back
+    /// alone it falls a tick before the line at most tempos.
+    public func tick(atSample sample: Int64, restingAt rest: Tick) -> Tick {
+        self.sample(at: rest) == sample ? rest : tick(atSample: sample)
+    }
 }
 
 /// The song's swing as the plan plays it (`MusicalContext.swing`): every second sixteenth note

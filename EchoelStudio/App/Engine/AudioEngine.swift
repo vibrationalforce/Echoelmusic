@@ -1387,18 +1387,14 @@ final class AudioEngine {
                 // stops, the playhead stays where it was, and the plugins' settings since the last
                 // save reach the song before they are loaded again at the new rate (ultra-audit
                 // R6). A take ended at the top of this rebuild, and the song paused with it.
-                var resumeTick: Tick?
-                if let old = core {
+                let resumes = core != nil
+                if resumes {
                     if isPlaying, inputPosition == nil {
                         pauseForAudioChange("The song stopped: the audio interface changed its sample rate. Press Play to go on.")
                     }
                     if let fresh = beforeRateChange?() { project = fresh }
-                    resumeTick = project.map {
-                        TimeConversion(tempoMap: playing($0).tempoMap, sampleRate: old.sampleRate)
-                            .tick(atSample: old.positionForGraphRestore)
-                    }
                 }
-                defer { if inputPosition == nil, let resumeTick { seek(toTick: resumeTick) } }
+                defer { if inputPosition == nil, resumes { seek(toTick: restingTick) } }
                 current = EngineCore(sampleRate: sampleRate, preview: preview)
                 current.setClickEnabled(clickEnabled)
                 current.setClickLevel(ClickLevel.gain(decibels: clickLevelDB))
@@ -1847,7 +1843,7 @@ final class AudioEngine {
         core?.cancelCountIn()
         // The playhead waited where it rests for the downbeat — unless that came just now.
         isPlaying = false
-        if let project { rest(at: playheadTick(in: project)) }
+        if let project { rest(at: renderedTick(in: project)) }
     }
 
     /// Any stop ends the count-in's display; a count-in still clicking is called off in the core.
@@ -1902,8 +1898,10 @@ final class AudioEngine {
         interrupted = InterruptionPlayback()
         endCountIn()
         core?.pause()
+        let played = isPlaying
         isPlaying = false
-        if let project { rest(at: playheadTick(in: project)) }
+        // One that stood already stays where the musician put it.
+        if played, let project { rest(at: renderedTick(in: project)) }
     }
 
     /// Finish time-indexed control capture before a hard locate changes its clock.
@@ -2400,15 +2398,22 @@ final class AudioEngine {
         return Double(playheadTick(in: project))
     }
 
-    /// The playhead as a song position. For actions, never a view body.
+    /// The playhead as a song position. For actions, never a view body. Stopped, it is where the
+    /// ruler shows it: a cut on a line is made on that line.
     func playheadTick(in project: Project) -> Tick {
+        isPlaying ? renderedTick(in: project) : restingTick
+    }
+
+    /// Where the render thread's playhead stands.
+    private func renderedTick(in project: Project) -> Tick {
         guard let core else { return 0 }
         // The tempo the engine plays: an external clock's, not the song's, while following one.
         // A second pause during a call must not restore the previous song's
         // rendered frame while the rewind is waiting for audio to return.
         let frame = inputPosition?.frame(at: core.sampleRate)
             ?? (isPlaying || engine.isRunning ? core.positionSample : core.positionForGraphRestore)
-        return TimeConversion(tempoMap: playing(project).tempoMap, sampleRate: core.sampleRate).tick(atSample: frame)
+        return TimeConversion(tempoMap: playing(project).tempoMap, sampleRate: core.sampleRate)
+            .tick(atSample: frame, restingAt: restingTick)
     }
 
     /// Every song goes through here. A deleted track, or one switched to another instrument,
