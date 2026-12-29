@@ -6,7 +6,8 @@ import SwiftUI
 /// frames of the part and sets the controls from them (Gray World for the white balance,
 /// percentiles for exposure and contrast); Match Color takes another part's colour statistics.
 /// Either only sets these controls, in one undo step, and the musician changes them from there.
-/// A drag of one field is one undo step. Opened from a video part's hold menu ("Color…").
+/// A drag of one field is one undo step. Opened by a tap on a video part, or from its hold menu
+/// ("Color…").
 struct RegionColorView: View {
     @Environment(ProjectStore.self) private var store
     @Environment(DocumentController.self) private var documents

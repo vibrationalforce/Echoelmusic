@@ -1632,8 +1632,8 @@ private struct LoopPreview: View {
 
 /// A placed audio region: the file's name over its length. Drag moves it onto the magnet, one
 /// undo step on release; drag an edge to trim it onto the magnet, a top corner's grip to set its
-/// fade (one undo step each); hold for Duplicate, Split at
-/// Playhead and Trim Start or End to Playhead (on the magnet), Consolidate (pieces of one file
+/// fade (one undo step each); tap for its settings, a video part's Color; hold for Duplicate, Split
+/// at Playhead and Trim Start or End to Playhead (on the magnet), Consolidate (pieces of one file
 /// only), Bake Effects and Delete. A video part
 /// shows its hits (CUT); an audio region lands on one within reach and moves to the next on Place
 /// at Next Hit.
@@ -1699,10 +1699,12 @@ private struct RegionBlock: View {
     private var nextHit: Tick? { file.kind == .audio ? Hits.next(after: region.start, in: hits) : nil }
 
     var body: some View {
-        // A tap opens the region's settings — fades, gain, warp, and the doors to Convert to
-        // MIDI, Pitch & Texture, Transcribe, Color and Bake — which were only behind a hold; an audio region
-        // (hidden-features audit 2026-11-20, #1). The hold menu stays.
-        accessible(block.onTapGesture { if !contacts.blocksEdits { editFades() } }.contextMenu { menu })
+        // Asked once for the hold menu and VoiceOver: it looks at every region of the track.
+        let joins = Arranging.consolidated(region, in: track, project: store.project) != nil
+        // A tap opens the region's settings, which were only behind a hold (hidden-features audit
+        // 2026-11-20, #1). The hold menu stays.
+        accessible(block.onTapGesture { if !contacts.blocksEdits { openSettings() } }.contextMenu { menu(joins: joins) },
+                   joins: joins)
             .onChange(of: contacts.blocksEdits) { _, blocked in
                 if blocked { dragX = 0; trimLeft = 0; trimRight = 0; fadeDrag = nil }
             }
@@ -1867,22 +1869,33 @@ private struct RegionBlock: View {
     }
 
     /// The hold menu, apart from the block so each expression stays small enough to type-check.
-    @ViewBuilder private var menu: some View {
-        ArrangeBlockLoopButton(target: .region(region.id), track: track.id)
-        if nextHit != nil {
-            Button("Place at Next Hit", systemImage: "arrow.right.to.line") { placeAtNextHit() }
-        }
+    @ViewBuilder private func menu(joins: Bool) -> some View {
+        placeActions
         SnapPicker(snap: $snap)
         if !hits.isEmpty {
             Toggle("Snap to Hits", systemImage: "scope", isOn: $snapsToHits)
         }
-        if file.kind == .audio {
-            Button("Fades, Gain & Warp…", systemImage: "slider.horizontal.below.rectangle") { editFades() }
-            Button("Convert to MIDI…", systemImage: "pianokeys") { router.sheet = .convertToMIDI(track.id, region.id) }
-            Button("Pitch & Texture…", systemImage: "tuningfork") { editPitchTexture() }
+        partActions(joins: joins)
+    }
+
+    /// Its bars as the loop, and its start on the next hit of the song's video.
+    @ViewBuilder private var placeActions: some View {
+        ArrangeBlockLoopButton(target: .region(region.id), track: track.id)
+        if nextHit != nil {
+            Button("Place at Next Hit", systemImage: "arrow.right.to.line") { placeAtNextHit() }
         }
-        if file.kind == .video {
-            Button("Color…", systemImage: "camera.filters") { router.sheet = .regionColor(track.id, region.id) }
+    }
+
+    /// What this part can do: a video part has no fades, an audio region no color. One list, for
+    /// the hold menu and for VoiceOver.
+    @ViewBuilder private func partActions(joins: Bool) -> some View {
+        switch file.kind {
+        case .audio:
+            Button("Fades, Gain & Warp…", systemImage: "slider.horizontal.below.rectangle") { openSettings() }
+            Button("Convert to MIDI…", systemImage: "pianokeys") { router.sheet = .convertToMIDI(track.id, region.id) }
+            Button("Pitch & Texture…", systemImage: "tuningfork") { router.sheet = .regionBake(track.id, region.id) }
+        case .video:
+            Button("Color…", systemImage: "camera.filters") { openSettings() }
         }
         // The speech in the part as subtitles, heard on the device (SUBS).
         Button("Transcribe…", systemImage: "captions.bubble") { router.sheet = .transcribe(track.id, region.id) }
@@ -1890,7 +1903,7 @@ private struct RegionBlock: View {
         Button("Split at Playhead", systemImage: "scissors") { split() }
         Button("Trim Start to Playhead", systemImage: "arrow.right.to.line") { trimToPlayhead(.start) }
         Button("Trim End to Playhead", systemImage: "arrow.left.to.line") { trimToPlayhead(.end) }
-        if Arranging.consolidated(region, in: track, project: store.project) != nil {
+        if joins {
             Button("Consolidate", systemImage: "rectangle.compress.vertical") { consolidate() }
         }
         if canBake {
@@ -1905,15 +1918,12 @@ private struct RegionBlock: View {
         documents.attempt(.removeMedia(file.id))
     }
 
-    private func editFades() {
-        guard file.kind == .audio else { return }
-        router.sheet = .regionEdit(track.id, region.id)
-    }
-
-    /// Pitch correction and a granular texture, baked offline into a new file (W3).
-    private func editPitchTexture() {
-        guard file.kind == .audio else { return }
-        router.sheet = .regionBake(track.id, region.id)
+    /// What a tap opens: an audio region's fades, gain and warp, a video part's color.
+    private func openSettings() {
+        switch file.kind {
+        case .audio: router.sheet = .regionEdit(track.id, region.id)
+        case .video: router.sheet = .regionColor(track.id, region.id)
+        }
     }
 
     /// An audio region on a track with an effect switched on, and no export or bake under way.
@@ -1929,39 +1939,26 @@ private struct RegionBlock: View {
         Task { await documents.bakeEffects(region: region, on: track, plugins: plugins) }
     }
 
-    /// VoiceOver's region: one element, its label, and every action the hold menu and the grips
-    /// offer, in this order. Split in groups so each chain stays small enough to type-check.
-    private func accessible(_ view: some View) -> some View {
+    /// VoiceOver's region: one element, its label, the tap, and every action the hold menu and the
+    /// grips offer. Split in groups so each chain stays small enough to type-check.
+    private func accessible(_ view: some View, joins: Bool) -> some View {
         let element = view
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(spokenLabel)
-        return fadeActions(trimActions(cutActions(editActions(moveActions(element)))))
+            .accessibilityAddTraits(.isButton)
+            .accessibilityHint(file.kind == .audio ? "Opens fades, gain and warp." : "Opens color.")
+            .accessibilityAction { openSettings() }
+            .accessibilityActions {
+                placeActions
+                partActions(joins: joins)
+            }
+        return fadeActions(trimActions(moveActions(element)))
     }
 
     private func moveActions(_ view: some View) -> some View {
         view
             .accessibilityAction(named: "Move One Bar Later") { move(byBars: 1) }
             .accessibilityAction(named: "Move One Bar Earlier") { move(byBars: -1) }
-            .accessibilityAction(named: "Place at Next Hit") { placeAtNextHit() }
-    }
-
-    private func editActions(_ view: some View) -> some View {
-        view
-            .accessibilityActions { ArrangeBlockLoopButton(target: .region(region.id), track: track.id) }
-            .accessibilityAction(named: "Fades, Gain and Warp") { editFades() }
-            .accessibilityAction(named: "Pitch and Texture") { editPitchTexture() }
-            .accessibilityAction(named: "Duplicate") { duplicate() }
-            .accessibilityAction(named: "Split at Playhead") { split() }
-            .accessibilityAction(named: "Consolidate") { consolidate() }
-            .accessibilityAction(named: "Bake Effects") { if canBake { bake() } }
-            .accessibilityAction(named: "Remove from Song") { remove() }
-    }
-
-    /// The trims at the playhead — the same doors as the hold menu.
-    private func cutActions(_ view: some View) -> some View {
-        view
-            .accessibilityAction(named: "Trim Start to Playhead") { trimToPlayhead(.start) }
-            .accessibilityAction(named: "Trim End to Playhead") { trimToPlayhead(.end) }
     }
 
     private func trimActions(_ view: some View) -> some View {
@@ -1972,11 +1969,14 @@ private struct RegionBlock: View {
     }
 
     private func fadeActions(_ view: some View) -> some View {
-        view
-            .accessibilityAction(named: "Fade In One Beat Longer") { fade(.start, beats: 1) }
-            .accessibilityAction(named: "Fade In One Beat Shorter") { fade(.start, beats: -1) }
-            .accessibilityAction(named: "Fade Out One Beat Longer") { fade(.end, beats: 1) }
-            .accessibilityAction(named: "Fade Out One Beat Shorter") { fade(.end, beats: -1) }
+        view.accessibilityActions {
+            if file.kind == .audio {
+                Button("Fade In One Beat Longer") { fade(.start, beats: 1) }
+                Button("Fade In One Beat Shorter") { fade(.start, beats: -1) }
+                Button("Fade Out One Beat Longer") { fade(.end, beats: 1) }
+                Button("Fade Out One Beat Shorter") { fade(.end, beats: -1) }
+            }
+        }
     }
 
     /// A grip along one edge; it wins over the move drag. It looks narrow (a 4-pt stripe with
