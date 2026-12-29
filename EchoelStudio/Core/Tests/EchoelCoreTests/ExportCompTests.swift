@@ -98,6 +98,52 @@ final class ExportCompTests: XCTestCase {
         XCTAssertTrue(clips[1].contains("name=\"Take 2\""))
     }
 
+    /// MIDI takes of a loop recording fold into a folder as audio takes do. The DAWproject carries
+    /// the notes the song plays (`PlaybackPlan.noteIntervals`): of each take only the stretches its
+    /// comp chooses, a note ended where its stretch ends — never every take stacked on the same bars.
+    func testAFolderOfMIDITakesExportsTheNotesItsCompPlays() throws {
+        var p = Project(name: "Comp", tempo: 120)
+        let track = TrackID(), old = ClipID(), new = ClipID(), first = PlacementID(), second = PlacementID()
+        let group = TakeGroupID(), bar: Tick = 4 * MusicalTime.ticksPerQuarter
+        try Command.addTrack(id: track, name: "Keys", kind: .instrument, index: nil).apply(to: &p)
+        for (clip, take, name, pitch) in [(old, first, "Take 1", 60), (new, second, "Take 2", 72)] {
+            try Command.createClip(track: track, id: clip, name: name, length: bar).apply(to: &p)
+            // Beat 1, a note held from beat 2 across the middle of the bar, and beat 4.
+            try Command.addNotes(clip, [Note(pitch: pitch, start: 0, length: 480),
+                                        Note(pitch: pitch + 4, start: 960, length: 1_920),
+                                        Note(pitch: pitch + 7, start: 2_880, length: 480)]).apply(to: &p)
+            try Command.placeClip(track: track, id: take, clip: clip, start: 0).apply(to: &p)
+        }
+        try Command.foldTake(track: track, take: second.rawValue, group: group).apply(to: &p)
+
+        // The newest take is chosen for the whole bar: its three notes and none of take 1.
+        var xml = DAWprojectExport.projectXML(for: p, mediaPaths: [:])
+        XCTAssertEqual(try notes(in: xml), try played(p), "what the song plays")
+        XCTAssertEqual(try notes(in: xml).map(\.key), [72, 76, 79])
+        XCTAssertFalse(xml.contains("name=\"Take 1\""), "the take that does not sound is not written")
+
+        // Take 1 for the first half of the bar. Its held note ends at the cut; take 2's held note
+        // began before the cut and stays silent, as it does in the song.
+        try Command.compTake(track: track, group: group, take: first.rawValue, start: 0, end: bar / 2).apply(to: &p)
+        xml = DAWprojectExport.projectXML(for: p, mediaPaths: [:])
+        XCTAssertEqual(try notes(in: xml), try played(p), "what the song plays")
+        XCTAssertEqual(try notes(in: xml), [ExportedNote(start: 0, length: 480, key: 60),
+                                            ExportedNote(start: 960, length: 960, key: 64),
+                                            ExportedNote(start: 2_880, length: 480, key: 79)])
+        let clips = xml.components(separatedBy: "<Clip ").dropFirst().map { String($0.prefix { $0 != ">" }) }
+        XCTAssertEqual(clips.map { attribute("time", $0) }, [0, 2], "one clip per chosen stretch")
+        XCTAssertEqual(clips.map { attribute("duration", $0) }, [2, 2])
+
+        // A clip outside every folder is written whole, as before.
+        let alone = ClipID()
+        try Command.createClip(track: track, id: alone, name: "Alone", length: bar).apply(to: &p)
+        try Command.addNotes(alone, [Note(pitch: 48, start: 480, length: 240)]).apply(to: &p)
+        try Command.placeClip(track: track, id: PlacementID(), clip: alone, start: bar).apply(to: &p)
+        xml = DAWprojectExport.projectXML(for: p, mediaPaths: [:])
+        XCTAssertEqual(try notes(in: xml), try played(p), "what the song plays")
+        XCTAssertEqual(try notes(in: xml).last, ExportedNote(start: bar + 480, length: 240, key: 48))
+    }
+
     /// Where two parts of a track overlap by a frame — the rounding of a crossfade — OTIO gets one
     /// track with a dissolve, cut at the middle, not a second track.
     func testAFrameOfOverlapIsADissolveOnOneTrack() throws {
@@ -130,6 +176,37 @@ final class ExportCompTests: XCTestCase {
         XCTAssertEqual([secondCut.dissolveIn, secondCut.dissolveOut], [0, 1])
         let json = OTIOExport.json(for: p, title: "Cut", rate: .fps25)
         XCTAssertTrue(json.contains("\"Transition.1\""))
+    }
+
+    /// A note in song ticks, as an export wrote it or as the song plays it.
+    private struct ExportedNote: Equatable {
+        var start: Tick
+        var length: Tick
+        var key: Int
+    }
+
+    /// Every `Note` of a DAWproject in song ticks: its clip's `time` plus its own, in beats.
+    private func notes(in xml: String) throws -> [ExportedNote] {
+        var out: [ExportedNote] = []
+        let quarter = Double(MusicalTime.ticksPerQuarter)
+        for clip in xml.components(separatedBy: "<Clip ").dropFirst() {
+            let clipTime = try XCTUnwrap(attribute("time", String(clip.prefix { $0 != ">" })))
+            for note in clip.components(separatedBy: "<Note ").dropFirst() {
+                let text = String(note.prefix { $0 != ">" })
+                let time = try XCTUnwrap(attribute("time", text)), duration = try XCTUnwrap(attribute("duration", text))
+                let key = try XCTUnwrap(attribute("key", text))
+                out.append(ExportedNote(start: Tick(((clipTime + time) * quarter).rounded()),
+                                        length: Tick((duration * quarter).rounded()), key: Int(key)))
+            }
+        }
+        return out.sorted { ($0.start, $0.key) < ($1.start, $1.key) }
+    }
+
+    /// What the song plays on its first track, from the plan the engine and the MIDI file read.
+    private func played(_ project: Project) throws -> [ExportedNote] {
+        PlaybackPlan.noteIntervals(of: try XCTUnwrap(project.tracks.first))
+            .map { ExportedNote(start: $0.start, length: $0.end - $0.start, key: $0.pitch) }
+            .sorted { ($0.start, $0.key) < ($1.start, $1.key) }
     }
 
     /// The number in `name="…"` of an element's attribute text.

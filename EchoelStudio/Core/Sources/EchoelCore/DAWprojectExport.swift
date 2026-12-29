@@ -23,6 +23,8 @@ import Foundation
 ///   shape of a fade (the format has only its length).
 /// - A folder of takes is exported as what it plays (`Track.playedRegions`): the comp's pieces,
 ///   overlapping by the crossfade at each cut, the outgoing piece falling and the incoming rising.
+///   A folder of MIDI takes likewise (`PlaybackPlan.takeWindows`): one clip for each stretch the
+///   comp chooses a take for, holding the notes that start in it, ended where the stretch ends.
 ///
 /// Times are in beats (quarter notes) from the song's start. Nothing here touches a file.
 public enum DAWprojectExport {
@@ -187,6 +189,7 @@ public enum DAWprojectExport {
                 ])))
             }
         }
+        let takes = PlaybackPlan.takeWindows(of: track)
         for placement in track.placements {
             guard let clip = track.clips.first(where: { $0.id == placement.clip }), clip.length > 0 else { continue }
             let end = placement.start + clip.length
@@ -207,18 +210,27 @@ public enum DAWprojectExport {
                           stretched: false, ids: &ids),
                 ])))
             } else if track.kind == .instrument {
-                let notes: [XML] = clip.notes.sorted { ($0.start, $0.pitch) < ($1.start, $1.pitch) }.compactMap { note in
-                    guard note.start >= 0, note.start < clip.length, note.length > 0 else { return nil }
-                    let length = Swift.min(note.length, clip.length - note.start)
-                    return XML("Note", [("time", beats(note.start)), ("duration", beats(length)),
-                                        ("channel", String(track.midiFileChannel ?? 0)),
-                                        ("key", "\(note.pitch)"), ("vel", number(Double(note.velocity) / 127))])
+                // A take of a folder is written as the stretches its comp chooses it for, a note
+                // ended where its stretch ends — what the song plays (`PlaybackPlan.noteIntervals`).
+                // A clip outside every folder is absent from `takes` and is written whole.
+                for stretch in takes[placement.id.rawValue] ?? [placement.start..<end] {
+                    let from = Swift.max(stretch.lowerBound, placement.start), to = Swift.min(stretch.upperBound, end)
+                    guard from < to else { continue }
+                    let notes: [XML] = clip.notes.sorted { ($0.start, $0.pitch) < ($1.start, $1.pitch) }.compactMap { note in
+                        guard note.start >= 0, note.start < clip.length, note.length > 0 else { return nil }
+                        let start = placement.start + note.start
+                        guard start >= from, start < to else { return nil }
+                        let length = Swift.min(note.length, to - start)
+                        return XML("Note", [("time", beats(start - from)), ("duration", beats(length)),
+                                            ("channel", String(track.midiFileChannel ?? 0)),
+                                            ("key", "\(note.pitch)"), ("vel", number(Double(note.velocity) / 127))])
+                    }
+                    out.append((from, XML("Clip", [("time", beats(from)), ("duration", beats(to - from)),
+                                                   ("playStart", "0.0"),
+                                                   ("name", EDLExport.clean(clip.name, fallback: "Clip"))], [
+                        XML("Notes", [("timeUnit", "beats"), ("id", ids.next("notes"))], notes),
+                    ])))
                 }
-                out.append((placement.start, XML("Clip", [("time", beats(placement.start)), ("duration", beats(clip.length)),
-                                                          ("playStart", "0.0"),
-                                                          ("name", EDLExport.clean(clip.name, fallback: "Clip"))], [
-                    XML("Notes", [("timeUnit", "beats"), ("id", ids.next("notes"))], notes),
-                ])))
             }
         }
         return out.enumerated().sorted { a, b in
