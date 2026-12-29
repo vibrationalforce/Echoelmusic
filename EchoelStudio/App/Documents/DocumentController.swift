@@ -2768,7 +2768,7 @@ final class DocumentController {
             return placeVideo(file, onto: track, at: start, title: "Record Video Take")
         case .failure(let error):
             log.error("video take unreadable — \(error.localizedDescription, privacy: .private)")
-            lastError = "The take could not be read; its file stays in the song's Media folder."
+            say("The take could not be read; its file stays in the song's Media folder.")
             return false
         }
     }
@@ -3470,7 +3470,7 @@ final class DocumentController {
     }
 
     private func takeLanded(_ id: MediaID) {
-        takesInFlight.landed(id)
+        takesInFlight.landed(id, line: lastError)
         writeTakeIfAway()
         if !takesInFlight.needTime { endLandingBackgroundTime() }
         guard takesInFlight.isEmpty else { return }
@@ -3545,7 +3545,7 @@ final class DocumentController {
             sampleRate = rate
         case .failure(let error):
             log.error("take unreadable — \(error.localizedDescription, privacy: .private)")
-            lastError = (error as? LocalizedError)?.errorDescription ?? "The take could not be read. Record it again."
+            say((error as? LocalizedError)?.errorDescription ?? "The take could not be read. Record it again.")
             return nil
         }
         return ReadTake(frames: frameCount, rate: sampleRate, buffer: buffer, source: source, strandedIn: strandedIn)
@@ -3571,7 +3571,7 @@ final class DocumentController {
             followRenamedSong()
         }
         guard lanes.count == 2 else {
-            lastError = "The recording has more than two stereo pairs. Its files remain in the song's Media folder."
+            say("The recording has more than two stereo pairs. Its files remain in the song's Media folder.")
             return
         }
         let song = songsOpened
@@ -3583,7 +3583,7 @@ final class DocumentController {
         let before = store.project
         let shared = Swift.min(reads[0].frames, reads[1].frames)
         guard take.isCutShort || reads[0].frames == reads[1].frames, reads[0].rate == reads[1].rate else {
-            lastError = "The two recorded files have different lengths or rates. Both files remain in the song's Media folder."
+            say("The two recorded files have different lengths or rates. Both files remain in the song's Media folder.")
             return
         }
         let time = TimeConversion(tempoMap: take.tempoMap, sampleRate: take.sampleRate)
@@ -3628,7 +3628,7 @@ final class DocumentController {
         if !silenced.isEmpty {
             notices.append("The next time the song opens, its memory budget leaves \(Self.audioFiles(silenced.map(\.name))) silent.")
         }
-        if !notices.isEmpty { lastError = notices.joined(separator: " ") }
+        if !notices.isEmpty { say(notices.joined(separator: " ")) }
     }
 
     /// Turns a finished take into a region on `track`, lined up with the beat it was played to —
@@ -3760,13 +3760,19 @@ final class DocumentController {
     private func perform(_ commands: [Command], title: String) -> Bool {
         do {
             try store.perform(commands, title: title)
-            lastError = nil
+            lastError = takesInFlight.staying(of: lastError)
             return true
         } catch {
             log.error("import rejected — \(String(describing: error), privacy: .public)")
-            lastError = "Could not add the file to the song. Try again."
+            say("Could not add the file to the song. Try again.")
             return false
         }
+    }
+
+    /// A line of a take or an import in the status strip, behind what a take said that landed just
+    /// before it.
+    private func say(_ line: String) {
+        lastError = [takesInFlight.staying(of: lastError), line].compactMap { $0 }.joined(separator: " ")
     }
 
     /// Decodes the audio files of the song just opened, off the main thread, as many as fit in
