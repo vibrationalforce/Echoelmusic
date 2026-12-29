@@ -65,7 +65,9 @@ final class TakeCompTests: XCTestCase {
         XCTAssertEqual(groups[0].takes, [s.a.rawValue, s.b.rawValue, c.rawValue])
         XCTAssertEqual(groups[0].comp, [CompSegment(start: 0, end: 1_920, take: s.b.rawValue),
                                         CompSegment(start: 1_920, end: 3_840, take: c.rawValue)])
-        XCTAssertEqual(TakeComp.filling([CompSegment(start: 100, end: 200, take: s.b.rawValue)], take: s.a.rawValue, from: 0, to: 300),
+        var folders = [TakeGroup(takes: [s.a.rawValue, s.b.rawValue], comp: [CompSegment(start: 100, end: 200, take: s.b.rawValue)])]
+        folders.fill(s.a.rawValue, in: 0, over: [0..<300])
+        XCTAssertEqual(folders[0].comp,
                        [CompSegment(start: 0, end: 100, take: s.a.rawValue), CompSegment(start: 100, end: 200, take: s.b.rawValue),
                         CompSegment(start: 200, end: 300, take: s.a.rawValue)])
     }
@@ -455,10 +457,11 @@ final class TakeCompTests: XCTestCase {
                             }
                         }
                     } else {
-                        // Each take strikes one key a bar, its number told by key and velocity.
+                        // Each take strikes one key a bar, its own among the 128 before it: two notes on
+                        // one key at one time are one, and a second take would go unseen.
                         for event in PlaybackPlan(compiling: p).tracks[0].events {
                             if case let .noteOn(velocity) = event.kind {
-                                result[Int(event.tick / bar)].append(Int(event.pitch) * 100 + Int(velocity) - 1)
+                                result[Int(event.tick / bar)].append(Int(event.pitch) + 128 * (Int(velocity) - 1))
                             }
                         }
                     }
@@ -480,7 +483,7 @@ final class TakeCompTests: XCTestCase {
                         id = placement.rawValue
                         try Command.createClip(track: track, id: clip, name: "\(take)", length: Tick(length) * bar).apply(to: &p)
                         try Command.addNotes(clip, (0..<length).map {
-                            Note(pitch: take / 100, velocity: take % 100 + 1, start: Tick($0) * bar + 960, length: 480)
+                            Note(pitch: take % 128, velocity: take / 128 + 1, start: Tick($0) * bar + 960, length: 480)
                         }).apply(to: &p)
                         try Command.placeClip(track: track, id: placement, clip: clip, start: Tick(start) * bar).apply(to: &p)
                     }
