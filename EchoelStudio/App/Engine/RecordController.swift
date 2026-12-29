@@ -196,6 +196,8 @@ final class RecordController {
 
     func record() {
         guard case .none = takePhase else { return }
+        // End a foreground voice gesture before taking a clock stamp, never during the take.
+        engine.stopVoiceInput()
         if armedTrack == nil, let live = engine.liveTrackID(in: store.project) {
             // Nothing armed: Record arms the track the keys play, as arming it would, so the take
             // goes to the track that is heard (review of the first five minutes, 2026-10-25).
@@ -399,7 +401,7 @@ final class RecordController {
         guard !openingForSong, !isRecording, monitorsAlways,
               store.documentGeneration != seenGeneration, engine.canOpenInputNow else { return }
         let generation = store.documentGeneration
-        var opened = engine.isInputOpen
+        var opened = engine.isTrackInputOpen
         if !opened {
             openingForSong = true
             let request = inputRequests.monitoring(document: generation)
