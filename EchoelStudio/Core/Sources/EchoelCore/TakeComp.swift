@@ -178,10 +178,21 @@ extension Track {
         }
     }
 
+    /// Everything `holdsTake` answers yes to, looked up once: a long loop take puts thousands of
+    /// takes on one track, and asking each of them through the list above is that many squared.
+    var heldTakes: Set<UUID> {
+        switch kind {
+        case .audio: Set(regions.lazy.map(\.id.rawValue))
+        case .instrument: Set(placements.lazy.map(\.id.rawValue))
+        case .returnTrack, .video: []
+        }
+    }
+
     /// The folders that play as folders: two takes or more that this track still holds. A folder
     /// cut down to one take — a song reduced for a bake — plays that take whole.
     var playingTakeGroups: [TakeGroup] {
-        takeGroups.filter { $0.takes.lazy.filter(holdsTake).count >= 2 }
+        let held = heldTakes
+        return takeGroups.filter { $0.takes.lazy.filter(held.contains).count >= 2 }
     }
 }
 
@@ -211,10 +222,37 @@ extension Project {
         case .instrument: track.placements.map(\.id.rawValue)
         case .returnTrack, .video: []
         }
+        let spans = takeSpans(on: track)
         return ids.filter { id in
-            guard id != take, let other = takeSpan(id, on: track) else { return false }
+            guard id != take, let other = spans[id] else { return false }
             return other.overlaps(span)
         }
+    }
+
+    /// `takeSpan` for every take of `track` in one pass over it: the first region or placement of
+    /// an id speaks for it, and a placement's clip is the first of its id, as `takeSpan` reads them.
+    private func takeSpans(on track: Track) -> [UUID: Range<Tick>] {
+        let count = track.kind == .audio ? track.regions.count : track.placements.count
+        var spans = [UUID: Range<Tick>](minimumCapacity: count)
+        var seen = Set<UUID>(minimumCapacity: count)
+        switch track.kind {
+        case .audio:
+            for region in track.regions where seen.insert(region.id.rawValue).inserted {
+                guard let stop = Arranging.end(of: region, in: self), stop > region.start else { continue }
+                spans[region.id.rawValue] = region.start..<stop
+            }
+        case .instrument:
+            let lengths = Dictionary(track.clips.lazy.map { ($0.id, $0.length) }, uniquingKeysWith: { first, _ in first })
+            for placement in track.placements where seen.insert(placement.id.rawValue).inserted {
+                guard let length = lengths[placement.clip] else { continue }
+                let stop = placement.start + length
+                guard stop > placement.start else { continue }
+                spans[placement.id.rawValue] = placement.start..<stop
+            }
+        case .returnTrack, .video:
+            break
+        }
+        return spans
     }
 
     /// Takes that no longer exist leave their folders, with the stretches that named them; a
@@ -224,10 +262,11 @@ extension Project {
     mutating func pruneTakeGroups() {
         for t in tracks.indices where !tracks[t].takeGroups.isEmpty {
             let track = tracks[t]
-            var seen = Set<UUID>()
+            let held = track.heldTakes
+            var seen = Set<UUID>(minimumCapacity: held.count)
             var groups: [TakeGroup] = []
             for var group in track.takeGroups {
-                group.takes = group.takes.filter { track.holdsTake($0) && seen.insert($0).inserted }
+                group.takes = group.takes.filter { held.contains($0) && seen.insert($0).inserted }
                 let kept = Set(group.takes)
                 group.comp = group.comp.filter { kept.contains($0.take) }
                 if group.takes.count >= 2 { groups.append(group) }
@@ -246,6 +285,7 @@ extension Project {
             throw invalid("takeGroups", "only an audio or an instrument track records takes")
         }
         var groupIDs = Set<TakeGroupID>(), takes = Set<UUID>()
+        let held = track.heldTakes
         for group in track.takeGroups {
             guard groupIDs.insert(group.id).inserted else { throw CommandError.duplicateID(group.id.description) }
             guard (2...TakeGroup.maximumTakes).contains(group.takes.count) else {
@@ -253,7 +293,7 @@ extension Project {
             }
             for take in group.takes {
                 guard takes.insert(take).inserted else { throw invalid("takeGroups", "a take is in two folders, or twice in one") }
-                guard track.holdsTake(take) else { throw invalid("takeGroups", "a take names nothing on its track") }
+                guard held.contains(take) else { throw invalid("takeGroups", "a take names nothing on its track") }
             }
             guard group.comp.count <= TakeGroup.maximumSegments else {
                 throw invalid("takeGroups", "a comp has more than \(TakeGroup.maximumSegments) stretches")
@@ -320,7 +360,8 @@ extension Project {
         guard !others.isEmpty else { return }
         var groups = track.takeGroups
         let crossed = groups.indices.filter { !Set(groups[$0].takes).isDisjoint(with: others) }
-        let free = others.filter { other in !groups.contains { $0.takes.contains(other) } }
+        let grouped = Set(groups.lazy.flatMap(\.takes))
+        let free = others.filter { !grouped.contains($0) }
         let joined: Int?
         if let held = groups.firstIndex(where: { $0.takes.contains(take) }) {
             joined = held
