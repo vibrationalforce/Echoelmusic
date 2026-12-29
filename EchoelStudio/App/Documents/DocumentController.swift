@@ -2750,20 +2750,21 @@ final class DocumentController {
            bring(url, to: there, into: here) {
             source = there
         }
-        let name = store.project.nextTakeName()
         let path = target.path
         let id = target.id
         let read = source
         let result: Result<MediaFile, Error> = await Task.detached(priority: .userInitiated) { () async -> Result<MediaFile, Error> in
             do {
-                return .success(try await VideoFileImport.describe(read, id: id, name: name, path: path))
+                return .success(try await VideoFileImport.describe(read, id: id, name: "Take", path: path))
             } catch {
                 return .failure(error)
             }
         }.value
         guard songsOpened == song else { return false }
         switch result {
-        case .success(let file):
+        case .success(var file):
+            // Numbered now: an audio take that ended with this one can have landed meanwhile.
+            file.name = store.project.nextTakeName()
             return placeVideo(file, onto: track, at: start, title: "Record Video Take")
         case .failure(let error):
             log.error("video take unreadable — \(error.localizedDescription, privacy: .private)")
