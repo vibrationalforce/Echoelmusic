@@ -168,18 +168,9 @@ extension Track {
         takeGroups.first { $0.takes.contains(take) }
     }
 
-    /// Whether `take` names something this track holds as a take: a region on an audio track, a
-    /// placement on an instrument track.
-    func holdsTake(_ take: UUID) -> Bool {
-        switch kind {
-        case .audio: regions.contains { $0.id.rawValue == take }
-        case .instrument: placements.contains { $0.id.rawValue == take }
-        case .returnTrack, .video: false
-        }
-    }
-
-    /// Everything `holdsTake` answers yes to, looked up once: a long loop take puts thousands of
-    /// takes on one track, and asking each of them through the list above is that many squared.
+    /// Everything this track holds as a take — the regions of an audio track, the placements of an
+    /// instrument track — looked up once: a long loop take puts thousands of takes on one track,
+    /// and searching the list for each of them is that many squared.
     var heldTakes: Set<UUID> {
         switch kind {
         case .audio: Set(regions.lazy.map(\.id.rawValue))
@@ -191,6 +182,7 @@ extension Track {
     /// The folders that play as folders: two takes or more that this track still holds. A folder
     /// cut down to one take — a song reduced for a bake — plays that take whole.
     var playingTakeGroups: [TakeGroup] {
+        guard !takeGroups.isEmpty else { return [] }
         let held = heldTakes
         return takeGroups.filter { $0.takes.lazy.filter(held.contains).count >= 2 }
     }
@@ -362,7 +354,8 @@ extension Project {
         let others = takes(overlapping: take, on: track)
         guard !others.isEmpty else { return }
         var groups = track.takeGroups
-        let crossed = groups.indices.filter { !Set(groups[$0].takes).isDisjoint(with: others) }
+        let under = Set(others)
+        let crossed = groups.indices.filter { groups[$0].takes.contains(where: under.contains) }
         let grouped = Set(groups.lazy.flatMap(\.takes))
         let free = others.filter { !grouped.contains($0) }
         // The folders heard where the take was recorded: the one it goes on from is among them.
@@ -378,7 +371,7 @@ extension Project {
         } else {
             guard !groups.contains(where: { $0.id == newGroup }) else { throw CommandError.duplicateID(newGroup.description) }
             var opened = TakeGroup(id: newGroup, takes: [], comp: [])
-            if free.isEmpty, let full = from.last, let newest = groups[full].takes.last(where: others.contains) {
+            if free.isEmpty, let full = from.last, let newest = groups[full].takes.last(where: under.contains) {
                 opened.takes = [newest]
                 opened.comp = groups[full].comp.filter { $0.take == newest }
                 groups[full].takes.removeAll { $0 == newest }
