@@ -205,17 +205,33 @@ final class PartCutTests: XCTestCase {
     }
 
     /// A take in a folder keeps the stretch its comp chose when its start is trimmed, as a drag
-    /// on its edge does.
+    /// on its edge does: what is left of the choice is heard where it was, and what the trim took
+    /// from the take falls silent. The other take does not come in for it.
     func testTrimmingATakesStartToThePlayheadKeepsItsComp() throws {
         var (project, _, audio, _, sound) = try song()
-        let second = RegionID()
+        let second = RegionID(), folder = TakeGroupID()
         try Command.placeAudio(track: audio, id: second, media: loop.id, start: 3_840).apply(to: &project)
-        try Command.foldTake(track: audio, take: second.rawValue, group: TakeGroupID()).apply(to: &project)
+        try Command.foldTake(track: audio, take: second.rawValue, group: folder).apply(to: &project)
+        // The first take from the second beat of bar 2 to bar 4, the second take around it.
+        try Command.compTake(track: audio, group: folder, take: sound.rawValue, start: 4_800, end: 11_520).apply(to: &project)
+        /// Which take is heard at the middle of each beat from bar 2 to bar 5.
+        func heard(in project: Project) throws -> [String] {
+            let track = try XCTUnwrap(project.track(audio))
+            let played = track.playedRegions(in: project)
+            return stride(from: Tick(4_320), to: 15_360, by: 960).map { tick in
+                played.filter { $0.start <= tick && tick < Arranging.end(of: $0, in: project) ?? 0 }
+                    .map { $0.id == sound ? "first" : $0.id == second ? "second" : "?" }.joined(separator: "+")
+            }
+        }
+        XCTAssertEqual(try heard(in: project), ["second"] + Array(repeating: "first", count: 7) + Array(repeating: "second", count: 4))
+
         let (region, track) = try part(sound, on: audio, in: project)
-        XCTAssertNotNil(track.takeGroup(holding: sound.rawValue))
         let commands = try XCTUnwrap(Arranging.trimmed(region, edge: .start, to: 7_680, in: track, project: project, snap: .bar))
         XCTAssertTrue(commands.contains { if case .trimRegionStart = $0 { true } else { false } })
-        XCTAssertNoThrow(try applying(commands, to: project).validate())
+        let trimmed = try applying(commands, to: project)
+        XCTAssertNoThrow(try trimmed.validate())
+        XCTAssertEqual(try heard(in: trimmed), ["second"] + Array(repeating: "", count: 3) + Array(repeating: "first", count: 4)
+                       + Array(repeating: "second", count: 4), "three beats are cut from the first take, and nothing else changes")
     }
 
     func testACutAndATrimAreOneUndoStepEach() async throws {
