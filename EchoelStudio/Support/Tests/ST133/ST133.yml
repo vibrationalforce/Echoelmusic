@@ -17,6 +17,8 @@ targets:
   ST133Offline:
     type: bundle.unit-test
     settings:
+      base:
+        PRODUCT_NAME: ST133Offline
       configs:
         Debug:
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) DEBUG ST133_SIM ST133_OFFLINE"
@@ -28,6 +30,9 @@ targets:
       - OfflineTests.swift
   ST133Local:
     type: bundle.unit-test
+    settings:
+      base:
+        PRODUCT_NAME: ST133Local
     platform: iOS
     sources:
       - ../../../App/Store/StoreController.swift
