@@ -541,18 +541,7 @@ final class EffectKernelTests: XCTestCase {
             }
             kernel.setParameter(address, value)
         }
-        // The kernel holds every value as a Float, so a default such as Q 0.707 reaches the chain as
-        // the Float nearest to it; the expected chain gets the same.
-        func held(_ value: Double) -> Double { Double(Float(value)) }
-        var settings = Deepmaster.Settings()
-        settings.tapeBump = held(0.7)
-        settings.highBandwidth = held(0.7)
-        settings.punchQ = held(0.707)
-        settings.mudQ = held(0.707)
-        settings.presenceQ = held(0.707)
-        settings.airQ = held(0.707)
-        settings.glueRelease = held(0.18) * 1000
-        settings.lookahead = held(0.005) * 1000
+        var settings = deepmasterDefaults()
         settings.input = 6
         settings.console = 2
         settings.consoleDrive = 9
@@ -583,6 +572,46 @@ final class EffectKernelTests: XCTestCase {
         XCTAssertEqual(played, left)
         XCTAssertGreaterThan(left.reduce(0) { $0 + $1 * $1 }, 1, "the chain plays")
     }
+
+    /// 5 ms held as a Float of seconds are 4.9999999 ms, and the chain, which counts whole samples,
+    /// looked one sample less ahead than the desktop plug-in set to the same 5 ms.
+    func testDeepmasterLooksAheadByTheMillisecondsThatAreSet() throws {
+        for (rate, milliseconds) in [(48_000.0, 5.0), (48_000, 2.5), (44_100, 10), (88_200, 5), (96_000, 9.5)] {
+            let kernel = EffectKernel(effect: .deepmaster, sampleRate: rate)
+            let push = try XCTUnwrap(kernel.parameters.firstIndex { $0.identifier == "push" })
+            let lookahead = try XCTUnwrap(kernel.parameters.firstIndex { $0.identifier == "lookahead" })
+            kernel.setParameter(push, 12)
+            kernel.setParameter(lookahead, Float(milliseconds / 1000))
+            var settings = deepmasterDefaults()
+            settings.limiterRelease = held(0.12) * 1000
+            settings.push = 12
+            settings.lookahead = milliseconds
+            let chain = Deepmaster(sampleRate: rate, settings: settings)
+            let tone = (0..<9_600).map { Float(0.5 * sin(2 * Double.pi * 90 * Double($0) / rate)) }
+            let expected = tone.map { Float(chain.tick(Double($0), Double($0)).0) }
+            let played = process(kernel, tone)
+            let most = zip(played, expected).map { abs($0 - $1) }.max() ?? 1
+            XCTAssertLessThan(most, 1e-6, "\(milliseconds) ms at \(rate) Hz")
+            XCTAssertGreaterThan(expected.map(abs).max() ?? 0, 0.8, "the limiter works")
+        }
+    }
+
+    /// Deepmaster's defaults as the kernel holds them.
+    private func deepmasterDefaults() -> Deepmaster.Settings {
+        var settings = Deepmaster.Settings()
+        settings.tapeBump = held(0.7)
+        settings.highBandwidth = held(0.7)
+        settings.punchQ = held(0.707)
+        settings.mudQ = held(0.707)
+        settings.presenceQ = held(0.707)
+        settings.airQ = held(0.707)
+        settings.glueRelease = held(0.18) * 1000
+        return settings
+    }
+
+    /// The kernel holds every value as a Float, so a default such as Q 0.707 reaches a chain as the
+    /// Float nearest to it; an expected chain gets the same.
+    private func held(_ value: Double) -> Double { Double(Float(value)) }
 
     /// The tube stage's controls reach the stage as they are set, so the kernel plays what a
     /// `TubeStage` with the same settings plays, sample for sample; and it reports the wait of its

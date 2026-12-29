@@ -1005,7 +1005,9 @@ public final class EffectKernel: @unchecked Sendable {
             s.limiterStyle = Int(value(99).rounded())
             // Live has no Lookahead control: what follows its place stands one address lower.
             let after = effect == .deepmasterLive ? -1 : 0
-            if effect == .deepmaster { s.lookahead = value(100) * 1000 }
+            // The limiter counts whole samples of it, and 0.005 s held as a Float are 4.9999999 ms, one
+            // sample less than the desktop plug-in's 5: so in whole microseconds.
+            if effect == .deepmaster { s.lookahead = (value(100) * 1_000_000).rounded() / 1000 }
             s.limiterRelease = value(101 + after) * 1000
             s.ceiling = value(102 + after)
             s.output = value(103 + after)
