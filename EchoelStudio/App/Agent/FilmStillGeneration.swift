@@ -1,3 +1,4 @@
+import EchoelCore
 import Foundation
 import ImageIO
 import SwiftUI
@@ -17,7 +18,8 @@ struct FilmStillGeneration: View {
         Group {
             #if canImport(ImagePlayground)
             if #available(iOS 18.4, *) {
-                FilmStillPlayground(shotDescription: shotDescription, onImage: accept, choose: { picking = true })
+                FilmStillPlayground(shotDescription: shotDescription, onImage: accept, choose: { picking = true },
+                                    wait: { errorMessage = OnDeviceModelStatus.audioPriority.sentence })
             } else {
                 chooseButton
             }
@@ -60,16 +62,31 @@ private struct FilmStillPlayground: View {
     let shotDescription: String
     let onImage: @MainActor (URL) -> Void
     let choose: () -> Void
+    /// Says that audio goes first.
+    let wait: () -> Void
+    @Environment(AudioEngine.self) private var engine
+    @Environment(RecordController.self) private var recording
+    @Environment(StreamingController.self) private var streaming: StreamingController?
+    @Environment(DocumentController.self) private var documents
     @Environment(\.supportsImagePlayground) private var supported
     @State private var presenting = false
+
+    private var audioRuns: Bool {
+        OnDeviceModel.audioRuns(engine: engine, recording: recording, streaming: streaming, documents: documents)
+    }
 
     var body: some View {
         Group {
             if supported {
-                Button("Generate Shot Image…") { presenting = true }
+                Button("Generate Shot Image…") { if audioRuns { wait() } else { presenting = true } }
                     .disabled(shotDescription.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             Button("Choose Still Image…", action: choose)
+        }
+        .onChange(of: audioRuns) { _, runs in
+            guard runs, presenting else { return }
+            presenting = false
+            wait()
         }
         .imagePlaygroundSheet(isPresented: $presenting, concept: shotDescription, onCompletion: onImage)
         .imagePlaygroundGenerationStyle(.illustration, in: [.illustration, .animation, .sketch])

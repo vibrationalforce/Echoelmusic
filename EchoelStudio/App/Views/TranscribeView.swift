@@ -4,11 +4,14 @@ import SwiftUI
 /// Transcribe (SUBS): the speech in one audio region or in the sound of one video part as subtitles
 /// at the same place, recognized on this device — the audio never leaves it. Opened from the part's
 /// hold menu through the one sheet slot. The file is read off the main thread and the reading can
-/// be cancelled; the cues are one undo step through the one door (`placeSubtitles`), replacing the
-/// subtitles they overlap.
+/// be cancelled; it waits for audio and stops when audio starts. The cues are one undo step through
+/// the one door (`placeSubtitles`), replacing the subtitles they overlap.
 struct TranscribeView: View {
     @Environment(ProjectStore.self) private var store
     @Environment(DocumentController.self) private var documents
+    @Environment(AudioEngine.self) private var engine
+    @Environment(RecordController.self) private var recording
+    @Environment(StreamingController.self) private var streaming: StreamingController?
     @Environment(\.dismiss) private var dismiss
     let trackID: TrackID
     let regionID: RegionID
@@ -31,13 +34,18 @@ struct TranscribeView: View {
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Transcribe") { transcribe() }
-                            .disabled(job != nil || outcome != nil || source == nil || languages.isEmpty)
+                            .disabled(job != nil || outcome != nil || source == nil || languages.isEmpty || audioRuns)
                     }
                 }
         }
         .preferredColorScheme(.dark)
         .onAppear(perform: loadLanguages)
+        .onChange(of: audioRuns) { _, runs in if runs { job?.cancel() } }
         .onDisappear { job?.cancel() }
+    }
+
+    private var audioRuns: Bool {
+        OnDeviceModel.audioRuns(engine: engine, recording: recording, streaming: streaming, documents: documents)
     }
 
     /// The part and its file as the song has them now; nil once either is gone.
@@ -97,7 +105,11 @@ struct TranscribeView: View {
     }
 
     @ViewBuilder private var status: some View {
-        if job != nil {
+        if audioRuns, outcome == nil {
+            Text(OnDeviceModelStatus.audioPriority.sentence)
+                .font(Theme.Font.body)
+                .foregroundStyle(Theme.Color.textSecondary)
+        } else if job != nil {
             HStack(spacing: Theme.Space.s) {
                 ProgressView().accessibilityLabel("Listening")
                 Text("Listening…")
@@ -140,6 +152,7 @@ struct TranscribeView: View {
     /// Hears the part off the main thread, then writes the cues through the one door.
     private func transcribe() {
         timingUnavailable = false
+        guard !audioRuns else { return }
         guard let source, let url = documents.mediaURL(source.file) else {
             outcome = "The file is not where the song keeps it; transcribing needs it."
             return
@@ -177,7 +190,7 @@ struct TranscribeView: View {
             }
             let result = await withTaskCancellationHandler { await hearing.result } onCancel: { hearing.cancel() }
             job = nil
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, !audioRuns else { return }
             switch result {
             case .failure(let error):
                 if error is CancellationError { return }

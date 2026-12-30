@@ -41,6 +41,9 @@ struct VoiceStudioView: View {
             recording.isCommitting || streaming.isOn || documents.isExporting
     }
     private var busy: Bool { session.busy || planning != nil }
+    /// Speech is recognized on this device, so it waits for playback as the language model does.
+    /// A hummed line is only measured.
+    private var playing: Bool { engine.isPlaying || engine.preview.isPlaying }
     private var hasInput: Bool {
         !session.tones.isEmpty || !session.request.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
@@ -112,6 +115,7 @@ struct VoiceStudioView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .accessibilityHint("Listens for a new request and prepares a preview. Tap Finish to stop.")
+                    .disabled(playing)
                     Button { start(speaking: false) } label: {
                         Label("Hum", systemImage: "waveform").frame(maxWidth: .infinity, minHeight: 44)
                     }
@@ -153,6 +157,8 @@ struct VoiceStudioView: View {
                 Text("Close the USB check or wait for Live Set to finish closing all tracks.")
             } else if blocked {
                 Text("Finish your recording, export or stream first.")
+            } else if playing {
+                Text("Stop playback before you speak. You can hum or type while it plays.")
             } else {
                 Text("Speak replaces the request. Hum reads one note at a time. No voice audio is saved here. Opening the mic or USB input can briefly interrupt playback.")
             }
@@ -324,7 +330,7 @@ struct VoiceStudioView: View {
         let synth = selection?.kind == .instrument && selection?.instrument.device == .synth
         session.begin(engine: engine, store: store, locale: speaking ? Locale(identifier: language) : nil,
                       monitor: !speaking && monitor && synth ? track : nil) {
-            !blocked
+            !blocked && !(speaking && playing)
         }
     }
 
