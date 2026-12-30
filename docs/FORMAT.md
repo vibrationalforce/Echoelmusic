@@ -303,7 +303,10 @@ takes are placements) have folders. `takes` lists 2 … 64 ids of the track's re
 oldest first — the lanes from top to bottom; a take is in one folder only. `comp` is
 `[{start, end, take}]`: stretches of the timeline in ticks, rising, never overlapping,
 `start` < `end`, each naming one of the folder's `takes`, at most 4 096. Over a stretch only its
-take sounds; where no stretch lies the folder is silent. The takes are never changed by a comp: a
+take sounds; where no stretch lies the folder is silent. A stretch may reach past its take, after a
+trim for example, and is silent there; drawn out again, the take sounds in it again. The stretches
+of a track's folders do not overlap in what Echoel writes; a song from an earlier build may hold
+some that do, and there both takes sound. The takes are never changed by a comp: a
 region keeps its file, offset and length, a placement its clip. At a cut between two stretches the
 outgoing take falls and the incoming one rises with equal power over 5 ms either side of the cut,
 also between stretches of two folders of a track (unless both are pieces of one file that a split
@@ -312,7 +315,7 @@ inside a take it rises or falls over the same span; a take's own edges keep its 
 instrument track a note sounds when it starts inside a stretch of its take, ended at the
 stretch's end, and so do its bends and controllers. How the crossfade is drawn is the player's
 and is not stored. A folder naming a take the track lacks, a take in two folders, or stretches
-that overlap or name another folder's take refuse the song.
+of one folder that overlap or name another folder's take refuse the song.
 
 **Clip:** `id`, `name`, `length` (ticks; the loop length), `notes` — required; optional `audio`
 (`{media, offset, length}` in frames: an audio loop, on an audio track, with no notes or controls,
