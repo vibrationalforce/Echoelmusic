@@ -185,6 +185,10 @@ final class VideoTakeRecorder {
     /// what kept the app awake away from the screen: so the film asks for its own time first.
     private func endCapture() {
         if let take { documents?.capturesEnded([take.target]) }
+        // Stopped before its first frame: once the song stands, no clock says where that frame was.
+        if startTick == nil, let heard = engine?.heardPosition(atHostTime: mach_absolute_time()) {
+            startTick = Tick(Swift.max(0, heard.tick).rounded())
+        }
         engine?.stopFromOutside()
         camera?.stopRecording()
     }
@@ -237,7 +241,7 @@ final class VideoTakeRecorder {
                                                          longestLead: Self.longestCaptureLead)
             if let heard = engine.heardPosition(atHostTime: start) {
                 startTick = Tick(Swift.max(0, heard.tick).rounded())
-            } else {
+            } else if startTick == nil {
                 startTick = engine.playheadTick(in: project)
             }
         case let .finished(generation, url, usable):

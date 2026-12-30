@@ -54,6 +54,8 @@ final class TakeCamera: NSObject, @unchecked Sendable, AVCaptureFileOutputRecord
     private var observers: [NSObjectProtocol] = []
     private var shouldRun = false
     private var interrupted = false
+    /// Queue-only: Stop came before the output had begun to write; the take ends when it has.
+    private var stopsWhenStarted = false
     /// Queue-only: the colour temperature the lens is held at, nil for auto (`TakeWhiteBalance`).
     private var whiteBalance: Int?
     private let log = Logger(subsystem: "com.echoelmusic.studio", category: "video")
@@ -202,6 +204,7 @@ final class TakeCamera: NSObject, @unchecked Sendable, AVCaptureFileOutputRecord
                 return
             }
             turnUpright()
+            stopsWhenStarted = false
             output.startRecording(to: url, recordingDelegate: self)
         }
     }
@@ -209,7 +212,16 @@ final class TakeCamera: NSObject, @unchecked Sendable, AVCaptureFileOutputRecord
     /// Ends the take; `finished` follows once the file is closed.
     func stopRecording() {
         queue.async { [self] in
-            if output.isRecording { output.stopRecording() }
+            if output.isRecording { output.stopRecording() } else { stopsWhenStarted = true }
+        }
+    }
+
+    /// The output has begun to write: a Stop pressed before that ends the take now.
+    private func stopIfAsked() {
+        queue.async { [self] in
+            guard stopsWhenStarted else { return }
+            stopsWhenStarted = false
+            output.stopRecording()
         }
     }
 
@@ -285,6 +297,7 @@ final class TakeCamera: NSObject, @unchecked Sendable, AVCaptureFileOutputRecord
     func fileOutput(_ output: AVCaptureFileOutput, didStartRecordingTo fileURL: URL, from connections: [AVCaptureConnection]) {
         let reported = mach_absolute_time()
         onEvent(.started(generation: lock.withLock { current }, reportedHostTime: reported, frameHostTime: nil))
+        stopIfAsked()
     }
 
     /// From iOS 18.2 the system calls this one instead (Apple: the other is then not called), with
@@ -297,6 +310,7 @@ final class TakeCamera: NSObject, @unchecked Sendable, AVCaptureFileOutputRecord
         let (generation, syncClock) = lock.withLock { (current, takeClock) }
         onEvent(.started(generation: generation, reportedHostTime: reported,
                          frameHostTime: Self.hostTime(of: startPTS, on: syncClock)))
+        stopIfAsked()
     }
 
     /// A capture time on the session's clock as host time (`mach_absolute_time` units); nil when
