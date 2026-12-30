@@ -4,7 +4,7 @@
 
 Audit: 2026-12-30. Combined source before ledger refresh: `acb2fb9bc21abaa2029485c94a1aae71ce22157e`. Feature snapshot: 2026-12-22.
 
-Reviewed after the take, effect, jam, camera and plug-in undo fixes: no plug-in format, component or parameter changed. Only the lines named in the feature matrix moved.
+Undo, film and layer pages moved by a few lines. No plug-in format changed.
 
 **Coverage:** 196 existing actions in 42 domains; 4 instruments, 40 effects and one legacy AU identity. All actions mapped exactly once to a primary target family.
 

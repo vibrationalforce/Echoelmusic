@@ -3,11 +3,11 @@
   "audit_date": "2026-12-30",
   "source": {
     "commit": "acb2fb9bc21abaa2029485c94a1aae71ce22157e",
-    "feature_matrix_blob": "019845e940c08269e22d56ee91964f884b68774b",
+    "feature_matrix_blob": "c7fde27e0b26b2f75c2e4f9b56ce0b80ef97c8b2",
     "auv3_plist_blob": "71a54dfef83b567f00532d0d1df958fa158745b5",
     "feature_snapshot": "2026-12-22"
   },
-  "note": "Reviewed after the take, effect, jam, camera and plug-in undo fixes: no plug-in format, component or parameter changed. Only the lines named in the feature matrix moved.",
+  "note": "Undo, film and layer pages moved by a few lines. No plug-in format changed.",
   "formats": [
     {
       "id": "AUv3",

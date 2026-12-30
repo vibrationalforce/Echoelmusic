@@ -6548,7 +6548,7 @@
       "entry_pin": {
         "verdict": "PARTIAL",
         "tree": "pr601",
-        "found": "entry=App/Views/CompareRow.swift:88 A/B buttons (labelled by side) path=DeviceComparison.toggle tests=DeviceComparisonTests",
+        "found": "entry=App/Views/CompareRow.swift:87 A/B buttons (labelled by side) path=DeviceComparison.toggle tests=DeviceComparisonTests",
         "remaining": "comparisons live for the session only; the buttons carry no fixed label text"
       },
       "id": "ST-132",
@@ -8210,7 +8210,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/CameraTakeView.swift:95, App/Views/CameraTakeView.swift:121",
+        "found": "door=App/Views/CameraTakeView.swift:90, App/Views/CameraTakeView.swift:116",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-165",
