@@ -45,8 +45,7 @@ final class DeviceABStore {
         }
     }
 
-    /// What plays now: a plugin's settings are first taken into the song, outside the undo
-    /// history, as a save takes them.
+    /// What plays now: a plugin's settings are first taken into the song, as a save takes them.
     private func currentSettings(_ device: DeviceComparison.Device, store: ProjectStore,
                                  plugins: PluginHost) -> DeviceComparison.Settings? {
         if generation != store.documentGeneration {

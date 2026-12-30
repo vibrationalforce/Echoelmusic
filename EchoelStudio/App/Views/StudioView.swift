@@ -629,7 +629,7 @@ struct TransportBar: View {
                 .buttonStyle(BarQuietStyle())
                 .shortcut(.undo)
                 .disabled(!store.canUndo)
-                .accessibilityLabel(engine.plugins.handMoved.isEmpty ? store.undoTitle.map { "Undo \($0)" } ?? "Undo" : "Undo Plugin Settings")
+                .accessibilityLabel(engine.undoLabel(in: store))
 
             Button { store.redo() } label: { Image(systemName: "arrow.uturn.forward") }
                 .buttonStyle(BarQuietStyle())

@@ -115,6 +115,11 @@ final class PluginHost {
     /// interface, a value field or a mapped controller. The song does not know of it yet, so Undo
     /// asks here first. Changed only by the first move and by a capture, never at a frame rate.
     private(set) var handMoved: Set<Slot> = []
+    /// Whether a hand moved a unit whose settings can be read, as far as the last capture knows.
+    var hasOpenMove: Bool { handMoved.contains { captureResults[$0]?.wasRead != false } }
+    /// A unit reports parameters by itself while it takes in the settings it was loaded with. No
+    /// hand moved those: Undo would take back a step nobody made.
+    private static let settlingTime: Duration = .milliseconds(500)
     @ObservationIgnored private var requestCount = 0
     /// The catalog scan in flight: a newer one replaces it, so an older scan that ends later never
     /// writes over a newer list (the registrations can change several times in a row).
@@ -146,6 +151,7 @@ final class PluginHost {
         /// The request that loaded it: unique, so a unit loaded again in the same slot (a new
         /// rate, settings an undo took back) is told apart from the one before.
         let number: Int
+        let loadedAt = ContinuousClock.now
     }
 
     enum ParameterPhase: Sendable { case touch, value, release }
@@ -964,11 +970,18 @@ final class PluginHost {
     }
 
     /// Captures every loaded unit's changed settings (or `only` one's) and hands them to `store`:
-    /// with `title` as one undo step, without one absorbed into the current step. The host counts
-    /// them as the song's only once the store took them. False when the store refused them; the
+    /// with `title` as one undo step, without one absorbed into the current step — except what a
+    /// hand moved: that stays a step of its own ("Plugin Settings"), so Undo finds it after a save,
+    /// an export or a call too. Not while Redo holds something, for a new step would empty it. The
+    /// host counts them as the song's only once the store took them. False when the store refused them; the
     /// song and the units then keep what they had, and the next capture tries again.
     @discardableResult
     func store(into store: ProjectStore, only: Slot? = nil, title: String? = nil) -> Bool {
+        if title == nil, !store.canRedo {
+            for slot in handMoved where only == nil || only == slot {
+                self.store(into: store, only: slot, title: "Plugin Settings")
+            }
+        }
         let commands = captureCommands(for: store.project, only: only)
         defer { capturedState = [:] }
         guard !commands.isEmpty else {
@@ -999,13 +1012,15 @@ final class PluginHost {
     }
 
     /// A hand moved the unit parameter `address`, and the move went to the unit, not into a lane.
-    func noteHandMove(_ address: ParameterAddress) {
-        guard let slot = slot(of: address), loaded[slot] != nil, !handMoved.contains(slot) else { return }
+    /// `reported`: the unit says so itself, which right after loading is no hand (`settlingTime`).
+    func noteHandMove(_ address: ParameterAddress, reported: Bool = false) {
+        guard let slot = slot(of: address), let entry = loaded[slot], !handMoved.contains(slot),
+              !reported || ContinuousClock.now - entry.loadedAt > Self.settlingTime else { return }
         handMoved.insert(slot)
     }
 
-    /// What the units in `slots` play goes into the song before a step drops or replaces them, and
-    /// before Undo: taken afterwards, the unit is gone, or its step lies on top of the wrong one.
+    /// What the units in `slots` play goes into the song before a step drops or replaces them:
+    /// taken afterwards, the unit is gone.
     /// A step of its own where a hand moved something or the song knew other settings; what a unit
     /// started with, untouched, goes in without one. False when the song refused some.
     @discardableResult
@@ -1016,15 +1031,6 @@ final class PluginHost {
             kept = store(into: songStore, only: slot, title: edited ? "Plugin Settings" : nil) && kept
         }
         return kept
-    }
-
-    /// The app leaves the front, or the audio is rebuilt: everything goes into the song. A hand's
-    /// move stays a step of its own, so Undo finds it as if nobody had interrupted. Taken in
-    /// silently it also overwrote the sound kept in the earlier steps. While Redo holds
-    /// something, everything goes in without a step: a new one would empty it.
-    func storeBeforeInterruption(into songStore: ProjectStore) {
-        if !songStore.canRedo { keepSettings(of: Array(handMoved), in: songStore) }
-        store(into: songStore)
     }
 
     private func setSaveProblem(_ text: String?, for slot: Slot) {

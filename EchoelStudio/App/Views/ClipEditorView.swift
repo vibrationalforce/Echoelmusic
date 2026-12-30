@@ -144,7 +144,7 @@ struct ClipEditorView: View {
             Button { engine.undo(in: store) } label: { Image(systemName: "arrow.uturn.backward") }
                 .shortcut(.undo)
                 .disabled(!store.canUndo)
-                .accessibilityLabel(engine.plugins.handMoved.isEmpty ? store.undoTitle.map { "Undo \($0)" } ?? "Undo" : "Undo Plugin Settings")
+                .accessibilityLabel(engine.undoLabel(in: store))
         }
         ToolbarItem(placement: .topBarLeading) {
             Button { store.redo() } label: { Image(systemName: "arrow.uturn.forward") }

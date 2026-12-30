@@ -108,7 +108,7 @@ final class ParameterWriter {
             written[address] = nil
         case .value:
             guard isWriting, engine.isPlaying else {
-                engine.plugins.noteHandMove(address)
+                engine.plugins.noteHandMove(address, reported: true)
                 return
             }
             _ = write(address, position)

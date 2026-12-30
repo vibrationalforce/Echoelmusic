@@ -1738,14 +1738,21 @@ final class AudioEngine {
 
     /// The Undo button of the transport and of the clip editor. A knob turned in a plug-in is the
     /// newest change, but the song does not hold it yet: Undo took back the step before it, a take
-    /// for one. It goes in first, as the step that Undo then takes back. The song can end equal to
-    /// the one SwiftUI delivered last, so it is handed over here.
+    /// for one. It goes in first, as the step that Undo then takes back; while Redo holds something
+    /// without a step (`PluginHost.store`), and Undo goes on to the step before. The song can end
+    /// equal to the one SwiftUI delivered last, so it is handed over here.
     func undo(in store: ProjectStore) {
         guard store.canUndo else { return }
         let moved = plugins.handMoved
-        plugins.keepSettings(of: Array(moved), in: store)
+        for slot in moved { plugins.store(into: store, only: slot) }
         store.undo()
         if !moved.isEmpty { update(store.project) }
+    }
+
+    /// What that button takes back.
+    func undoLabel(in store: ProjectStore) -> String {
+        if plugins.hasOpenMove, !store.canRedo { return "Undo Plugin Settings" }
+        return store.undoTitle.map { "Undo \($0)" } ?? "Undo"
     }
 
     /// While an external MIDI clock is followed, the clock is the tempo: the song's own tempo
