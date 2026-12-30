@@ -404,6 +404,14 @@ public struct JamFollower: Sendable {
         if phase != .ended { phase = .hostLost }
     }
 
+    /// The link to the host is back, `now` on this phone's clock. Either phone may have slept meanwhile, and
+    /// its clock with it: the answers from before say nothing about now. Until enough fresh ones came back
+    /// this phone plays on as it is, or waits to come in.
+    public mutating func linkReturned(at now: Double) {
+        clock = JamClockEstimate()
+        joined(at: now)
+    }
+
     /// The host said it ends the jam.
     public mutating func hostLeft() {
         phase = .ended

@@ -270,6 +270,8 @@ final class JamSession {
             DiagnosticLog.app.note("jam: joined")
         case .joined(let host) where host == peer && probeWindow == nil && follower.phase != .ended:
             measureHost(host)
+            follower.linkReturned(at: JamTime.now())
+            loopTurn = 0
             link?.send(.supportsCues, reliably: true, to: host)
         default:
             break
@@ -657,8 +659,8 @@ final class JamSession {
             }
         case .joined:
             guard let engine else { return }
-            // Eight pings a second for the first second, so the clocks are measured before the
-            // host's next bar; then two.
+            // Eight pings a second for the first second, and for the first after a lost link, so the
+            // clocks are measured before the host's next bar; then two.
             if loopTurn <= 8 || loopTurn % 4 == 0 { ping() }
             apply(follower.check(at: JamTime.now(), playing: engine.isPlaying))
             if loopTurn % 2 == 0 { correctPhase() }

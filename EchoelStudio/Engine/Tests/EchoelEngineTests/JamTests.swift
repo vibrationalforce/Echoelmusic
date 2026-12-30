@@ -538,6 +538,51 @@ final class JamTests: XCTestCase {
     /// phones' 13 ms late and 30 ppm slow, and 4 ms early and 20 ppm fast. All three begin on the
     /// same next bar line, from bar 1, and stay within 10 ms of one another.
     func testWhenTheHostPressesPlayMidBarEveryoneBeginsOnTheSameNextBarLine() throws {
+        _ = try playThreePhones()
+    }
+
+    /// The first phone loses the host for three seconds and sleeps for most of them: its clock and its
+    /// audio stand still. Back on the link it comes in on a bar line of the host, not where the clock
+    /// from before the sleep puts it, and within three seconds. The other two play on as if nothing
+    /// had happened.
+    func testAPhoneThatSleptThroughALostLinkComesBackInStepAndNobodyElseNotices() throws {
+        for slept in [0.0, 0.9, 2.7] {
+            let back = try playThreePhones(lost: 15...18, slept: slept)
+            XCTAssertLessThanOrEqual(try XCTUnwrap(back.startedAfter), 3, "asleep for \(slept) s")
+            XCTAssertLessThanOrEqual(back.worst, 0.010, "asleep for \(slept) s: its bar lines from its first note on")
+        }
+    }
+
+    /// Both phones stand still, the guest sleeps 0.9 s, and the host plays right after the link is back. The
+    /// guest plans no start with the clock from before its sleep: four fresh answers first.
+    func testAStartAfterALostLinkWaitsForFreshAnswers() throws {
+        var follower = JamFollower()
+        func pong(_ id: UInt32, at now: Double, offset: Double) -> JamPong {
+            JamPong(id: id, guestSentAt: now - 0.010, hostReceivedAt: now - 0.005 + offset, hostSentAt: now - 0.005 + offset)
+        }
+        follower.joined(at: 0)
+        for index in 0..<16 {
+            let now = 0.1 + Double(index) * 0.125
+            follower.received(pong(UInt32(index), at: now, offset: 5), at: now)
+        }
+        XCTAssertEqual(try XCTUnwrap(follower.clock.offset), 5, accuracy: 0.001)
+        follower.linkDropped()
+        follower.linkReturned(at: 3)
+        let plays = JamState(tempo: 120, signature: .common, isPlaying: true, anchorTick: 0, anchorTime: 3 + 5.9)
+        XCTAssertEqual(follower.received(plays, at: 3.01, playing: false), .none, "no start on the clock from before")
+        for index in 0..<4 {
+            XCTAssertEqual(follower.check(at: 3.02, playing: false), .none, "\(index) fresh answers")
+            follower.received(pong(UInt32(100 + index), at: 3.02, offset: 5.9), at: 3.02)
+        }
+        guard case .start(let start) = follower.check(at: 3.03, playing: false) else { return XCTFail("four answers are enough") }
+        XCTAssertEqual(start.localTime + 5.9, 8.9 + 2, accuracy: 0.001, "the host's next bar line")
+    }
+
+    /// The jam of three phones. `lost`: when the first phone has no link to the host; `slept`: how long
+    /// its clock and its audio stand still from then on. Returns how soon after the return it plays
+    /// again and how far off the host's bar lines it was at worst since then.
+    private func playThreePhones(lost: ClosedRange<Double>? = nil,
+                                 slept: Double = 0) throws -> (startedAfter: Double?, worst: Double) {
         enum Arrival {
             case state(JamState)
             case pong(JamPong)
@@ -550,7 +595,10 @@ final class JamTests: XCTestCase {
         let fast = [40e-6, -25e-6]                            // and runs this much fast
         let late = [0.013, -0.004]                            // each phone's audio starts this late
         let drift = [10e-6, -30e-6, 20e-6]                    // the host's audio, then the phones'
-        func phoneClock(_ guest: Int, _ time: Double) -> Double { (time - behind[guest]) * (1 + fast[guest]) }
+        func phoneClock(_ guest: Int, _ time: Double) -> Double {
+            let asleep = guest == 0 ? lost.map { Swift.min(Swift.max(time - $0.lowerBound, 0), slept) } ?? 0 : 0
+            return (time - asleep - behind[guest]) * (1 + fast[guest])
+        }
         func trueTime(_ guest: Int, _ local: Double) -> Double { local / (1 + fast[guest]) + behind[guest] }
         var random = JamTestRandom(seed: 21)
         func leg() -> Double { 0.004 + random.next() * 0.025 }
@@ -570,6 +618,8 @@ final class JamTests: XCTestCase {
         var downbeat: Double?
         var worst = 0.0
         var looks = 0
+        var returned: Double?
+        var worstSince = 0.0
         let step = 0.005
         for guest in 0..<2 { followers[guest].joined(at: phoneClock(guest, 0)) }
 
@@ -585,6 +635,17 @@ final class JamTests: XCTestCase {
 
         for index in 0..<8_000 {
             let now = Double(index) * step
+            let isLost = lost.map { now >= $0.lowerBound && now < $0.upperBound } ?? false
+            if let lost, isLost, followers[0].phase != .hostLost {
+                followers[0].linkDropped()
+                inboxes[0] = []
+                returned = lost.upperBound
+                if slept > 0 { (heard[1], planned[0], started[1]) = (nil, nil, nil) }
+            }
+            if let back = returned, !isLost, index == Int((back / step).rounded()) {
+                followers[0].linkReturned(at: phoneClock(0, now))
+                beacon.reset()
+            }
             // The host presses Play mid-bar: its word goes out at once, for the grid's next bar line.
             if index == Int((press / step).rounded()) {
                 let announced = try XCTUnwrap(JamCountIn(playhead: 0, now: now, tempo: tempo, signature: TimeSignature(4, 4)))
@@ -599,12 +660,15 @@ final class JamTests: XCTestCase {
                 let state = JamState(tempo: tempo, signature: TimeSignature(4, 4), isPlaying: heard[0] != nil,
                                      anchorTick: heard[0] ?? 0, anchorTime: now)
                 if let due = beacon.due(state) {
-                    for guest in 0..<2 { inboxes[guest].append((at: now + leg(), what: .state(due))) }
+                    for guest in 0..<2 where !(guest == 0 && isLost) {
+                        inboxes[guest].append((at: now + leg(), what: .state(due)))
+                    }
                 }
             }
             // The phones ask the time eight times a second at first, then twice.
-            if index % (index < 200 ? 25 : 100) == 0 {
-                for guest in 0..<2 {
+            for guest in 0..<2 where !(guest == 0 && isLost) {
+                let since = guest == 0 ? returned.map { index - Int(($0 / step).rounded()) } ?? index : index
+                if index % (since < 200 ? 25 : 100) == 0 {
                     pings[guest] &+= 1
                     let out = leg()
                     var back = leg()
@@ -666,15 +730,20 @@ final class JamTests: XCTestCase {
                 case .relock(let ticks): heard[guest + 1] = tick + ticks
                 }
             }
+            // The phone that is back: its distance from the host's bar line, from its first check on.
+            if let back = returned, let tick = heard[1], let since = started[1], now >= Swift.max(since, back) + 0.1 {
+                let own = JamTimeline.phase(tick - (now - (downbeat ?? 0)) * perSecond, bar: bar) / perSecond
+                worstSince = Swift.max(worstSince, Swift.abs(own))
+            }
             // From half a second after the downbeat: each phone's distance from the grid's bar line.
             if let downbeat, now >= downbeat + 0.5, now <= 39 {
-                let ticks = heard.compactMap { $0 }
-                if ticks.count == 3, started.allSatisfy({ $0 != nil }) {
+                let ticks = (returned == nil ? heard : [heard[0], heard[2]]).compactMap { $0 }
+                if ticks.count == (returned == nil ? 3 : 2) {
                     let phases = ticks.map { (tick: Double) -> Double in
                         JamTimeline.phase(tick - (now - downbeat) * perSecond, bar: bar) / perSecond
                     }
-                    for first in 0..<3 {
-                        for second in (first + 1)..<3 {
+                    for first in phases.indices {
+                        for second in phases.indices where second > first {
                             worst = Swift.max(worst, Swift.abs(phases[first] - phases[second]))
                         }
                     }
@@ -691,13 +760,14 @@ final class JamTests: XCTestCase {
             XCTAssertEqual(plan.hostTick, 0, "phone \(guest + 1) comes in on the announced downbeat: the host's bar 1")
             XCTAssertEqual(trueTime(guest, plan.localTime), beat, accuracy: 0.008, "and knows when it falls")
         }
-        for phone in 0..<3 {
+        for phone in 0..<3 where !(phone == 1 && returned != nil) {
             XCTAssertEqual(try XCTUnwrap(started[phone]), beat, accuracy: 0.03, "nobody a bar early or late")
         }
         XCTAssertEqual(heard.compactMap { $0 }.count, 3, "all three play")
         XCTAssertEqual(followers.map(\.phase), [.following, .following])
         XCTAssertGreaterThan(looks, 5_000, "measured over half a minute")
-        XCTAssertLessThanOrEqual(worst, 0.010, "the bar lines of three phones, worst moment")
+        XCTAssertLessThanOrEqual(worst, 0.010, "the bar lines of the phones that kept their link, worst moment")
+        return (startedAfter: returned.flatMap { back in started[1].map { Swift.max($0 - back, 0) } }, worst: worstSince)
     }
 
     // MARK: - Admission (the host lets each phone in)
