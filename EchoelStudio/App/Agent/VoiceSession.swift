@@ -46,6 +46,7 @@ final class VoiceSession {
     @ObservationIgnored private weak var input: AudioEngine?
     @ObservationIgnored private var inputID: UInt64?
     @ObservationIgnored private var ending = false
+    private static let overtaken = "Audio or an export started, so listening stopped. Nothing was added. Try again."
 
     func clearMelody() {
         guard !busy else { return }
@@ -136,7 +137,8 @@ final class VoiceSession {
             var received = 0
             var lastFrame = started
             while token == current && !Task.isCancelled {
-                guard available(), store.documentGeneration == document,
+                guard available() else { cancel(Self.overtaken); return }
+                guard store.documentGeneration == document,
                       store.project.context.concertPitch == reference,
                       engine.voiceInputID == owner, let samples = engine.readVoiceInput() else {
                     cancel("Input changed or fell behind. Nothing was added. Try again.")
@@ -186,7 +188,14 @@ final class VoiceSession {
                             tones = notes
                             message = "\(notes.count) MIDI notes ready. Review the timing before applying."
                         }
-                    } else { speech.finish() }
+                    } else {
+                        speech.finish()
+                        // The last words can take seconds. Audio that starts meanwhile still goes first.
+                        while token == current, !Task.isCancelled {
+                            guard available() else { cancel(Self.overtaken); return }
+                            do { try await Task.sleep(for: .milliseconds(20)) } catch { return }
+                        }
+                    }
                     return
                 }
                 do { try await Task.sleep(for: .milliseconds(20)) } catch { return }
