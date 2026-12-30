@@ -47,7 +47,7 @@ struct VideoPadLayerView: View {
     @State private var work: Task<Void, Never>?
     @State private var pass = VideoPadMixPass()
     /// The blend is over and the faders play again; the owner stays for the pass that waits.
-    @State private var blendEnded = false
+    @Binding var blendEnded: Bool
     @State private var followNote = false
     @State private var followBody = false
     @State private var x = 0.0
@@ -55,9 +55,10 @@ struct VideoPadLayerView: View {
     @State private var z = 0.0
     @State private var lastBreak: UInt64 = 0
 
-    init(track: TrackID, mix: Binding<VideoPadLayerMix?>, resumeHeld: Bool, busy: Bool) {
+    init(track: TrackID, mix: Binding<VideoPadLayerMix?>, blendEnded: Binding<Bool>, resumeHeld: Bool, busy: Bool) {
         self.track = track
         self._mix = mix
+        self._blendEnded = blendEnded
         self.resumeHeld = resumeHeld
         self.busy = busy
     }
@@ -217,7 +218,7 @@ struct VideoPadLayerView: View {
                     .accessibilityIdentifier("studio.videoSampler.mix.film")
                 Button("Keep Mix Only") { keep(layer, film: false) }.disabled(!canKeep)
                 Button("Discard Layer Take") { discard(layer) }
-                Text("Stop playback to keep. The mix writes volume lanes. The film cuts to the strongest visible layer. One undo restores both.")
+                Text("Stop playback to keep, before you leave this page. The mix writes volume lanes. The film cuts to the strongest visible layer. One undo restores both.")
                     .font(Theme.Font.caption)
             }
         } else {

@@ -61,8 +61,8 @@ public struct VideoPadMixSource: Equatable, Sendable {
 }
 
 /// Where a layer pass stands. The live blend around it can end at any moment: another app, a call,
-/// headphones in or out. What was performed until then waits for the performer all the same; only
-/// Keep, Discard or another song ends it.
+/// headphones in or out. What was performed until then waits for the performer all the same, until
+/// Keep, Discard, another song or leaving the sampler's page.
 public struct VideoPadMixPass: Equatable, Sendable {
     public enum Phase: Equatable, Sendable { case none, recording, waiting }
     public private(set) var phase = Phase.none

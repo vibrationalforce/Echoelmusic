@@ -23,6 +23,8 @@ struct VideoSamplerView: View {
     @State private var limitToLoop = false
     @State private var resumeHeld = false
     @State private var layers: VideoPadLayerMix?
+    /// A finished layer take waits: the faders play again, so the picture follows them too.
+    @State private var layersEnded = false
     @State private var expanded = false
 
     private enum PickerSource { case photos, files }
@@ -123,6 +125,7 @@ struct VideoSamplerView: View {
     private func closeLayers() {
         if let layers { engine.endPadMix(layers.bus) }
         layers = nil
+        layersEnded = false
     }
 
     private func followSelection() {
@@ -190,13 +193,13 @@ struct VideoSamplerView: View {
 
     @ViewBuilder private func instrument(_ track: Track, audio: MediaFile, source: MediaFile) -> some View {
         if let url = documents.mediaURL(source) {
-            VideoPadMonitorView(track: track.id, audio: audio, url: url, layers: layers)
+            VideoPadMonitorView(track: track.id, audio: audio, url: url, layers: layersEnded ? nil : layers)
                 .id(audio.id).id(track.id).id(store.documentGeneration)
         } else {
             Text("The original movie is missing. Restore the source to see a picture.")
         }
         VideoPadControls(track: track).id(audio.id).id(track.id).id(store.documentGeneration)
-        VideoPadLayerView(track: track.id, mix: $layers, resumeHeld: resumeHeld, busy: busy)
+        VideoPadLayerView(track: track.id, mix: $layers, blendEnded: $layersEnded, resumeHeld: resumeHeld, busy: busy)
             .id(audio.id).id(track.id).id(store.documentGeneration)
         VideoPadGrooveView(track: track.id)
             .id(audio.id).id(track.id).id(store.documentGeneration)
