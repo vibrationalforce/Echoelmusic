@@ -152,15 +152,16 @@ public final class EngineCore: @unchecked Sendable {
 
     // Render thread only.
     private var current: SnapshotBox?
-    /// The box `current` replaced in this chunk, nil in every other: a launched clip fades out
-    /// what it played from here, its loop read in this box's time from `playedAt`. Unretained,
-    /// and the snapshot is acknowledged only at the chunk's end (`settleSnapshot`), so the main
-    /// thread keeps this box alive until then and nothing here frees it.
+    /// The box `current` replaced in this chunk, nil in every other: an audio lane fades out what
+    /// it played from here, read in this box's time from `playedAt`. Unretained, and the snapshot
+    /// is acknowledged only at the chunk's end (`settleSnapshot`), so the main thread keeps this
+    /// box alive until then and nothing here frees it.
     private var playedBox: Unmanaged<SnapshotBox>?
-    /// With `playedBox`: where the playhead stood in that box's time when the chunk took the new
-    /// snapshot, before a new tempo moved it. What a launched clip played is there — a stop, a
-    /// seek, a jump, the loop's wrap or a nudge later in the chunk does not change it.
+    /// Where the playhead stood when the chunk began, in the time of the box the lanes played from
+    /// until then, and how each audio lane read it. What a lane played is there: a new tempo, a
+    /// stop, a seek, a jump, the loop's wrap or a nudge later in the chunk does not change it.
     private var playedAt: Int64 = 0
+    private let playedReadings: UnsafeMutablePointer<LaneReading>
     /// The generation `takePendingSnapshot` took, acknowledged at the chunk's end; nil for none.
     private var unacknowledged: UInt64?
     /// Per slot, one kernel of each built-in device in `InstrumentDevice.builtIn` order, made by
@@ -202,11 +203,18 @@ public final class EngineCore: @unchecked Sendable {
     private var anySwapped = false
     /// Whether one of them plays a clip the snapshot no longer has.
     private var anyDeleted = false
-    /// Per audio lane playing its regions, after a tempo change moved the playhead this chunk:
-    /// where its fade-out reads, so what fades out is exactly what the old tempo was playing — or
-    /// `nothingToFade` when the old tempo played nothing there. A launched clip fades out from
-    /// `playedBox` instead.
-    private let remapFade: UnsafeMutablePointer<Int64>
+    /// Per audio lane, how it reads its regions from here on (`LaneReading`).
+    private let readings: UnsafeMutablePointer<LaneReading>
+    /// Per audio lane, in the chunk that takes a snapshot while the song plays: its regions sound
+    /// other at the playhead than they did – another take chosen, a part deleted, moved, trimmed or
+    /// just recorded, a file or a stretch that came in, two parts at once under a new tempo. What
+    /// played fades out from `playedBox` while what plays now fades in (`moveFadeFrames`).
+    private let exchanged: UnsafeMutablePointer<Bool>
+    /// Whether any lane is `exchanged`: the chunk keeps room for the fade.
+    private var anyExchanged = false
+    /// What a lane sounds like before and after the snapshot, compared one lane at a time.
+    private let soundsBefore: UnsafeMutablePointer<LaneReading.Sound>
+    private let soundsAfter: UnsafeMutablePointer<LaneReading.Sound>
     /// A lane's outgoing stereo samples and the gain of what replaces them. Keep only values:
     /// the outgoing clip's snapshot can be released at the end of the chunk that took it.
     private struct FadeSample {
@@ -220,44 +228,20 @@ public final class EngineCore: @unchecked Sendable {
         var launchBeforeWrap: Tick?
     }
     private let audioFades: UnsafeMutablePointer<LaneFade>
-    /// Per audio lane, a region whose gain the song changed while it played (AUD-2 report): its
-    /// index in the lane, or −1, and the glide from the gain it played at to the new one over
-    /// `regionGainGlide` frames from `regionGainStart` — as a fader glides, so the level never
-    /// steps mid-waveform. Kept as sample positions, not as a running value, so every pass of
-    /// `readAudio` over the same frames (a fade-out of where the lane read before) hears the same.
-    private let regionGainRegion: UnsafeMutablePointer<Int>
-    private let regionGainFrom: UnsafeMutablePointer<Float>
-    private let regionGainTo: UnsafeMutablePointer<Float>
-    private let regionGainStart: UnsafeMutablePointer<Int64>
     /// The frames a region's gain change takes to arrive: 10 ms.
     private let regionGainGlide: Int64
     private let rampLeft: UnsafeMutablePointer<Float>
     private let rampRight: UnsafeMutablePointer<Float>
-    /// Computed, not stored: a stored static is initialised lazily, once, on first read — here
-    /// the render thread.
-    private static var nothingToFade: Int64 { .min }
-    /// `remapFade` for a lane whose sounding region read on across the tempo change
-    /// (`heldRegion`): nothing moved there, so nothing fades.
-    private static var readsOn: Int64 { .max }
-    /// Per audio lane: the region that was sounding when the tempo changed, by its index in the
-    /// lane (−1 for none), and how many samples later than its place under the current tempo it
-    /// plays, so it reads on from where it was in its file instead of jumping to where the new
-    /// tempo puts the playhead in it — as a region that is not stretched plays in any studio.
-    /// Flow writes a new tempo twice a second, a followed clock or jam host more often; each one
-    /// moved the read position by the time since the region began times the tempo's change — a
-    /// second of audio skipped or repeated, ten seconds in, by a step of 10 % (click hunt,
-    /// 2026-11-01). The next region starts on the grid again, and so does every region after a
-    /// seek, a start or a stop.
-    private let heldRegion: UnsafeMutablePointer<Int>
-    private let heldShift: UnsafeMutablePointer<Int64>
-    /// A tempo change moved the playhead this chunk; the audio lanes crossfade across it.
+    /// A tempo change moved the playhead this chunk: a launched clip crossfades across it, and so
+    /// does a lane that plays two regions at once.
     private var remapped = false
-    /// The transport started this chunk, or a seek, a jump or the loop's wrap moved the playhead
-    /// while it played: where the audio lanes read before (`nothingToFade` for a start — nothing
-    /// was heard), so what played fades out while the new place fades in. Without it a start or a
-    /// seek inside a region stepped from silence, or from one waveform, straight into another
-    /// (click hunt, 2026-11-01: a step of 87 % of the level). Nil in every other chunk.
-    private var movedFrom: Int64?
+    /// The transport started this chunk: nothing was heard before, so what sounds at the playhead
+    /// rises from silence. Without it a start inside a region stepped from silence straight into the
+    /// waveform (click hunt, 2026-11-01: a step of 87 % of the level).
+    private var starts = false
+    /// A seek, a jump or the loop's wrap moved the playhead this chunk while the song played: what
+    /// played fades out while the new place fades in, for the same reason.
+    private var jumps = false
     /// A snapshot put the stored values back into the kernels this chunk, over what the lanes had
     /// set; a live note must not hear them before the next automation step.
     private var patchesReset = false
@@ -533,8 +517,16 @@ public final class EngineCore: @unchecked Sendable {
         swapped.initialize(repeating: false, count: self.slotCapacity)
         liveSinceStop = .allocate(capacity: self.slotCapacity)
         liveSinceStop.initialize(repeating: false, count: self.slotCapacity)
-        remapFade = .allocate(capacity: Self.smoothedAudioTracks)
-        remapFade.initialize(repeating: 0, count: Self.smoothedAudioTracks)
+        readings = .allocate(capacity: Self.smoothedAudioTracks)
+        readings.initialize(repeating: LaneReading(), count: Self.smoothedAudioTracks)
+        playedReadings = .allocate(capacity: Self.smoothedAudioTracks)
+        playedReadings.initialize(repeating: LaneReading(), count: Self.smoothedAudioTracks)
+        exchanged = .allocate(capacity: Self.smoothedAudioTracks)
+        exchanged.initialize(repeating: false, count: Self.smoothedAudioTracks)
+        soundsBefore = .allocate(capacity: LaneReading.soundLimit)
+        soundsBefore.initialize(repeating: LaneReading.Sound(), count: LaneReading.soundLimit)
+        soundsAfter = .allocate(capacity: LaneReading.soundLimit)
+        soundsAfter.initialize(repeating: LaneReading.Sound(), count: LaneReading.soundLimit)
         // One spare row for a lane beyond the song limit. It never carries between chunks.
         let fadeRows = Self.smoothedAudioTracks + 1
         let capacity = fadeRows * Int(Self.moveFadeFrames)
@@ -542,18 +534,6 @@ public final class EngineCore: @unchecked Sendable {
         fadeSamples.initialize(repeating: FadeSample(), count: capacity)
         audioFades = .allocate(capacity: fadeRows)
         audioFades.initialize(repeating: LaneFade(), count: fadeRows)
-        heldRegion = .allocate(capacity: Self.smoothedAudioTracks)
-        heldRegion.initialize(repeating: -1, count: Self.smoothedAudioTracks)
-        heldShift = .allocate(capacity: Self.smoothedAudioTracks)
-        heldShift.initialize(repeating: 0, count: Self.smoothedAudioTracks)
-        regionGainRegion = .allocate(capacity: Self.smoothedAudioTracks)
-        regionGainRegion.initialize(repeating: -1, count: Self.smoothedAudioTracks)
-        regionGainFrom = .allocate(capacity: Self.smoothedAudioTracks)
-        regionGainFrom.initialize(repeating: 1, count: Self.smoothedAudioTracks)
-        regionGainTo = .allocate(capacity: Self.smoothedAudioTracks)
-        regionGainTo.initialize(repeating: 1, count: Self.smoothedAudioTracks)
-        regionGainStart = .allocate(capacity: Self.smoothedAudioTracks)
-        regionGainStart.initialize(repeating: 0, count: Self.smoothedAudioTracks)
         regionGainGlide = Swift.max(1, Int64((self.sampleRate * 0.01).rounded()))
         rampLeft = .allocate(capacity: Self.maximumFrames)
         rampLeft.initialize(repeating: 0, count: Self.maximumFrames)
@@ -640,15 +620,13 @@ public final class EngineCore: @unchecked Sendable {
         staleClip.deallocate()
         swapped.deallocate()
         liveSinceStop.deallocate()
-        remapFade.deallocate()
+        readings.deallocate()
+        playedReadings.deallocate()
+        exchanged.deallocate()
+        soundsBefore.deallocate()
+        soundsAfter.deallocate()
         fadeSamples.deallocate()
         audioFades.deallocate()
-        heldRegion.deallocate()
-        heldShift.deallocate()
-        regionGainRegion.deallocate()
-        regionGainFrom.deallocate()
-        regionGainTo.deallocate()
-        regionGainStart.deallocate()
         rampLeft.deallocate()
         rampRight.deallocate()
         gainMemory.deallocate()
@@ -1271,12 +1249,13 @@ public final class EngineCore: @unchecked Sendable {
         let transportAsked = asked && countIn == nil
 
         remapped = false
-        let beforeSnapshot = playhead
+        playedAt = playhead
+        playedReadings.update(from: readings, count: Self.smoothedAudioTracks)
         let changed = roomy && takePendingSnapshot()
         // A tempo edit preserves beats but can move the song clock by seconds.
         // MTC follows absolute time. Reset its label and pending quarter frames
         // only if the playhead moved, leaving musical clock followers alone.
-        let timecodeMoved = remapped && playhead != beforeSnapshot
+        let timecodeMoved = remapped && playhead != playedAt
         // The box the snapshot replaced stays reachable to this chunk's fade-outs.
         defer { settleSnapshot() }
         spatialOn = spatialFlag.load(ordering: .relaxed)
@@ -1292,8 +1271,8 @@ public final class EngineCore: @unchecked Sendable {
             noteOutHeard = noteOutNow
         }
 
-        // Where the song was heard last block: a stop fades the audio tracks out from here,
-        // although Stop has already sent the playhead home.
+        // Where the song was heard last block, in this snapshot's time: a stop holds its automation
+        // here, although Stop has already sent the playhead home.
         let heardAt = playhead
         var seek = roomy ? seekRequest.exchange(-1, ordering: .acquiringAndReleasing) : -1
         let located = seek >= 0
@@ -1374,19 +1353,12 @@ public final class EngineCore: @unchecked Sendable {
         let stopping = wasPlaying && !playing
         // What a hosted unit learns as "the transport changed": a start, a stop or a jump.
         let transportMoved = stopping || (playing && !wasPlaying) || seek >= 0
-        if playing, !wasPlaying {
-            movedFrom = Self.nothingToFade
-            beginLine(leaving: nil)
-        } else if playing, seek >= 0 {
-            movedFrom = heardAt
-            beginLine(leaving: heardAt)
-        } else {
-            movedFrom = nil
-        }
-        // A region read on across a tempo change goes back to the grid when the playhead jumps or
-        // the transport starts. A pause keeps it, so the stopping block fades out what it was
-        // playing; a stop or seek releases it first, and its fade-out reads at the grid.
-        if seek >= 0 || (playing && !wasPlaying) { releaseHeldRegions() }
+        starts = playing && !wasPlaying
+        jumps = playing && wasPlaying && seek >= 0
+        if starts { beginLine(leaving: nil) } else if jumps { beginLine(leaving: heardAt) }
+        // Every region goes back to its place when the playhead jumps or the transport starts. What
+        // played until now fades out as it was read (`playedReadings`).
+        if starts || seek >= 0 { readings.update(repeating: LaneReading(), count: Self.smoothedAudioTracks) }
         // A start, a stop or a jump: every live arpeggio finds the grid of the clock that runs now.
         if transportMoved { reanchorArps() }
         if stopping { releaseAllNotes() }
@@ -1408,12 +1380,12 @@ public final class EngineCore: @unchecked Sendable {
         // A new click sound is taken only between clicks, so no tail is cut mid-waveform.
         if !metronome.isSounding, !countClick.isSounding { clickSound.drain() }
 
-        // The frames the fades of this chunk need: the audio tracks' after a start, a jump or the
-        // loop's wrap, theirs at a stop, a nudge or a tempo change, and the fixed gains' when the
-        // song changed (a mute, a fader, a solo).
+        // The frames the fades of this chunk need: the audio tracks' after a start, a jump, the
+        // loop's wrap or an edit of what they play, theirs at a stop, a nudge or a tempo change, and
+        // the fixed gains' when the song changed (a mute, a fader, a solo).
         var room = 0
         if changed || remapped || nudgedBy != 0 || stopping { room = Int(Self.regionFadeFrames) }
-        if playing, movedFrom != nil || anySwapped { room = Int(Self.moveFadeFrames) }
+        if playing, starts || jumps || anySwapped || anyExchanged { room = Int(Self.moveFadeFrames) }
         frames = chunkFrames(frames, playing: playing, room: room)
         // A chain that changed its order turns over in the glide's middle, between two chunks.
         if let middle = crossover.middle, middle < frames, current?.lines.turns ?? false { frames = middle }
@@ -1443,7 +1415,7 @@ public final class EngineCore: @unchecked Sendable {
             renderUnits(frames: frames)
             mixLanes(frames: frames)
             if let snapshot = current?.snapshot {
-                renderAudio(snapshot, frames: frames, playing: false, fadingFrom: stopping ? heardAt : nil)
+                renderAudio(snapshot, frames: frames, playing: false, stopping: stopping)
             }
             if stopping {
                 stopSessionClips()
@@ -2049,8 +2021,6 @@ public final class EngineCore: @unchecked Sendable {
         let previous = current.map { Unmanaged.passUnretained($0) }
         current = Unmanaged<SnapshotBox>.fromOpaque(pointer).takeUnretainedValue()
         guard let snapshot = current?.snapshot else { return false }
-        // Where the lanes played, in the previous box's time: before `followTempo` moves it.
-        playedAt = playhead
         // Before the acknowledgement, while the main thread still keeps the previous box alive.
         if let previous, let box = current { takeOverLines(into: box, from: previous.takeUnretainedValue()) }
         var recountBeats = true
@@ -2058,7 +2028,7 @@ public final class EngineCore: @unchecked Sendable {
         incomingGeneration.store(snapshot.generation, ordering: .releasing)
         if let previous { recountBeats = followTempo(from: previous.takeUnretainedValue(), to: snapshot) }
         midiGeneration.store(snapshot.generation, ordering: .releasing)
-        if let previous { followRegionGains(from: previous.takeUnretainedValue().snapshot, to: snapshot) }
+        if let previous { followLanes(from: previous.takeUnretainedValue().snapshot, to: snapshot) }
         unitAutomationPrimed = false
         stale.update(repeating: previous == nil, count: slotCapacity)
         staleClip.update(repeating: previous == nil, count: slotCapacity)
@@ -2095,8 +2065,6 @@ public final class EngineCore: @unchecked Sendable {
                 audioOwners[index] = owner
                 audioFades[index] = LaneFade()
                 forget(point: slotCapacity + index)
-                heldRegion[index] = -1
-                regionGainRegion[index] = -1
             }
         }
         for bus in 0..<Self.returnCapacity {
@@ -2225,16 +2193,16 @@ public final class EngineCore: @unchecked Sendable {
         }
         resync(keeping: true, recountingBeats: recountBeats)
         // Acknowledged at the chunk's end, not here: until then the main thread keeps the
-        // previous box, from which a launched clip fades out what it played — on a stop, seek,
-        // jump, wrap, nudge, tempo change or swap (`playedBox`).
+        // previous box, from which an audio lane fades out what it played — on a stop, seek,
+        // jump, wrap, nudge, tempo change or edit (`playedBox`).
         playedBox = previous
         unacknowledged = snapshot.generation
         return true
     }
 
     /// The end of every chunk: the box the snapshot replaced is let go of first, then the snapshot
-    /// is acknowledged, so the main thread may free that box. A `swapped` flag the chunk did not
-    /// read lapses with it: the box it fades out from is gone.
+    /// is acknowledged, so the main thread may free that box. A `swapped` or `exchanged` flag the
+    /// chunk did not read lapses with it: the box it fades out from is gone.
     private func settleSnapshot() {
         playedBox = nil
         if anyDeleted {
@@ -2249,20 +2217,14 @@ public final class EngineCore: @unchecked Sendable {
             swapped.update(repeating: false, count: slotCapacity)
             anySwapped = false
         }
+        if anyExchanged {
+            exchanged.update(repeating: false, count: Self.smoothedAudioTracks)
+            anyExchanged = false
+        }
         if let generation = unacknowledged {
             acknowledged.store(generation, ordering: .releasing)
             unacknowledged = nil
         }
-    }
-
-    /// The loop `clip` played on `lane`'s slot before this chunk's snapshot, from the box it played
-    /// from; nil when that box had none (nothing played) or no box was replaced this chunk.
-    private func playedLoop(of lane: EngineSnapshot.AudioLane, clip: ClipID) -> EngineSnapshot.AudioLoop? {
-        guard let was = playedBox?.takeUnretainedValue().snapshot else { return nil }
-        for old in was.audioLanes where old.slot == lane.slot && old.track == lane.track {
-            return old.loops.first { $0.clip == clip }
-        }
-        return nil
     }
 
     /// Each delay line the new box brings takes over what the previous box's line at its place
@@ -2316,126 +2278,62 @@ public final class EngineCore: @unchecked Sendable {
     /// beat changes, so the playhead moves to the new tempo's sample for that position. Rounded
     /// DOWN: an event the old tempo had not reached then still lies ahead of the playhead —
     /// rounded to the nearest sample, a note-off due on this very sample could be passed and the
-    /// note hung (ultra-audit A10). Each audio lane's fade-out then reads where the old tempo had
-    /// it, so the moved audio crossfades instead of ticking. Returns whether the beat and clock
-    /// counters need counting again, which only a new time signature asks for.
+    /// note hung (ultra-audit A10). Returns whether the beat and clock counters need counting
+    /// again, which only a new time signature asks for.
     private func followTempo(from old: SnapshotBox, to snapshot: EngineSnapshot) -> Bool {
         let was = old.snapshot
         let signatureChanged = was.meter != snapshot.meter
-        guard was.time != snapshot.time, playhead > 0 else {
-            keepHeldRegions(from: was, to: snapshot)
-            return signatureChanged
-        }
-        let before = playhead
-        let seconds = snapshot.time.tempoMap.seconds(atPosition: was.time.position(atSample: before))
+        guard was.time != snapshot.time, playhead > 0 else { return signatureChanged }
+        let seconds = snapshot.time.tempoMap.seconds(atPosition: was.time.position(atSample: playhead))
         guard seconds.isFinite else { return signatureChanged }
         playhead = Swift.max(0, Int64((seconds * snapshot.time.sampleRate).rounded(.down)))
         position.store(playhead, ordering: .releasing)
-        for (index, lane) in snapshot.audioLanes.enumerated() where index < Self.smoothedAudioTracks {
-            // Nothing found below means nothing played: reading `before` against the new
-            // regions would sound audio the old tempo never reached (A10 review, A).
-            remapFade[index] = Self.nothingToFade
-            let held = heldRegion[index]
-            heldRegion[index] = -1
-            guard let same = was.audioLanes.first(where: { $0.track == lane.track }) else { continue }
-            // The slot's session is this track's only while the slot was this track's; a slot
-            // handed over is reset after this, and plays its regions (A10 review, D).
-            if lane.slot >= 0, lane.slot < slotCapacity, owners[lane.slot] == lane.track, sessions[lane.slot].overrides {
-                // A launched clip fades out from the box it played from, in that box's time
-                // (`playedAt`): its pass, its length and its stretch are the old tempo's.
-                continue
-            }
-            // A region starts on a tick too; the same region is the same index, since a tempo
-            // change moves regions but never reorders or adds them.
-            guard same.regions.count == lane.regions.count else { continue }
-            var sounding = 0, first = -1
-            for (i, region) in same.regions.enumerated() {
-                let shift = i == held ? heldShift[index] : 0
-                guard region.startSample + shift <= before, region.endSample + shift > before else { continue }
-                sounding += 1
-                if first < 0 {
-                    first = i
-                    remapFade[index] = before + lane.regions[i].startSample - (region.startSample + shift)
-                }
-            }
-            // One region sounding: it reads on from where it was in its file, under the new tempo
-            // as under the old, and nothing on the lane fades. Two at once crossfade as before.
-            if sounding == 1 {
-                let shift = first == held ? heldShift[index] : 0
-                heldRegion[index] = first
-                heldShift[index] = playhead - before + same.regions[first].startSample + shift - lane.regions[first].startSample
-                remapFade[index] = Self.readsOn
-            }
-        }
         remapped = true
         return signatureChanged
     }
 
-    /// Render thread: a region the new snapshot plays at another gain than the last one — the same
-    /// file, the same frames, at the same place in its lane — glides there from the level it is
-    /// playing at now, if it sounds at the playhead. Every other gain change takes effect at once:
-    /// nothing hears it step.
-    private func followRegionGains(from was: EngineSnapshot, to snapshot: EngineSnapshot) {
-        for index in 0..<Self.smoothedAudioTracks {
-            guard index < snapshot.audioLanes.count, index < was.audioLanes.count,
-                  snapshot.audioLanes[index].track == was.audioLanes[index].track,
-                  snapshot.audioLanes[index].regions.count == was.audioLanes[index].regions.count else {
-                regionGainRegion[index] = -1
-                continue
+    /// Render thread: every audio lane goes on under the new snapshot from what it was playing
+    /// (`LaneReading`). A lane whose regions sound the same at the playhead as before plays on
+    /// untouched, sample for sample; one that sounds other crosses over (`exchanged`): however an
+    /// edit, a new tempo or a file that came in changed it, nothing steps. Never inlined, like
+    /// `takeOverLines`.
+    @inline(never)
+    private func followLanes(from was: EngineSnapshot, to snapshot: EngineSnapshot) {
+        // Stopped, nothing sounds, and a start reads every region at its place.
+        guard wasPlaying else { return }
+        for (index, lane) in snapshot.audioLanes.enumerated() where index < Self.smoothedAudioTracks {
+            readings[index] = LaneReading()
+            // A launched clip sounds instead of the regions, by its own pass (`swapped`). The slot's
+            // session is this track's only while the slot was this track's; a slot handed over is
+            // reset after this, and plays its regions (A10 review, D).
+            if lane.slot >= 0, lane.slot < slotCapacity, owners[lane.slot] == lane.track,
+               sessions[lane.slot].overrides { continue }
+            // A track that was not there before played nothing.
+            var before = 0
+            if let place = Self.place(of: lane.track, near: index, in: was.audioLanes) {
+                let old = was.audioLanes[place], played = Self.reading(playedReadings, place)
+                readings[index] = played.following(old, at: playedAt, in: lane, at: playhead, retimed: remapped,
+                                                   glide: regionGainGlide)
+                before = played.hear(old, at: playedAt, into: soundsBefore)
             }
-            let old = was.audioLanes[index].regions, new = snapshot.audioLanes[index].regions
-            let gliding = regionGainRegion[index]
-            var found = -1
-            for i in new.indices {
-                let a = old[i], b = new[i]
-                guard a.buffer === b.buffer, a.offset == b.offset, a.length == b.length, a.step == b.step else { continue }
-                if i == gliding, b.envelope.gain == regionGainTo[index] { found = i; continue }
-                guard a.envelope.gain != b.envelope.gain else { continue }
-                let shift = i == heldRegion[index] ? heldShift[index] : 0
-                guard b.startSample + shift <= playhead, b.endSample + shift > playhead else { continue }
-                regionGainFrom[index] = i == gliding ? regionGain(index, at: playhead) : a.envelope.gain
-                regionGainTo[index] = b.envelope.gain
-                regionGainStart[index] = playhead
-                found = i
-                break
+            let after = readings[index].hear(lane, at: playhead, into: soundsAfter)
+            if !LaneReading.alike(soundsBefore, before, soundsAfter, after) {
+                exchanged[index] = true
+                anyExchanged = true
             }
-            regionGainRegion[index] = found
         }
     }
 
-    /// The gain the gliding region of lane `index` plays at on output sample `sample`. Before the
-    /// glide began (a jump back) it is the new gain.
+    /// Where `track` lies in `lanes`: at `index` as a rule, for tracks seldom change places.
+    private static func place(of track: TrackID, near index: Int, in lanes: [EngineSnapshot.AudioLane]) -> Int? {
+        if index < lanes.count, lanes[index].track == track { return index }
+        return lanes.firstIndex { $0.track == track }
+    }
+
+    /// Lane `index`'s reading; one beyond the song's limit reads every region at its place.
     @inline(__always)
-    private func regionGain(_ index: Int, at sample: Int64) -> Float {
-        let since = sample - regionGainStart[index]
-        guard since >= 0, since < regionGainGlide else { return regionGainTo[index] }
-        let t = Float(since) / Float(regionGainGlide)
-        return regionGainFrom[index] + (regionGainTo[index] - regionGainFrom[index]) * t
-    }
-
-    /// Render thread: every region read on across a tempo change goes back to its place.
-    private func releaseHeldRegions() {
-        heldRegion.update(repeating: -1, count: Self.smoothedAudioTracks)
-    }
-
-    /// A snapshot that keeps the tempo keeps a lane's held region only while it is the same region
-    /// at the same place: an edit that moves, trims or replaces it, or one before it, puts the lane
-    /// back on the grid.
-    private func keepHeldRegions(from was: EngineSnapshot, to snapshot: EngineSnapshot) {
-        for index in 0..<Self.smoothedAudioTracks where heldRegion[index] >= 0 {
-            let held = heldRegion[index]
-            guard index < snapshot.audioLanes.count, index < was.audioLanes.count,
-                  snapshot.audioLanes[index].track == was.audioLanes[index].track,
-                  held < snapshot.audioLanes[index].regions.count, held < was.audioLanes[index].regions.count else {
-                heldRegion[index] = -1
-                continue
-            }
-            let a = was.audioLanes[index].regions[held], b = snapshot.audioLanes[index].regions[held]
-            if a.buffer !== b.buffer || a.startSample != b.startSample || a.endSample != b.endSample
-                || a.offset != b.offset || a.length != b.length || a.step != b.step {
-                heldRegion[index] = -1
-            }
-        }
+    private static func reading(_ readings: UnsafeMutablePointer<LaneReading>, _ index: Int) -> LaneReading {
+        index >= 0 && index < smoothedAudioTracks ? readings[index] : LaneReading()
     }
 
     private func playLiveEvents() {
@@ -3364,18 +3262,18 @@ public final class EngineCore: @unchecked Sendable {
 
     /// Output frames of fade at each edge of an audio region.
     static let regionFadeFrames: Double = 64
-    /// Output frames the audio lanes fade in over after a start, a seek, a jump or the loop's wrap
-    /// (`movedFrom`): twice a region's edge, because a start a few frames into a region multiplies
-    /// the two fades, and two ramps of one length end twice as steep as one — a kink of 3 % of the
-    /// level where one ramp leaves 1.6 % (click hunt, 2026-11-01). 2.7 ms at 48 kHz.
+    /// Output frames the audio lanes fade in over after a start, a seek, a jump, the loop's wrap or
+    /// an edit under the playhead: twice a region's edge, because a start a few frames into a region
+    /// multiplies the two fades, and two ramps of one length end twice as steep as one — a kink of
+    /// 3 % of the level where one ramp leaves 1.6 % (click hunt, 2026-11-01). 2.7 ms at 48 kHz.
     static let moveFadeFrames: Double = 128
 
     /// Audio regions are read straight from the snapshot at the playhead. Only the short
     /// transition from the old position carries over when a buffer ends during a fade.
     /// Stopped, a lane renders its input if it monitors one and its inserts with silence, so a
-    /// reverb or delay rings out; in the block the transport stops, what was playing at
-    /// `fadingFrom` fades out over a few milliseconds instead of being cut.
-    private func renderAudio(_ snapshot: EngineSnapshot, frames: Int, playing: Bool = true, fadingFrom: Int64? = nil) {
+    /// reverb or delay rings out; in the block the transport stops (`stopping`), what was playing
+    /// fades out over a few milliseconds instead of being cut.
+    private func renderAudio(_ snapshot: EngineSnapshot, frames: Int, playing: Bool = true, stopping: Bool = false) {
         let blockEnd = playhead + Int64(frames)
         for group in snapshot.inputGroups {
             inputs.read(group: group, into: heard, stride: Self.maximumFrames, frames: frames)
@@ -3399,7 +3297,7 @@ public final class EngineCore: @unchecked Sendable {
             if row == Self.smoothedAudioTracks { audioFades[row].pending = 0..<0 }
             let launchBeforeWrap = audioFades[row].launchBeforeWrap
             if launchBeforeWrap != nil { audioFades[row].launchBeforeWrap = nil }
-            if !playing, lane.monitor < 0, fadingFrom == nil, audioFades[row].pending.isEmpty, lane.inserts.isEmpty,
+            if !playing, lane.monitor < 0, !stopping, audioFades[row].pending.isEmpty, lane.inserts.isEmpty,
                pre?.isDrained ?? true, direct?.isDrained ?? true, !crossing {
                 meters.record(point, left: 0, right: 0, fall: meterFall)
                 continue
@@ -3433,52 +3331,25 @@ public final class EngineCore: @unchecked Sendable {
             // played before the switch fades out over a few milliseconds while what follows
             // fades in, so a launch, stop or return never clicks.
             var from = playing ? 0 : frames
-            // What fades out below is what played: a launched clip's from the box it played from,
-            // where it played there, when the chunk took a snapshot.
-            if !playing, let fadingFrom {
+            var reading = Self.reading(readings, index)
+            let exchanged = index < Self.smoothedAudioTracks ? self.exchanged[index] : remapped
+            if stopping || (playing && (starts || jumps || nudgedBy != 0 || remapped || swapped || exchanged)) {
+                // A stop, a start, a seek, a nudge, a new tempo or an edit under the playhead: what
+                // played fades out while what plays now fades in where it is under way, so a
+                // sustained sound does not tick — and a start inside a region rises from silence
+                // instead of stepping. A region that begins here rises by its own edge, so an
+                // export from the song's start stays the region as it is. Under a new tempo a
+                // launched clip moves and a region reads on, unless the lane is `exchanged`.
                 var state = session ? sessions[lane.slot] : SessionSlot()
                 if let launchBeforeWrap { state.launchTick = launchBeforeWrap }
-                let fromPlayed = state.overrides && playedBox != nil
-                beginAudioFade(lane, index: index, state: state, snapshot, at: fromPlayed ? playedAt : fadingFrom,
-                               length: Int(Self.regionFadeFrames), rise: false, played: fromPlayed)
+                let long = playing && (starts || jumps || swapped || exchanged)
+                if long || stopping || nudgedBy != 0 || state.overrides {
+                    fadeOutPlayed(lane, index: index, state: state, snapshot,
+                                  length: Int(long ? Self.moveFadeFrames : Self.regionFadeFrames),
+                                  rise: playing && isUnderWay(lane, reading, state: state))
+                }
             }
             if !playing { mixAudioFade(row, from: 0, to: frames, playing: false) }
-            if playing, remapped || nudgedBy != 0 || movedFrom != nil || swapped {
-                // A start, a seek, a nudge or a tempo change moves the read position: what would
-                // have played fades out while the moved audio fades in, so a sustained sound does
-                // not tick — and a start inside a region rises from silence instead of stepping. A
-                // swapped clip crossfades from its old loop to its new one where it stands.
-                let long = movedFrom != nil || swapped
-                let length = Int(long ? Self.moveFadeFrames : Self.regionFadeFrames)
-                var state = session ? sessions[lane.slot] : SessionSlot()
-                if let launchBeforeWrap { state.launchTick = launchBeforeWrap }
-                // Where the lane read before this chunk; `readsOn` where nothing moved — its
-                // sounding region read on across the tempo change and no nudge moved it since. A
-                // launched clip read in the box it played from, where it played there, whatever
-                // this chunk's tempo, seek, jump or nudge did since; a start heard nothing.
-                let fromPlayed = state.overrides && playedBox != nil && movedFrom != Self.nothingToFade
-                let heard: Int64
-                if fromPlayed {
-                    heard = playedAt
-                } else if let movedFrom {
-                    heard = movedFrom
-                } else if remapped, index < Self.smoothedAudioTracks, remapFade[index] != Self.readsOn {
-                    heard = remapFade[index]
-                } else if nudgedBy != 0 || (remapped && index >= Self.smoothedAudioTracks) {
-                    heard = playhead - nudgedBy
-                } else if swapped {
-                    heard = playhead
-                } else {
-                    heard = Self.readsOn
-                }
-                // What played fades out; what follows fades in where it is under way — a region
-                // that begins here rises by its own edge, so an export from the song's start stays
-                // the region as it is.
-                if heard != Self.readsOn {
-                    beginAudioFade(lane, index: index, state: state, snapshot, at: heard, length: length,
-                                   rise: isUnderWay(lane, index: index, state: state), played: fromPlayed)
-                }
-            }
             while from < frames {
                 var until = frames
                 var due = false
@@ -3491,7 +3362,7 @@ public final class EngineCore: @unchecked Sendable {
                 }
                 let state = session ? sessions[lane.slot] : SessionSlot()
                 if from < until {
-                    readAudio(lane, index: index, state: state, from: from, to: until, snapshot)
+                    readAudio(lane, reading, state: state, from: from, to: until, snapshot)
                     mixAudioFade(row, from: from, to: until)
                 }
                 if due {
@@ -3499,17 +3370,17 @@ public final class EngineCore: @unchecked Sendable {
                     let next = sessions[lane.slot]
                     if next.overrides != state.overrides || next.clip != state.clip {
                         // A clip stop during a rise falls from the level already reached.
-                        beginAudioFade(lane, index: index, state: state, snapshot, at: playhead + Int64(until),
+                        beginAudioFade(lane, reading, row: row, state: state, snapshot, at: playhead + Int64(until),
                                        length: Int(Self.regionFadeFrames), rise: true,
                                        holdLevel: next.overrides && next.clip == nil)
+                        // The regions come back at their place, not where one was read on before.
+                        reading = LaneReading()
+                        if index < Self.smoothedAudioTracks { readings[index] = reading }
                     }
                 }
                 from = until
             }
-            if playing, index < Self.smoothedAudioTracks, regionGainRegion[index] >= 0,
-               playhead + Int64(frames) >= regionGainStart[index] + regionGainGlide {
-                regionGainRegion[index] = -1
-            }
+            if playing, index < Self.smoothedAudioTracks { readings[index].settle(at: playhead + Int64(frames)) }
             // The input, through the same inserts, fader and pan as what the track plays: one input
             // in both sides, or a pair's left on the left and its right on the right, so the pan
             // is a balance on it as on a stereo region.
@@ -3529,7 +3400,7 @@ public final class EngineCore: @unchecked Sendable {
             // A monitored input is new sound too: after the block that stops, it is heard at the
             // playhead's gains, not at the ones the song's tails ring out at.
             let held = (mixFrom, mixTo)
-            if !playing, fadingFrom == nil, lane.monitor >= 0, stoppedAt != nil {
+            if !playing, !stopping, lane.monitor >= 0, stoppedAt != nil {
                 mixFrom = snapshot.time.position(atSample: playhead)
                 mixTo = mixFrom
             }
@@ -3542,25 +3413,43 @@ public final class EngineCore: @unchecked Sendable {
         }
     }
 
-    /// Read the outgoing side once at its original position, before the snapshot is settled.
-    /// A new move (including Stop) interrupts the mixture actually playing. Fold the remainder
-    /// into the new fade in place, always reading at or ahead of the frame being written.
-    private func beginAudioFade(_ lane: EngineSnapshot.AudioLane, index: Int, state: SessionSlot,
-                                _ snapshot: EngineSnapshot, at sample: Int64, length: Int, rise: Bool,
-                                played: Bool = false, holdLevel: Bool = false) {
+    /// Fades out what `lane` played up to this chunk: where the playhead stood then, in the box it
+    /// played from, as it read it there. A track that is new played nothing, and neither did
+    /// anything before a start. Its own function, so every reference it reads of the previous box is
+    /// let go of when it returns, before `settleSnapshot` acknowledges the new one.
+    @inline(never)
+    private func fadeOutPlayed(_ lane: EngineSnapshot.AudioLane, index: Int, state: SessionSlot,
+                               _ snapshot: EngineSnapshot, length: Int, rise: Bool) {
         let row = Swift.min(index, Self.smoothedAudioTracks)
+        guard !starts, let was = playedBox?.takeUnretainedValue().snapshot else {
+            beginAudioFade(starts ? nil : lane, Self.reading(playedReadings, index), row: row, state: state, snapshot,
+                           at: playedAt, length: length, rise: rise)
+            return
+        }
+        let place = Self.place(of: lane.track, near: index, in: was.audioLanes)
+        beginAudioFade(place.map { was.audioLanes[$0] }, Self.reading(playedReadings, place ?? -1), row: row, state: state, was,
+                       at: playedAt, length: length, rise: rise)
+    }
+
+    /// Read the outgoing side once at its original position, before the snapshot is settled; nil for
+    /// silence. A new move (including Stop) interrupts the mixture actually playing. Fold the
+    /// remainder into the new fade in place, always reading at or ahead of the frame being written.
+    private func beginAudioFade(_ lane: EngineSnapshot.AudioLane?, _ reading: LaneReading, row: Int, state: SessionSlot,
+                                _ snapshot: EngineSnapshot, at sample: Int64, length: Int, rise: Bool,
+                                holdLevel: Bool = false) {
         let tail = fadeSamples + row * Int(Self.moveFadeFrames)
         let previous = audioFades[row].pending
-        if sample != Self.nothingToFade {
+        let sounds = lane != nil
+        if let lane {
             let home = playhead
             playhead = sample
-            readAudio(lane, index: index, state: state, from: 0, to: length, snapshot, played: played)
+            readAudio(lane, reading, state: state, from: 0, to: length, snapshot)
             playhead = home
         }
         let held = holdLevel && !previous.isEmpty ? tail[previous.lowerBound].gain : nil
         for i in 0..<length {
             let old = i < previous.count ? tail[previous.lowerBound + i] : FadeSample()
-            let level = sample == Self.nothingToFade ? 0 : (held ?? old.gain)
+            let level = sounds ? (held ?? old.gain) : 0
             let gain = Float(i + 1) / Float(length + 1)
             tail[i] = FadeSample(left: (old.left + segmentLeft[i] * level) * (1 - gain),
                                  right: (old.right + segmentRight[i] * level) * (1 - gain),
@@ -3591,72 +3480,49 @@ public final class EngineCore: @unchecked Sendable {
 
     /// Whether the lane's audio is under way at the playhead: a launched clip, or a region that
     /// began before the playhead and runs past it — read where `readAudio` reads it.
-    private func isUnderWay(_ lane: EngineSnapshot.AudioLane, index: Int, state: SessionSlot) -> Bool {
-        if state.overrides { return true }
-        let held = index >= 0 && index < Self.smoothedAudioTracks ? heldRegion[index] : -1
-        for (i, region) in lane.regions.enumerated() {
-            let shift = i == held ? heldShift[index] : 0
-            guard region.startSample + shift < playhead else {
-                if held >= 0 { continue } else { break }
-            }
-            if region.endSample + shift > playhead { return true }
-        }
-        return false
+    private func isUnderWay(_ lane: EngineSnapshot.AudioLane, _ reading: LaneReading, state: SessionSlot) -> Bool {
+        var underWay = state.overrides
+        if !underWay { reading.forEachSounding(in: lane, from: playhead, to: playhead) { _, _ in underWay = true } }
+        return underWay
     }
 
-    /// Read a lane into the stereo segment. With `played`, a launched clip uses the loop it
-    /// played before this chunk's snapshot, in that snapshot's time.
-    private func readAudio(_ lane: EngineSnapshot.AudioLane, index: Int, state: SessionSlot, from: Int, to: Int,
-                           _ snapshot: EngineSnapshot, played: Bool = false) {
+    /// Read a lane into the stereo segment: its launched clip, or its regions as `reading` has them.
+    private func readAudio(_ lane: EngineSnapshot.AudioLane, _ reading: LaneReading, state: SessionSlot,
+                           from: Int, to: Int, _ snapshot: EngineSnapshot) {
         guard to > from else { return }
         segmentLeft.update(repeating: 0, count: Self.maximumFrames)
         segmentRight.update(repeating: 0, count: Self.maximumFrames)
         let start = playhead + Int64(from), end = playhead + Int64(to)
         if state.overrides {
-            if let clip = state.clip {
-                if !played, let loop = lane.loops.first(where: { $0.clip == clip }) {
-                    renderLoop(loop, launchTick: state.launchTick, from: start, to: end, snapshot)
-                } else if played, let was = playedBox?.takeUnretainedValue().snapshot,
-                          let loop = playedLoop(of: lane, clip: clip) {
-                    renderLoop(loop, launchTick: state.launchTick, from: start, to: end, was)
-                }
+            if let clip = state.clip, let loop = lane.loops.first(where: { $0.clip == clip }) {
+                renderLoop(loop, launchTick: state.launchTick, from: start, to: end, snapshot)
             }
-        } else {
-            let held = index >= 0 && index < Self.smoothedAudioTracks ? heldRegion[index] : -1
-            let gliding = index >= 0 && index < Self.smoothedAudioTracks ? regionGainRegion[index] : -1
-            for (i, region) in lane.regions.enumerated() {
-                // The held region plays where it read on to; every other one at its place.
-                let shift = i == held ? heldShift[index] : 0
-                let regionStart = region.startSample + shift, regionEnd = region.endSample + shift
-                guard regionStart < end else {
-                    if held >= 0 { continue } else { break }
+            return
+        }
+        reading.forEachSounding(in: lane, from: start, to: end) { region, i in
+            let first = Int(Swift.max(region.startSample, start) - playhead)
+            let count = Int(Swift.min(region.endSample, end) - playhead) - first
+            guard count > 0 else { return }
+            let elapsed = playhead + Int64(first) - region.startSample
+            let fade = Self.regionFadeFrames * region.step
+            if i == reading.gliding {
+                // Its gain changed while it played: at unity, then gliding to the new gain.
+                var envelope = region.envelope
+                envelope.gain = 1
+                rampLeft.update(repeating: 0, count: count)
+                rampRight.update(repeating: 0, count: count)
+                region.buffer.add(intoLeft: rampLeft, right: rampRight, count: count, elapsed: elapsed, step: region.step,
+                                  offset: region.offset, length: region.length, fade: fade, envelope: envelope)
+                for k in 0..<count {
+                    let gain = reading.gain(at: playhead + Int64(first + k))
+                    segmentLeft[first + k] += rampLeft[k] * gain
+                    segmentRight[first + k] += rampRight[k] * gain
                 }
-                guard regionEnd > start else { continue }
-                let first = Int(Swift.max(regionStart, start) - playhead)
-                let count = Int(Swift.min(regionEnd, end) - playhead) - first
-                guard count > 0 else { continue }
-                if i == gliding {
-                    // Its gain changed while it played: at unity, then gliding to the new gain.
-                    var envelope = region.envelope
-                    envelope.gain = 1
-                    rampLeft.update(repeating: 0, count: count)
-                    rampRight.update(repeating: 0, count: count)
-                    region.buffer.add(intoLeft: rampLeft, right: rampRight, count: count,
-                                      elapsed: playhead + Int64(first) - regionStart, step: region.step,
-                                      offset: region.offset, length: region.length,
-                                      fade: Self.regionFadeFrames * region.step, envelope: envelope)
-                    for k in 0..<count {
-                        let gain = regionGain(index, at: playhead + Int64(first + k))
-                        segmentLeft[first + k] += rampLeft[k] * gain
-                        segmentRight[first + k] += rampRight[k] * gain
-                    }
-                    continue
-                }
-                region.buffer.add(intoLeft: segmentLeft + first, right: segmentRight + first, count: count,
-                                  elapsed: playhead + Int64(first) - regionStart, step: region.step,
-                                  offset: region.offset, length: region.length,
-                                  fade: Self.regionFadeFrames * region.step, envelope: region.envelope)
+                return
             }
+            region.buffer.add(intoLeft: segmentLeft + first, right: segmentRight + first, count: count, elapsed: elapsed,
+                              step: region.step, offset: region.offset, length: region.length, fade: fade,
+                              envelope: region.envelope)
         }
     }
 

@@ -261,19 +261,51 @@ public struct EngineSnapshot: Sendable {
 
     /// An audio region in output samples. The buffer is held by the snapshot, as for samplers.
     public struct Region: Sendable {
-        public let startSample: Int64
+        /// The recording on its track. The stretches a comp chooses of one take share it.
+        public let id: RegionID
+        public internal(set) var startSample: Int64
         /// One past the last output sample the region writes.
         public internal(set) var endSample: Int64
         public let buffer: SampleBuffer
         /// First frame of the buffer that plays, and how many play.
-        public let offset: Double
-        public let length: Double
+        public internal(set) var offset: Double
+        public internal(set) var length: Double
         /// Buffer frames per output sample: the file plays at its own speed at any output rate.
         public let step: Double
         /// The region's own level and fades, in buffer frames (AUD-2).
         public var envelope: RegionEnvelope = .unity
+        /// Where it begins in the song, which no tempo changes.
+        var start: Tick = 0
         /// The exact song time before quantization to the output sample grid.
         var startSeconds: Double = 0
+        /// Its first part in the lane when an edit only cut one recording into several that follow
+        /// on without a break (`connectContinuousRegions`), −1 for a region by itself.
+        var chain = -1
+        /// Where it ends for a lane that reads on in it across a new tempo (`LaneReading`).
+        var last = RegionEnd()
+
+        /// Its end is its own: nothing follows on, and nothing of the recording is left past it.
+        mutating func endsHere() {
+            last = RegionEnd(sample: endSample, frame: offset + length, fadeOut: envelope.fadeOut,
+                             fadeOutShape: envelope.fadeOutShape)
+        }
+    }
+
+    /// Where a region ends, or the last part of the recording it belongs to (`Region.chain`).
+    struct RegionEnd: Sendable {
+        /// On the song's grid: one past the last output sample.
+        var sample: Int64 = 0
+        /// In the buffer: one past the last frame.
+        var frame: Double = 0
+        /// Frames of the recording that lie past `frame`: a comp cuts a take on a bar, wherever in
+        /// the take a tempo puts that. 0 where the recording ends, or what is kept of it.
+        var spare: Double = 0
+        /// The output sample a comp cuts it at, however much of it is still to be read there: its
+        /// end where the comp takes no more of it or the next stretch follows on, else the start of
+        /// the next stretch; `.max` for none.
+        var cut = Int64.max
+        var fadeOut: Double = 0
+        var fadeOutShape = FadeShape.linear
     }
 
     /// Rises with every published snapshot; the render thread re-seeks when it changes.
@@ -480,10 +512,18 @@ public struct EngineSnapshot: Sendable {
             let (output, into) = route(track)
             let (left, right) = outward ? Self.gains(track: track.mixer, master: into) : (0, 0)
             // What the comp of the track's take folders chooses, crossfaded at its cuts (Recovery 4).
-            var regions = track.playedRegions(in: project).compactMap { region in
-                Self.resolve(region, samples: samples, time: conversion, sampleRate: sampleRate,
-                             project: project, warped: warped)
+            let ends = Dictionary(track.takeGroups.isEmpty ? [] : track.regions.map { ($0.id, $0.offset + $0.length) },
+                                  uniquingKeysWith: { first, _ in first })
+            var regions = track.playedRegions(in: project).compactMap { region -> Region? in
+                var played = Self.resolve(region, samples: samples, time: conversion, sampleRate: sampleRate,
+                                          project: project, warped: warped)
+                if let end = ends[region.id], !RegionWarp.isStretched(region), let frame = played?.last.frame,
+                   let frames = played?.buffer.frameCount {
+                    played?.last.spare = Swift.max(0, Double(Swift.min(end, frames)) - frame)
+                }
+                return played
             }
+            if !track.takeGroups.isEmpty { Self.cutStretches(&regions, of: Set(track.takeGroups.flatMap(\.takes))) }
             Self.connectContinuousRegions(&regions)
             let inputs = Self.monitored(monitoring[track.id], right: monitoringRight[track.id])
             let loops = track.clips.compactMap { clip -> AudioLoop? in
@@ -703,7 +743,7 @@ public struct EngineSnapshot: Sendable {
             let step = stretched.sampleRate / sampleRate
             let start = time.sample(at: region.start)
             let end = start + Int64((Double(stretched.frameCount) / step).rounded(.up))
-            var resolved = Region(startSample: start, endSample: end, buffer: stretched, offset: 0,
+            var resolved = Region(id: region.id, startSample: start, endSample: end, buffer: stretched, offset: 0,
                                   length: Double(stretched.frameCount), step: step)
             // The fades as the file has them, laid over the stretch in proportion.
             var envelope = envelope(of: region, playing: Swift.min(region.length, buffer.frameCount - region.offset))
@@ -711,7 +751,9 @@ public struct EngineSnapshot: Sendable {
             envelope.fadeIn *= scale
             envelope.fadeOut *= scale
             resolved.envelope = envelope
+            resolved.start = region.start
             resolved.startSeconds = time.seconds(at: region.start)
+            resolved.endsHere()
             return resolved
         }
         let length = Swift.min(region.length, buffer.frameCount - region.offset)
@@ -719,11 +761,27 @@ public struct EngineSnapshot: Sendable {
         let step = buffer.sampleRate / sampleRate
         let start = time.sample(at: region.start)
         let end = start + Int64((Double(length) / step).rounded(.up))
-        var resolved = Region(startSample: start, endSample: end, buffer: buffer, offset: Double(region.offset),
-                              length: Double(length), step: step)
+        var resolved = Region(id: region.id, startSample: start, endSample: end, buffer: buffer,
+                              offset: Double(region.offset), length: Double(length), step: step)
         resolved.envelope = envelope(of: region, playing: length)
+        resolved.start = region.start
         resolved.startSeconds = time.seconds(at: region.start)
+        resolved.endsHere()
         return resolved
+    }
+
+    /// Where a comp cuts each of the stretches it chose of `takes` (`RegionEnd.cut`).
+    private static func cutStretches(_ regions: inout [Region], of takes: Set<UUID>) {
+        var next: Int64?
+        for index in regions.indices.reversed() where takes.contains(regions[index].id.rawValue) {
+            let end = regions[index].last
+            if end.spare > 0 || next.map({ $0 <= end.sample }) == true {
+                regions[index].last.cut = end.sample
+            } else if let next {
+                regions[index].last.cut = next
+            }
+            next = regions[index].startSample
+        }
     }
 
     /// Extend only the automatic click guards across edits which keep the same source phase
@@ -756,8 +814,10 @@ public struct EngineSnapshot: Sendable {
                 guard let j = heads[key] else { continue }
                 guard j >= 0 else { match = nil; break }
                 let b = regions[j]
+                // Where a comp cuts `a`, its first frame is rounded and so is the one of the split:
+                // together up to a frame from the distance on the timeline.
                 guard b.step == a.step, b.startSample > a.startSample,
-                      ((b.startSeconds - a.startSeconds) * rate).rounded() == a.length else { continue }
+                      Swift.abs((b.startSeconds - a.startSeconds) * rate - a.length) <= 1 + 1e-6 else { continue }
                 guard match == nil else { match = nil; break }
                 match = j
             }
@@ -781,6 +841,9 @@ public struct EngineSnapshot: Sendable {
                 regions[i].envelope.continuousAfter = endFrame - (regions[i].offset + regions[i].length)
                 regions[i].envelope.continuousElapsed = regions[i].startSample - startSample
                 regions[i].endSample = next[i].map { regions[$0].startSample } ?? endSample
+                regions[i].chain = first
+                regions[i].last = regions[last].last
+                regions[i].last.sample = endSample
                 index = next[i]
             }
         }

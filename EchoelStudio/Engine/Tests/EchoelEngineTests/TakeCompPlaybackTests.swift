@@ -110,6 +110,27 @@ final class TakeCompPlaybackTests: XCTestCase {
         }
     }
 
+    /// Split at the playhead, at any tempo: the halves of a chosen take are one recording and play on
+    /// over the cut, as the take did in one piece.
+    func testASplitInsideAChosenStretchIsNotHeard() throws {
+        let first = try sine(220), second = try sine(330)
+        for bpm in [97.0, 104, 110, 120, 124, 126, 130, 133, 140, 170, 174] {
+            for line in [Tick(1_200), 1_679, 1_920, 2_400] {
+                var s = try song(first, second)
+                try Command.setTempo(bpm: bpm).apply(to: &s.project)
+                try Command.compTake(track: s.track, group: s.group, take: s.a.rawValue, start: 960, end: 2_880).apply(to: &s.project)
+                let whole = OfflineRender.render(s.project, sampleRate: rate, tailSeconds: 0, ringOutSeconds: 0,
+                                                 samples: s.samples, frameCount: 96_000)
+                try Command.splitRegion(track: s.track, s.a, at: line, newID: RegionID()).apply(to: &s.project)
+                let split = OfflineRender.render(s.project, sampleRate: rate, tailSeconds: 0, ringOutSeconds: 0,
+                                                 samples: s.samples, frameCount: 96_000)
+                // The crossfade at the end of the stretch may be a frame longer.
+                let apart = zip(whole.left, split.left).map { abs($0 - $1) }.max() ?? 1
+                XCTAssertLessThan(apart, 0.002, "\(bpm) BPM, split at \(line)")
+            }
+        }
+    }
+
     func testLiveAndExportAreBitIdenticalAtEveryBlockSize() throws {
         var s = try song(try sine(220), try sine(330))
         try Command.compTake(track: s.track, group: s.group, take: s.a.rawValue, start: 960, end: 1_500).apply(to: &s.project)
