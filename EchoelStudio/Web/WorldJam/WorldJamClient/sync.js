@@ -33,7 +33,8 @@ const JamSync = (() => {
     }
     function pump() {
       clearTimeout(pumpTimer);
-      if (!shared()) return;
+      // What waits here can still be taken back. What the line holds is delivered after it returns.
+      if (!shared() || app.held?.()) return;
       if (dirty && dc.bufferedAmount < 32768) {
         if (!send({type:"score",state:app.read()})) return;
         dirty = false;
@@ -88,6 +89,10 @@ const JamSync = (() => {
       try {
         job.id = await digest(bytes);
         if (!shared() || sending !== job) return;
+        if (app.held?.()) {
+          sending = null;
+          return say("Offer the sound again when the link is back.");
+        }
         if (app.signature(t) !== lane || app.sound(t) !== media) {
           sending = null;
           return say("The track changed. Select the matching render again.");

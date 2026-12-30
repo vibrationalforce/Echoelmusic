@@ -96,7 +96,7 @@ async function jam(mode = "bar", bpm = 150, guest = false) {
       readyState: "connecting", bufferedAmount: 0, close() { this.readyState = "closed"; },
       send(raw) {
         const packet = JSON.parse(raw);
-        sent.push({...packet, at: packet.at, sentAt: time, state: peer.connectionState});
+        sent.push(packet);
         if (packet.type !== "ping") return;
         travel(() => {
           const t1 = remote(time), pong = {type: "pong", id: packet.id, t1, t2: t1, anchor: guest ? remote(h.anchor) : null};
@@ -640,4 +640,59 @@ test("replacing a sound stops the rest of its transfer", async () => {
   h.ui("clear-wav").onclick();
   await h.advance(5000);
   assert.equal(pieces(h), gone);
+});
+// Notes and sounds travel on a line that repeats what it was given. So they are handed over
+// only while the link stands: until then they can be changed and withdrawn.
+const handedOver = (h, from) => h.sent.slice(from).filter(p => ["score", "offer", "pcm"].includes(p.type));
+test("notes changed and withdrawn while the line is down are never handed over", async () => {
+  const h = await jam();
+  share(h);
+  await h.advance(100);
+  await h.lose();
+  const from = h.sent.length;
+  h.ui("steps").children[0].onclick();
+  await h.advance(500);
+  h.ui("share-score").onclick();
+  assert.match(h.ui("score-note").textContent, /Sharing ended/);
+  await h.comeBack();
+  await h.advance(2000);
+  assert.deepEqual(handedOver(h, from), []);
+});
+test("notes changed while the line is down go out once it is back, in their last state", async () => {
+  const h = await jam();
+  share(h);
+  await h.lose();
+  const from = h.sent.length;
+  for (const step of [0, 4, 4, 8]) { h.ui("steps").children[step].onclick(); await h.advance(100); }
+  assert.deepEqual(handedOver(h, from), []);
+  await h.comeBack();
+  await h.advance(100);
+  const lead = score.lane(handedOver(h, from).at(-1).state, 0);
+  assert.deepEqual([0, 4, 8].map(step => lead[step].length), [1, 0, 1]);
+});
+test("a transfer rests while the line is down and is completed afterwards", async () => {
+  const h = await jam();
+  share(h);
+  (await offerMine(h, 48000))("accept");
+  await h.advance(60);
+  await h.lose(100);
+  const gone = pieces(h);
+  await h.advance(5000);
+  assert.equal(pieces(h), gone);
+  await h.comeBack();
+  await h.advance(5000);
+  assert.equal(pieces(h), Math.ceil((48000 * 4 + 44) / 8192));
+});
+test("no sound is offered while the line is down", async () => {
+  const h = await jam();
+  share(h);
+  await choose(h, 480)();
+  await h.lose();
+  const from = h.sent.length;
+  h.ui("send-wav").onclick();
+  await until(() => /Offer the sound again/.test(h.ui("score-note").textContent));
+  await h.comeBack();
+  await h.advance(500);
+  assert.deepEqual(handedOver(h, from).filter(p => p.type !== "score"), []);
+  await offerMine(h, 480);
 });

@@ -264,9 +264,9 @@ function studioTogether({ui,audio,enableAudio,link}) {
     if (next==="closed") ui("offer-panel").hidden = true;
     draw();
   }
-  function attach(channel, bulkDelay) {
+  function attach(channel, bulkDelay, held) {
     peer = JamSync.bind(channel,{
-      read:()=>state, tempo, signature, sound, notice, install, mode:setMode, bulkDelay,
+      read:()=>state, tempo, signature, sound, notice, install, mode:setMode, bulkDelay, held,
       merge(other) {
         if ((other?.clock?.[author]||0) > (state.clock[author]||0)) throw Error("Invalid writer.");
         adopt(JamScore.merge(state,other));
@@ -350,5 +350,5 @@ function studioTogether({ui,audio,enableAudio,link}) {
     } catch(e) { problem(e); }
   };
   draw();
-  return {attach,detach,tempoChanged};
+  return {attach,detach,tempoChanged,resume:() => peer?.change()};
 }

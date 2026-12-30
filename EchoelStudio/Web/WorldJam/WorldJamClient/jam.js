@@ -285,7 +285,7 @@
       if (s.score || !channel.ordered || channel.maxRetransmits !== null ||
           channel.maxPacketLifeTime !== null) { channel.close(); return; }
       s.score = channel;
-      studio.attach(channel, () => s.quality?.bulkDelay() ?? 12);
+      studio.attach(channel, () => s.quality?.bulkDelay() ?? 12, () => s.lost);
       return;
     }
     if (s.channel || channel.label !== "echoel-jam-v1") { channel.close(); return; }
@@ -340,6 +340,7 @@
       if (pc.connectionState === "disconnected") lose(s);
       if (pc.connectionState === "connected") {
         s.lost = false;
+        studio.resume();
         status(onAir(s) ? "Connected again. Your microphone is on. Use headphones." :
                           "Connected. Use headphones for live microphone audio.");
       }
