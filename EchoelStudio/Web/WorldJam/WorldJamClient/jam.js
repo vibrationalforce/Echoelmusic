@@ -75,6 +75,13 @@
     return fresh.reduce((best, p) => p.rtt < best.rtt ? p : best);
   }
 
+  // Where bar 1 lies on this device's clock. Without fresh probes the last answer still counts.
+  function sharedBeat(s) {
+    const best = clock(s);
+    if (best && s.hostAnchor !== null) s.beat = s.hostAnchor - (s.host ? 0 : best.offset);
+    return s.beat ?? null;
+  }
+
   function probe(s) {
     const t0 = now();
     s.pending.set(++s.serial, t0);
@@ -84,6 +91,7 @@
 
   function updateTiming(s) {
     const best = clock(s);
+    sharedBeat(s);
     if (!best) {
       ui("timing").textContent = "Measuring the link. Pads play locally while the clock is unavailable.";
       ui("click").disabled = true;
@@ -254,9 +262,7 @@
   const studio = studioTogether({
     ui, enableAudio, audio: () => context,
     link() {
-      const s = session, best = s && clock(s);
-      return {connected: !!s, anchor: best && s.hostAnchor !== null ?
-        s.hostAnchor - (s.host ? 0 : best.offset) : null};
+      return {connected: !!session, anchor: session ? sharedBeat(session) : null};
     }
   });
 
@@ -283,7 +289,7 @@
     if (s.channel || channel.label !== "echoel-jam-v1") { channel.close(); return; }
     s.channel = channel;
     channel.onmessage = event => receive(s, event.data);
-    channel.onclose = () => { if (session === s) end("Your partner disconnected. Create a new invitation to rejoin."); };
+    channel.onclose = () => { if (session === s) end("Your partner disconnected. Create a new invitation to rejoin.", true); };
     channel.onopen = () => {
       if (session !== s) return;
       if (s.host) s.hostAnchor = now() + 300;
@@ -328,7 +334,7 @@
     pc.onconnectionstatechange = () => {
       if (session !== s) return;
       refreshDiagnostics();
-      if (pc.connectionState === "failed") end("Connection failed. Try a TURN relay on both devices, then exchange fresh codes.");
+      if (pc.connectionState === "failed") end("Connection failed. Try a TURN relay on both devices, then exchange fresh codes.", true);
       if (pc.connectionState === "disconnected") lose(s);
       if (pc.connectionState === "connected") {
         s.lost = false;
@@ -434,14 +440,14 @@
     } finally { busy = false; }
   }
 
-  function end(message = "Connection ended. Pads are local.") {
+  function end(message = "Connection ended. Pads are local.", keepLoop = false) {
     const s = session;
     generation++;
     padGeneration++;
     wave.disconnect();
     session = null;
     refreshDiagnostics();
-    studio.detach();
+    studio.detach(keepLoop);
     if (s) {
       clearInterval(s.timer);
       s.cancelGather?.();

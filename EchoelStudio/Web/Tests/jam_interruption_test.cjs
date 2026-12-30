@@ -437,3 +437,63 @@ test("live: ordinary jitter still plays, at every tempo", async () => {
     assert.equal(h.heard("triangle", from).length, 1, bpm + " BPM");
   }
 });
+
+// The player's own loop does not depend on the partner's network.
+// Four beats of 400 ms in the first bar, then three empty bars: one round lasts 6.4 seconds.
+function drawBeats(h) { for (const step of [0, 4, 8, 12]) h.ui("steps").children[step].onclick(); }
+function onTheBeat(h, from, least) {
+  assert.equal(h.ui("run-score").getAttribute("aria-pressed"), "true");
+  const due = [], played = h.heard("triangle", from + 1);
+  for (let t = h.anchor; t <= h.now; t += 6400) for (const beat of [0, 400, 800, 1200]) if (t + beat > from && t + beat <= h.now) due.push(t + beat);
+  assert.ok(due.length >= least, due.length + " due");
+  assert.equal(played.length, due.length);
+  played.forEach((t, i) => assert.ok(Math.abs(t - due[i]) <= 1, t + " instead of " + due[i]));
+}
+for (const [what, after] of [
+  ["when the line is lost for good", async h => { await h.lose(); await h.advance(10300); h.state("failed"); await h.advance(8000); }],
+  ["through a loss and the return", async h => { await h.lose(); await h.advance(8300); await h.comeBack(); await h.advance(10000); }],
+  ["when the partner leaves", async h => { await h.advance(3000); h.partnerLeaves(); await h.advance(21000); }]
+]) {
+  for (const guest of [false, true]) test("the own loop plays on in time " + what + (guest ? ", for the guest" : ""), async () => {
+    const h = await jam("bar", 150, guest);
+    drawBeats(h);
+    await h.ui("run-score").onclick();
+    await h.advance(3000);
+    const from = h.now;
+    await after(h);
+    onTheBeat(h, from, 14);
+    h.ui("run-score").onclick();
+    const stopped = h.notes.length;
+    await h.advance(2000);
+    assert.equal(h.notes.length, stopped);
+  });
+}
+for (const guest of [false, true]) {
+  test("the own loop starts on the shared beat while the line is down" + (guest ? ", for the guest" : ""), async () => {
+    const h = await jam("bar", 150, guest);
+    drawBeats(h);
+    await h.advance(2000);
+    await h.lose();
+    await h.advance(9000);
+    const from = h.now;
+    await h.ui("run-score").onclick();
+    await h.advance(1300);
+    h.state("failed");
+    await h.advance(13000);
+    onTheBeat(h, from + 40, 7);
+  });
+}
+test("the shield and leaving the page still silence the own loop", async () => {
+  for (const event of ["echoelShield", "pagehide"]) {
+    const h = await jam("bar", 150);
+    h.ui("steps").children[0].onclick();
+    await h.ui("run-score").onclick();
+    await h.advance(500);
+    h.event(event);
+    await h.settle();
+    assert.equal(h.ui("run-score").getAttribute("aria-pressed"), "false", event);
+    const count = h.notes.length;
+    await h.advance(3000);
+    assert.equal(h.notes.length, count, event);
+  }
+});

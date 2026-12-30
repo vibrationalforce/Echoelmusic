@@ -66,12 +66,14 @@ function studioTogether({ui,audio,enableAudio,link}) {
   }
   function schedule() {
     const ctx = audio(), clock = link();
-    if (ctx?.state!=="running" || (clock.connected && clock.anchor===null)) {
+    if (ctx?.state!=="running") {
       stop();
-      return notice("Playback paused. Check the audio output and link timing.");
+      return notice("Playback paused. Check the audio output.");
     }
+    // The loop belongs to this player. Without the partner it goes on from the last shared beat.
+    if (clock.anchor!==null) localAnchor = clock.anchor;
     const now = performance.now(), stepMs = 15000/tempo();
-    const relative = (now-(clock.connected ? clock.anchor : localAnchor))/stepMs;
+    const relative = (now-localAnchor)/stepMs;
     const current = Math.floor(relative);
     for (let i=0;i<16;i++) steps[i].classList.toggle("playing",current>=0 && current%64===(start()%64)+i);
     // Never replay an old tick when the browser wakes or the offset changes.
@@ -271,7 +273,7 @@ function studioTogether({ui,audio,enableAudio,link}) {
       }
     });
   }
-  function detach() { stop(); peer?.close(); peer = null; setMode("closed"); }
+  function detach(keepLoop) { if (!keepLoop) stop(); peer?.close(); peer = null; setMode("closed"); }
   function download(name,blob) {
     // Embedded Apple browsers can hand a local file to the native Share sheet.
     const appleTouch = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
