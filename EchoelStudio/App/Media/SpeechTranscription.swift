@@ -117,17 +117,23 @@ enum SpeechTranscription {
             return words
         }
         do {
-            try await analyzer.start(inputSequence: inputs)
-            try await read(url, from: start, length: length, format: readFormat) { buffer in
-                if let converter {
-                    guard let converted = convert(buffer, with: converter, to: target) else { return }
-                    feed.yield(AnalyzerInput(buffer: converted))
-                } else {
-                    feed.yield(AnalyzerInput(buffer: buffer))
+            // The analyzer computes in a task of its own, and the file is read long before it is done:
+            // without the handler a cancelled transcription would go on to the end of the part.
+            try await withTaskCancellationHandler {
+                try await analyzer.start(inputSequence: inputs)
+                try await read(url, from: start, length: length, format: readFormat) { buffer in
+                    if let converter {
+                        guard let converted = convert(buffer, with: converter, to: target) else { return }
+                        feed.yield(AnalyzerInput(buffer: converted))
+                    } else {
+                        feed.yield(AnalyzerInput(buffer: buffer))
+                    }
                 }
+                feed.finish()
+                try await analyzer.finalizeAndFinishThroughEndOfInput()
+            } onCancel: {
+                Task { await analyzer.cancelAndFinishNow() }
             }
-            feed.finish()
-            try await analyzer.finalizeAndFinishThroughEndOfInput()
         } catch {
             feed.finish()
             collecting.cancel()
