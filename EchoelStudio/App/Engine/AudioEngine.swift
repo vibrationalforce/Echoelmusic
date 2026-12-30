@@ -2158,8 +2158,10 @@ final class AudioEngine {
         guard let core, ticks.isFinite, samplesPerTick.isFinite, samplesPerTick > 0 else { return }
         let samples = (ticks * samplesPerTick).rounded()
         guard !externalTransportHeld, samples != 0, abs(samples) < 1e12 else { return }
-        // A phase jump is a seek. Close an armed take, and a film, before crossing its timebase.
-        if take != nil || hasRecordingIntent?() == true { clockWillMovePlayhead() } else if isPlaying { onPlayingSongWillBreak?() }
+        // A phase jump is a seek. Close an armed take before crossing its timebase. A film alone ends
+        // only on a jump that shows. A tempo change moves the song by a few milliseconds, that films on.
+        if take != nil || hasRecordingIntent?() == true { clockWillMovePlayhead() } else if isPlaying,
+            abs(samples) / core.sampleRate > PhaseLock.relockThreshold { onPlayingSongWillBreak?() }
         core.jump(bySamples: Int64(samples))
     }
 
