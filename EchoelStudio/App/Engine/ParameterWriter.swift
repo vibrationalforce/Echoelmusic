@@ -55,6 +55,7 @@ final class ParameterWriter {
         // A plugin parameter's value lives in the unit, not the song.
         if address.key.pluginParameter != nil {
             engine.plugins.setPosition(address, to: value)
+            engine.plugins.noteHandMove(address)
             return nil
         }
         guard let command = Command.setParameter(address, to: value) else { return nil }
@@ -106,7 +107,10 @@ final class ParameterWriter {
         case .touch:
             written[address] = nil
         case .value:
-            guard isWriting, engine.isPlaying else { return }
+            guard isWriting, engine.isPlaying else {
+                engine.plugins.noteHandMove(address)
+                return
+            }
             _ = write(address, position)
         case .release:
             written[address] = nil

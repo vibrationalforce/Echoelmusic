@@ -113,7 +113,10 @@ struct SoundPanel: View {
         }
         return EchoelSegments("Instrument", selection: Binding(
             get: { track.instrument.device },
-            set: { try? store.perform(.setInstrumentDevice(track.id, $0)) }
+            set: { device in
+                keepPluginSettings()
+                try? store.perform(.setInstrumentDevice(track.id, device))
+            }
         ), options: devices)
     }
 
@@ -133,12 +136,19 @@ struct SoundPanel: View {
     /// The chosen plugin and the switch to it, as one undo step. One of Echoelmusic's own units
     /// switches the track to that built-in instrument; the app never hosts its own components.
     private func choose(_ component: PluginComponent) {
+        keepPluginSettings()
         if let device = InstrumentDevice(ownComponent: component) {
             try? store.perform(.setInstrumentDevice(track.id, device))
             return
         }
         try? store.perform([.setInstrumentPlugin(track.id, component), .setInstrumentDevice(track.id, .plugin)],
                            title: "Choose Plugin")
+    }
+
+    /// A plug-in is asked for its settings before another instrument takes its place, so Undo
+    /// brings back the sound that played.
+    private func keepPluginSettings() {
+        engine.plugins.keepSettings(of: [.instrument(track.id)], in: store)
     }
 
     @ViewBuilder private var pluginStatus: some View {

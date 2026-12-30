@@ -138,6 +138,8 @@ struct MixAnalysisView: View {
             }
             ForEach(Array(suggestion.notes.enumerated()), id: \.offset) { _, note in NoteText(note) }
             Button("Apply to Master") {
+                // The replaced effects are asked first, so Undo brings back the sound that played.
+                engine.plugins.keepSettings(of: store.project.masterInserts.map { .insert($0.id) }, in: store)
                 applied = documents.apply(suggestion, measuredOn: song)
             }
             .buttonStyle(EchoelRowButtonStyle())

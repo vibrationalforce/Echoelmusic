@@ -625,11 +625,11 @@ struct TransportBar: View {
                 .accessibilityHint("Choose a task in EchoelAI.")
                 .accessibilityIdentifier("studio.echoelAI")
 
-            Button { store.undo() } label: { Image(systemName: "arrow.uturn.backward") }
+            Button { engine.undo(in: store) } label: { Image(systemName: "arrow.uturn.backward") }
                 .buttonStyle(BarQuietStyle())
                 .shortcut(.undo)
                 .disabled(!store.canUndo)
-                .accessibilityLabel(store.undoTitle.map { "Undo \($0)" } ?? "Undo")
+                .accessibilityLabel(engine.plugins.handMoved.isEmpty ? store.undoTitle.map { "Undo \($0)" } ?? "Undo" : "Undo Plugin Settings")
 
             Button { store.redo() } label: { Image(systemName: "arrow.uturn.forward") }
                 .buttonStyle(BarQuietStyle())

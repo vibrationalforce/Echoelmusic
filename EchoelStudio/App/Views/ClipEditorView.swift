@@ -141,10 +141,10 @@ struct ClipEditorView: View {
         // Undo and Redo in the editor itself (audit A3 #1): before, a wrong drag here was
         // undone only after closing the editor.
         ToolbarItem(placement: .topBarLeading) {
-            Button { store.undo() } label: { Image(systemName: "arrow.uturn.backward") }
+            Button { engine.undo(in: store) } label: { Image(systemName: "arrow.uturn.backward") }
                 .shortcut(.undo)
                 .disabled(!store.canUndo)
-                .accessibilityLabel(store.undoTitle.map { "Undo \($0)" } ?? "Undo")
+                .accessibilityLabel(engine.plugins.handMoved.isEmpty ? store.undoTitle.map { "Undo \($0)" } ?? "Undo" : "Undo Plugin Settings")
         }
         ToolbarItem(placement: .topBarLeading) {
             Button { store.redo() } label: { Image(systemName: "arrow.uturn.forward") }

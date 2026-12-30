@@ -8,7 +8,8 @@ import UIKit
 /// own (one presentation slot, law 7). It is drawn the full width of the page at the unit's
 /// preferred height, or at the unit's full size where that fits and is larger; Full Size raises the
 /// height ceiling in place, never into a second sheet. A unit without an interface of
-/// its own shows value fields. Closing the page saves the settings in the song as one step.
+/// its own shows value fields. Closing the page saves the settings in the song as one step, or
+/// without one while Redo still holds something: a new step would empty it.
 struct PluginInterfaceSection: View {
     @Environment(ProjectStore.self) private var store
     @Environment(AudioEngine.self) private var engine
@@ -102,8 +103,13 @@ struct PluginInterfaceSection: View {
             }
     }
 
+    /// A take that Undo took back lives only in Redo. Closing a page is no reason to lose it.
     private func storeSettings() {
-        engine.plugins.store(into: store, only: slot, title: "Plugin Settings")
+        if store.canRedo {
+            engine.plugins.store(into: store, only: slot)
+        } else {
+            engine.plugins.keepSettings(of: [slot], in: store)
+        }
     }
 }
 

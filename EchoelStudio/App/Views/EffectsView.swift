@@ -316,6 +316,7 @@ struct EffectsView: View {
     // MARK: - The commands of this chain's owner
 
     private func apply(_ chain: VocalChain, to id: TrackID) {
+        engine.plugins.keepSettings(of: (store.project.track(id)?.inserts ?? []).map { PluginHost.Slot.insert($0.id) }, in: store)
         guard let track = store.project.track(id) else { return }
         if (try? store.perform(chain.commands(for: track), title: VocalChain.actionTitle)) != nil { selected = nil }
     }
@@ -348,6 +349,8 @@ struct EffectsView: View {
     }
 
     private func perform(remove id: InsertID) {
+        // The unit is asked while it is still there, so Undo brings back the sound that played.
+        engine.plugins.keepSettings(of: [.insert(id)], in: store)
         switch owner {
         case .track(let track): try? store.perform(.removeInsert(track: track, id))
         case .master: try? store.perform(.removeMasterInsert(id))

@@ -111,6 +111,10 @@ final class PluginHost {
     /// page (`PluginSaveProblem`); absent once a capture reads them again. Written only when the
     /// sentence changes, so a capture on every save moves nothing a view observes.
     private(set) var saveProblems: [Slot: String] = [:]
+    /// The units a hand moved since the song last took their settings in: a knob in the unit's own
+    /// interface, a value field or a mapped controller. The song does not know of it yet, so Undo
+    /// asks here first. Changed only by the first move and by a capture, never at a frame rate.
+    private(set) var handMoved: Set<Slot> = []
     @ObservationIgnored private var requestCount = 0
     /// The catalog scan in flight: a newer one replaces it, so an older scan that ends later never
     /// writes over a newer list (the registrations can change several times in a row).
@@ -515,6 +519,7 @@ final class PluginHost {
                               watch: watch(unit, slot: slot, number: number),
                               tree: tree, observation: observation, number: number)
         syncedState[slot] = state
+        if handMoved.contains(slot) { handMoved.remove(slot) }
         problems[slot] = nil
         if reloads.isPending(slot) {
             reloads.loaded(slot)
@@ -671,16 +676,18 @@ final class PluginHost {
         }
     }
 
+    private func slot(of address: ParameterAddress) -> Slot? {
+        switch (address.owner, address.key.pluginParameter?.unit) {
+        case (.track(let track), .instrument): .instrument(track)
+        case (.track, .insert(let insert)), (.master, .insert(let insert)): .insert(insert)
+        default: nil
+        }
+    }
+
     /// The loaded parameter a plugin address names, and the observer to set it as.
     private func loadedParameter(_ address: ParameterAddress) -> (AUParameter, AUParameterObserverToken?)? {
-        guard let plugin = address.key.pluginParameter else { return nil }
-        let slot: Slot
-        switch (address.owner, plugin.unit) {
-        case (.track(let track), .instrument): slot = .instrument(track)
-        case (.track, .insert(let insert)), (.master, .insert(let insert)): slot = .insert(insert)
-        default: return nil
-        }
-        guard let entry = loaded[slot], let parameter = entry.unit.parameterTree?.parameter(withAddress: plugin.address),
+        guard let plugin = address.key.pluginParameter, let slot = slot(of: address),
+              let entry = loaded[slot], let parameter = entry.unit.parameterTree?.parameter(withAddress: plugin.address),
               parameter.maxValue > parameter.minValue else { return nil }
         return (parameter, entry.observer)
     }
@@ -964,7 +971,10 @@ final class PluginHost {
     func store(into store: ProjectStore, only: Slot? = nil, title: String? = nil) -> Bool {
         let commands = captureCommands(for: store.project, only: only)
         defer { capturedState = [:] }
-        guard !commands.isEmpty else { return true }
+        guard !commands.isEmpty else {
+            settled(only)
+            return true
+        }
         do {
             if let title { try store.perform(commands, title: title) } else { try store.absorb(commands) }
         } catch {
@@ -976,7 +986,36 @@ final class PluginHost {
             return false
         }
         for (slot, data) in capturedState { syncedState[slot] = data }
+        settled(only)
         return true
+    }
+
+    /// The song holds what the units just read play: nothing of a hand is open there any more.
+    private func settled(_ only: Slot?) {
+        let open = handMoved.filter { slot in
+            (only != nil && only != slot) || captureResults[slot]?.wasRead != true
+        }
+        if open != handMoved { handMoved = open }
+    }
+
+    /// A hand moved the unit parameter `address`, and the move went to the unit, not into a lane.
+    func noteHandMove(_ address: ParameterAddress) {
+        guard let slot = slot(of: address), loaded[slot] != nil, !handMoved.contains(slot) else { return }
+        handMoved.insert(slot)
+    }
+
+    /// What the units in `slots` play goes into the song before a step drops or replaces them, and
+    /// before Undo: taken afterwards, the unit is gone, or its step lies on top of the wrong one.
+    /// A step of its own where a hand moved something or the song knew other settings; what a unit
+    /// started with, untouched, goes in without one. False when the song refused some.
+    @discardableResult
+    func keepSettings(of slots: [Slot], in songStore: ProjectStore) -> Bool {
+        var kept = true
+        for slot in slots where loaded[slot] != nil {
+            let edited = handMoved.contains(slot) || syncedState[slot] != nil
+            kept = store(into: songStore, only: slot, title: edited ? "Plugin Settings" : nil) && kept
+        }
+        return kept
     }
 
     private func setSaveProblem(_ text: String?, for slot: Slot) {
