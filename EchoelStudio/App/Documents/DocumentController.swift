@@ -1411,7 +1411,7 @@ final class DocumentController {
     /// The same 48 kHz pre-master stems supply the discrete ADM objects and the IAMF soundfield.
     /// Each pass gets fresh plugin instances. Only a complete file is handed to the Share sheet.
     func exportImmersive(_ format: ImmersiveFormat, plugins: PluginHost,
-                         rotation: FirstOrderRotation = .identity) async -> URL? {
+                         rotation: FirstOrderRotation = .identity, stereoObjectTracks: Set<TrackID> = []) async -> URL? {
         guard !isExporting else { return nil }
         isExporting = true
         defer {
@@ -1429,14 +1429,24 @@ final class DocumentController {
         let project = store.project
         let buffers = samples
         let unread = Self.unreadMedia(in: project, buffers: buffers, notLoaded: unfitMedia)
-        guard let plan = ADMExport.plan(for: project, samples: buffers) else {
+        let selectedPlan: ADMExport.Plan?
+        do {
+            selectedPlan = try ADMExport.plan(for: project, samples: buffers,
+                                              stereoObjectTracks: format == .adm ? stereoObjectTracks : [])
+        } catch {
+            lastExportIsNews = false
+            lastError = "The selected stereo object is not heard in the master mix. Unmute it, add playable audio, or route it to the master before exporting."
+            return nil
+        }
+        guard let plan = selectedPlan else {
             lastExportIsNews = false
             lastError = unread.isEmpty
                 ? "No track that plays is heard in the mix: unmute one to export it."
                 : Self.nothingToExport(audio: unread)
             return nil
         }
-        let name = ProjectLibrary.safeFileName(for: "\(songName) (\(format.rawValue))")
+        let label = plan.hasStereoObjects ? "ADM Stereo Objects" : format.rawValue
+        let name = ProjectLibrary.safeFileName(for: "\(songName) (\(label))")
         let exports = FileManager.default.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
         // One share keeps its own immutable file even if the same song is exported again.
         let delivery = exports.appendingPathComponent(UUID().uuidString, isDirectory: true)

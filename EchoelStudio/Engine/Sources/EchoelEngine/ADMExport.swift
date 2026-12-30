@@ -6,8 +6,9 @@ import Foundation
 /// Export ADM BWF: the song as a Broadcast Wave file with ADM metadata (ITU-R BS.2076-2 in the
 /// `axml` chunk, the channel table of ITU-R BS.2088-1 in `chna`), for an immersive renderer or a
 /// DAW that imports ADM. Every track that plays into the master is one audio object on its own
-/// channel — the track's stem without its pan, downmixed to mono — placed where ADM-OSC places it
-/// (`ADMObject.track`); the returns, and the tracks that play to an interface output of their own,
+/// channel by default — the track's stem without its pan, downmixed to mono. An explicitly
+/// selected track can keep its two stem channels as separate L/R objects, placed by their
+/// authored paths or pans (`ADMObject.track`); the returns, and the tracks that play to an interface output of their own,
 /// are one stereo bed as the mix hears them. Rendered offline through the same engine as every
 /// export, one stem at a time, so the same song gives the same file, bit for bit.
 ///
@@ -17,6 +18,7 @@ public enum ADMExport {
     public enum ExportError: Error, Equatable {
         /// `assemble` was given a different number of scratch files than the plan has parts.
         case partFilesMismatch
+        case invalidStereoObjectSelection, layoutMismatch, incompleteStereoStem
     }
 
     /// What goes where: each stem, and whether it is an object or part of the bed.
@@ -31,6 +33,8 @@ public enum ADMExport {
             public let track: TrackID
             public let name: String
             public let role: Role
+            /// The extra right-channel object, appended after all original object indices.
+            public let rightObject: Int?
         }
 
         /// In song order.
@@ -43,6 +47,7 @@ public enum ADMExport {
 
         public var hasBed: Bool { parts.contains { $0.role == .bed } }
         public var objects: [Part] { parts.filter { if case .object = $0.role { return true } else { return false } } }
+        public var hasStereoObjects: Bool { parts.contains { $0.rightObject != nil } }
 
         /// The song to render `part` from.
         public func project(for part: Part) -> Project {
@@ -52,6 +57,21 @@ public enum ADMExport {
 
     /// The plan for `project`: every stem the mix hears (`OfflineRender.stems`), nil when there is none.
     public static func plan(for project: Project, samples: [MediaID: SampleBuffer] = [:]) -> Plan? {
+        makePlan(for: project, samples: samples, stereoObjectTracks: [])
+    }
+
+    /// Separate destination policy for a deliberate L/R export. An excluded, silent or stale
+    /// choice fails instead of silently turning into a legacy mono-object export.
+    public static func plan(for project: Project, samples: [MediaID: SampleBuffer] = [:],
+                            stereoObjectTracks: Set<TrackID>) throws -> Plan? {
+        let plan = makePlan(for: project, samples: samples, stereoObjectTracks: stereoObjectTracks)
+        let represented = Set(plan?.parts.filter { $0.rightObject != nil }.map(\.track) ?? [])
+        guard represented == stereoObjectTracks else { throw ExportError.invalidStereoObjectSelection }
+        return plan
+    }
+
+    private static func makePlan(for project: Project, samples: [MediaID: SampleBuffer],
+                                 stereoObjectTracks: Set<TrackID>) -> Plan? {
         let stems = OfflineRender.stems(of: project, samples: samples)
         guard !stems.isEmpty else { return nil }
         var objectSong = project
@@ -67,14 +87,20 @@ public enum ADMExport {
                 // A route on the pan (the song clock's `lfo.1` moves an export) would pan the
                 // object's samples while its metadata stands still: the place is metadata only.
                 objectSong.modRoutes.removeAll { $0.target == .pan(track.id) }
-                parts.append(Plan.Part(track: track.id, name: track.name, role: .object(objectCount)))
+                parts.append(Plan.Part(track: track.id, name: track.name, role: .object(objectCount), rightObject: nil))
                 objectCount += 1
             } else {
-                parts.append(Plan.Part(track: track.id, name: track.name, role: .bed))
+                parts.append(Plan.Part(track: track.id, name: track.name, role: .bed, rightObject: nil))
             }
         }
         guard !parts.isEmpty else { return nil }
-        return Plan(parts: parts, objectSong: objectSong, song: project)
+        var next = objectCount
+        let assigned = parts.map { part -> Plan.Part in
+            guard case .object = part.role, stereoObjectTracks.contains(part.track) else { return part }
+            defer { next += 1 }
+            return Plan.Part(track: part.track, name: part.name, role: part.role, rightObject: next)
+        }
+        return Plan(parts: assigned, objectSong: objectSong, song: project)
     }
 
     /// The file's metadata for `plan` rendered to `frameCount` frames at `sampleRate`: each
@@ -83,7 +109,7 @@ public enum ADMExport {
         let duration = ADMBWF.duration(frames: frameCount, sampleRate: sampleRate)
         let tempoMap = PlaybackPlan(compiling: plan.song).tempoMap
         let recordings = MixModulation.Recordings(plan.song)
-        let objects = plan.objects.map { part -> ADMBWF.Object in
+        let baseObjects = plan.objects.map { part -> ADMBWF.Object in
             let track = plan.song.track(part.track)
             if let object = track?.spatialObject {
                 var lanes: [SpatialAxis: AutomationLane] = [:]
@@ -118,8 +144,29 @@ public enum ADMExport {
             }
             return ADMBWF.Object(name: part.name, blocks: blocks)
         }
+        var objects = baseObjects
+        for part in plan.objects where part.rightObject != nil {
+            guard case .object(let index) = part.role else { continue }
+            let base = baseObjects[index]
+            // Keep the original object's allocation, including its authored ADM-OSC ID, on L.
+            // Only append R after every original object, in the same assignment order as the PCM.
+            objects[index] = ADMBWF.Object(name: base.name + " L", blocks: stereoBlocks(base.blocks, left: true),
+                                           number: base.number)
+            objects.append(ADMBWF.Object(name: base.name + " R", blocks: stereoBlocks(base.blocks, left: false)))
+        }
         return ADMBWF.Layout(title: title, hasBed: plan.hasBed, objects: objects, sampleRate: sampleRate,
                              duration: duration)
+    }
+
+    private static func stereoBlocks(_ blocks: [ADMBWF.Block], left: Bool) -> [ADMBWF.Block] {
+        blocks.map { block in
+            // Authored center stays exact. Narrow symmetrically at the rear seam instead of
+            // wrapping one side across ±180° and inventing a long interpolation across the room.
+            let halfSpread = min(Float(15), max(0, 180 - abs(block.azimuth)))
+            return ADMBWF.Block(start: block.start, duration: block.duration,
+                                azimuth: block.azimuth + (left ? halfSpread : -halfSpread),
+                                elevation: block.elevation, distance: block.distance, jumps: block.jumps)
+        }
     }
 
     /// Renders `part` alone at `frameCount` frames into `url` as raw interleaved stereo 32-bit
@@ -147,14 +194,26 @@ public enum ADMExport {
     }
 
     /// The ADM BWF of `plan`: the parts' scratch files (`partFiles`, in the plan's order) read back
-    /// together a block at a time — each object's two sides summed into its channel at the level a
-    /// centred stereo pan gave them, the bed's parts added into its two channels in song order —
+    /// together a block at a time. Legacy objects sum their source sides; opted-in objects keep
+    /// the two centered-stem sides separately. Bed parts add into its two channels in song order,
     /// and written in 24-bit with the `chna` and `axml` of `layout`.
     public static func assemble(_ plan: Plan, layout: ADMBWF.Layout, partFiles: [URL], frameCount: Int,
                                 to url: URL, blockFrames: Int = 8_192) throws {
         guard partFiles.count == plan.parts.count else { throw ExportError.partFilesMismatch }
+        let objectParts = plan.objects
+        let pairs = objectParts.compactMap(\.rightObject)
+        guard layout.hasBed == plan.hasBed, layout.objects.count == objectParts.count + pairs.count,
+              pairs == Array(objectParts.count..<layout.objects.count) else { throw ExportError.layoutMismatch }
         let readers = try partFiles.map { try FileHandle(forReadingFrom: $0) }
         defer { for reader in readers { try? reader.close() } }
+        if plan.hasStereoObjects {
+            guard frameCount > 0, let frames = UInt64(exactly: frameCount), frames <= UInt64.max / 8
+            else { throw ExportError.incompleteStereoStem }
+            for reader in readers {
+                guard try reader.seekToEnd() == frames * 8 else { throw ExportError.incompleteStereoStem }
+                try reader.seek(toOffset: 0)
+            }
+        }
         let channels = layout.channelCount
         let writer = try BW64Writer(url: url, sampleRate: layout.sampleRate, channels: channels,
                                     chna: ADMBWF.chna(layout), axml: ADMBWF.axml(layout))
@@ -168,6 +227,7 @@ public enum ADMExport {
             for index in 0..<(count * channels) { mixed[index] = 0 }
             for (part, reader) in zip(plan.parts, readers) {
                 let data = try reader.read(upToCount: count * 8) ?? Data()
+                if plan.hasStereoObjects, data.count != count * 8 { throw ExportError.incompleteStereoStem }
                 let frames = Swift.min(count, data.count / 8)
                 data.withUnsafeBytes { raw in
                     for frame in 0..<frames {
@@ -179,7 +239,13 @@ public enum ADMExport {
                             mixed[row] += left
                             mixed[row + 1] += right
                         case .object(let index):
-                            mixed[row + layout.channel(ofObject: index) - 1] = (left + right) * downmix
+                            let target = row + layout.channel(ofObject: index) - 1
+                            if let rightObject = part.rightObject {
+                                mixed[target] = left
+                                mixed[row + layout.channel(ofObject: rightObject) - 1] = right
+                            } else {
+                                mixed[target] = (left + right) * downmix
+                            }
                         }
                     }
                 }
@@ -194,8 +260,9 @@ public enum ADMExport {
     /// into `url`. Nil when nothing plays. The scratch files are removed whatever happens.
     @discardableResult
     public static func export(_ project: Project, title: String, sampleRate: Double = 48_000,
-                              samples: [MediaID: SampleBuffer] = [:], scratch: URL, to url: URL) throws -> ADMBWF.Layout? {
-        guard let plan = plan(for: project, samples: samples) else { return nil }
+                              samples: [MediaID: SampleBuffer] = [:], stereoObjectTracks: Set<TrackID> = [],
+                              scratch: URL, to url: URL) throws -> ADMBWF.Layout? {
+        guard let plan = try plan(for: project, samples: samples, stereoObjectTracks: stereoObjectTracks) else { return nil }
         let frames = OfflineRender.render(project, sampleRate: sampleRate, samples: samples) { _, _, _ in }.frameCount
         guard frames > 0 else { return nil }
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)

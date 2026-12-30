@@ -1734,6 +1734,26 @@ struct SongMenu: View {
                 }
                 .disabled(documents.isExporting || !store.project.arrangementHasSound)
             }
+            let stereoCandidates = store.project.tracks.filter { $0.kind == .audio && $0.output == nil }
+            if !stereoCandidates.isEmpty {
+                Menu("Export ADM with L/R Objects…", systemImage: "speaker.wave.2") {
+                    Text("Choose one audio track to keep its left and right channels separate.")
+                    ForEach(stereoCandidates, id: \.id) { track in
+                        let index = store.project.tracks.firstIndex { $0.id == track.id } ?? 0
+                        Button("\(index + 1). \(track.name)") {
+                            Task {
+                                let standing = TransportBar.notices(engine.notice, engine.plugins.notice)
+                                if let url = await documents.exportImmersive(.adm, plugins: engine.plugins,
+                                                                             stereoObjectTracks: [track.id]) {
+                                    if TransportBar.notices(engine.notice, engine.plugins.notice) == standing { engine.clearNotices() }
+                                    router.share(url)
+                                }
+                            }
+                        }
+                    }
+                }
+                .disabled(documents.isExporting || !store.project.arrangementHasSound)
+            }
             // The arrangement's video and audio regions as an edit decision list with the
             // files beside it, for DaVinci Resolve and any editor (PRO-W1).
             Menu("Export EDL for Resolve", systemImage: "list.and.film") {

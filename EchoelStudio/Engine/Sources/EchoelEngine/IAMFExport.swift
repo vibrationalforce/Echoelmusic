@@ -13,7 +13,8 @@ public enum IAMFExport {
     @discardableResult
     public static func assemble(_ plan: ADMExport.Plan, title: String, partFiles: [URL],
                                 frameCount: Int, rotation: FirstOrderRotation = .identity, to url: URL) throws -> Float {
-        guard frameCount > 0, !plan.parts.isEmpty, plan.parts.count == partFiles.count else {
+        guard frameCount > 0, !plan.parts.isEmpty, !plan.hasStereoObjects,
+              plan.parts.count == partFiles.count else {
             throw ExportError.invalidScene
         }
         let fm = FileManager.default
