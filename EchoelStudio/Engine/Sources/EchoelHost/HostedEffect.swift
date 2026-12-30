@@ -73,6 +73,8 @@ public final class HostedEffect: HostedProcessor, @unchecked Sendable {
     private var inRight: UnsafeMutablePointer<Float>?
     private var sampleTime: Double = 0
     private var pullInput: AURenderPullInputBlock?
+    /// Render thread only, like `process`: a bypassed insert's effect stays loaded and stands still.
+    public var hasPlayed: Bool { sampleTime > 0 }
     /// Blocks the effect refused: written on the render thread, read from any.
     private let failures = Atomic<Int>(0)
     public var renderFailures: Int { failures.load(ordering: .relaxed) }

@@ -697,7 +697,10 @@ public final class EngineCore: @unchecked Sendable {
         // plays has at the same place and delay is handed on, so it plays on through the swap.
         // With the snapshot before, so a wait that changes while the song plays crosses over.
         let last = published.last
-        let box = SnapshotBox(limited, lines: CompensationLines(limited, reusing: last?.lines, after: last?.snapshot))
+        let lines = CompensationLines(limited, reusing: last?.lines, after: last?.snapshot)
+        // An insert that leaves or is replaced goes on hearing its key while it crosses over.
+        let leaving = Set(lines.switches.flatMap(\.possibleOld))
+        let box = SnapshotBox(last.map { limited.keepingKeys(of: leaving, from: $0.snapshot) } ?? limited, lines: lines)
         published.append(box)
         midiTimes?.record(box.snapshot)
         pending.store(Unmanaged.passUnretained(box).toOpaque(), ordering: .releasing)
@@ -1412,6 +1415,8 @@ public final class EngineCore: @unchecked Sendable {
         if changed || remapped || nudgedBy != 0 || stopping { room = Int(Self.regionFadeFrames) }
         if playing, movedFrom != nil || anySwapped { room = Int(Self.moveFadeFrames) }
         frames = chunkFrames(frames, playing: playing, room: room)
+        // A chain that changed its order turns over in the glide's middle, between two chunks.
+        if let middle = crossover.middle, middle < frames, current?.lines.turns ?? false { frames = middle }
         meterFall = MeterBank.fall(frames: frames, sampleRate: sampleRate)
         for c in 0..<outputCount { outputs[c].update(repeating: 0, count: frames) }
         clickLeft.update(repeating: 0, count: frames)
@@ -2287,8 +2292,8 @@ public final class EngineCore: @unchecked Sendable {
         }
     }
 
-    /// A chain of inserts on a pair: as it is, or — while a latent insert arrives, leaves or is
-    /// replaced and the crossover runs — its program, whose slots cross over (`ChainStep`).
+    /// A chain of inserts on a pair: as it is, or — while an insert arrives, leaves, is replaced or
+    /// changes its place and the crossover runs — its program, whose slots cross over (`ChainStep`).
     private func runChain(_ inserts: [any HostedProcessor], _ program: [ChainStep]?, frames: Int,
                           left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>) {
         guard let program, !crossover.isIdle else {
@@ -3249,6 +3254,12 @@ public final class EngineCore: @unchecked Sendable {
             guard let value = automation.value(at: tick) else { continue }
             if unitAutomationPrimed, automation.value(at: unitAutomationTick) == value { continue }
             automation.unit.schedule(address: automation.address, value: value, offset: offset, ramp: ramp)
+            // The one it replaces is what is heard while the crossover holds.
+            if !crossover.isIdle, let lines = current?.lines {
+                for change in lines.switches {
+                    change.moveOld(beside: automation.unit, address: automation.address, value: value, offset: offset, ramp: ramp)
+                }
+            }
         }
         unitAutomationTick = tick
         unitAutomationPrimed = true

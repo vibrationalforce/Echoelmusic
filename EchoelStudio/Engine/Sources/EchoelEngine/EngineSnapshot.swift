@@ -235,7 +235,8 @@ public struct EngineSnapshot: Sendable {
         /// Sorted by `startSample`. Overlapping regions both sound.
         public let regions: [Region]
         public let inserts: [any HostedProcessor]
-        /// Those of `inserts` that hear another track (`KeyTap`).
+        /// Those of `inserts` that hear another track (`KeyTap`), and those that did and still cross
+        /// over (`keepingKeys`).
         public var keyed: [KeyTap] = []
         public internal(set) var sends: [SendTap]
         public let output: Int
@@ -594,6 +595,30 @@ public struct EngineSnapshot: Sendable {
         }
         compensation = Self.compensate(lanes: compiled, audioLanes: audioLanes, returns: returns, master: masterChain,
                                        feeds: topology)
+    }
+
+    /// This snapshot with the keys that inserts of `earlier` heard, for `units`: the ones no chain
+    /// here holds any more and the crossover still plays (`PathSwitch.possibleOld`). Each goes on
+    /// hearing its track, as long as that track keeps its slot; once the crossover is over nothing
+    /// plays them, and a key handed to them is heard by no one. Main thread.
+    func keepingKeys(of units: Set<ObjectIdentifier>, from earlier: EngineSnapshot) -> EngineSnapshot {
+        guard !units.isEmpty, !earlier.keySlots.isEmpty else { return self }
+        let kept = { (heard: [KeyTap]?, chain: [any HostedProcessor]) -> [KeyTap] in
+            (heard ?? []).filter { (tap: KeyTap) -> Bool in
+                guard units.contains(ObjectIdentifier(tap.effect)), !chain.contains(where: { $0 === tap.effect }),
+                      let source = earlier.lanes.first(where: { $0.slot == tap.slot })?.track else { return false }
+                return lanes.contains { $0.slot == tap.slot && $0.track == source }
+            }
+        }
+        var copy = self
+        for (index, lane) in lanes.enumerated() {
+            copy.lanes[index].keyed += kept(earlier.lanes.first { $0.track == lane.track }?.keyed, lane.inserts)
+        }
+        for (index, lane) in audioLanes.enumerated() {
+            copy.audioLanes[index].keyed += kept(earlier.audioLanes.first { $0.track == lane.track }?.keyed, lane.inserts)
+        }
+        copy.keySlots = Set((copy.lanes.flatMap(\.keyed) + copy.audioLanes.flatMap(\.keyed)).map(\.slot)).sorted()
+        return copy
     }
 
     /// This snapshot without lanes whose slot is outside `0..<capacity` and without return

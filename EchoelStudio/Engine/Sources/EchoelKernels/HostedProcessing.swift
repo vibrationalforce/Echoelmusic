@@ -113,6 +113,9 @@ public protocol HostedProcessor: ParameterScheduling {
     func hear(keyLeft: UnsafePointer<Float>?, keyRight: UnsafePointer<Float>?)
     /// Replaces `frames` of the bus with the effect's output.
     func process(frames: Int, left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>)
+    /// Whether it has played a block since it was made. Render thread: a new insert is held behind the
+    /// old sound until it has settled, one that comes back from bypass is not (`PathSwitch.arm`).
+    var hasPlayed: Bool { get }
     /// The blocks the effect refused to process since it was made (see `HostedInstrument`).
     var renderFailures: Int { get }
     /// How many frames the effect's output sits behind its input (`AUAudioUnit.latency` at
@@ -152,6 +155,8 @@ extension HostedProcessor {
     public func follow(key: SongKey) {}
     /// Only Echoel's Compressor and Squish hear a key; every other unit hears itself.
     public func hear(keyLeft: UnsafePointer<Float>?, keyRight: UnsafePointer<Float>?) {}
+    /// A unit that does not say is held like a new one.
+    public var hasPlayed: Bool { false }
     public var renderFailures: Int { 0 }
     public var latencyFrames: Int { 0 }
     /// Only Echoel's Envelope Follower reads a level.
