@@ -16,6 +16,18 @@ Open the file in a browser with Web Audio. Some browsers require an HTTPS origin
 4. Sharing a microphone is optional. The browser sends live audio using its negotiated codec, including when both peers are on Wi-Fi. Stopping the mic, losing capture or closing the link stops automatic sampling. In Studio, recording, monitoring, streaming or screen capture blocks the view and ends sharing. No automatic microphone restart.
 5. For a common sketch, both players agree to share notes. Each gets two tracks of four bars. Review conflicts and keep a note, chord or rest. Save both revisions before disconnecting. A revision has no audio. Loading and offering a WAV is a separate choice, as is accepting it. Editing that lane or changing tempo invalidates the render.
 
+## When the link drops
+
+A browser needs a few seconds to notice a lost line. The page then shows **Link interrupted**.
+
+- Your pads sound here only. What you play meanwhile is not sent later.
+- A partner’s strike that had already arrived still sounds in its place one bar later. A strike that comes too late is skipped.
+- Your own loop plays on from the last shared beat, and you can start it. It follows the shared clock again when the link is back.
+- A microphone that is on stays on, and your partner hears it again after the return. The page says so both times. Tap **Share microphone** again to turn it off.
+- A microphone request that is still open is void. A late permission opens nothing.
+
+When the browser gives up on the line, the connection and the microphone end and the loop plays on. A new link needs fresh codes. **End connection**, a shielded view and hiding the page with an open microphone stop the loop as well.
+
 ## Audio and timing
 
 The controller runs outside the audio callback, once a second during microphone sharing. It reads outgoing stream feedback, recent changes in path RTT, available capacity and queue pressure. It never uses incoming microphone jitter to infer outgoing loss. Local audio and the project have no dependency on the bitrate controller. A busy link slows reliable file chunks without delaying pad events on purpose. Notes and audio use separate channels.
