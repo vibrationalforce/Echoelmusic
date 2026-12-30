@@ -82,7 +82,7 @@ async function jam(mode = "bar", bpm = 150, guest = false) {
     createOscillator() {
       const note = {node: null, type: "", start: Infinity, end: Infinity};
       const node = {context: this, frequency: {}, connect: target => target, disconnect() {},
-        start(when) { note.start = Math.round(when * 1000) + behind; note.type = node.type; notes.push(note); },
+        start(when, place = 0) { note.start = Math.round(when * 1000) + behind; note.from = Math.round(place * 1000); note.type = node.type; notes.push(note); },
         stop(when) {
           note.end = Math.min(note.end, when === undefined ? time : Math.round(when * 1000) + behind);
           at(Math.max(0, note.end - time), () => { if (note.end <= time) node.onended?.(); });
@@ -952,6 +952,28 @@ test("a render that loops sounds once at a time, also when the partner's clock h
     assert.ok(rounds.length >= 5, rounds.length + " rounds");
     assert.equal((rounds.at(-1).start - h.anchor - jump) % 6400, 0);
     rounds.slice(1).forEach((round, i) => assert.ok(rounds[i].end <= round.start, i + " overlaps"));
+  }
+});
+test("a render takes up the new count at once, at its own place, instead of falling silent for a round", async () => {
+  for (const jump of [130, -130, 270, 3000]) {
+    const h = await jam("bar", 150, true);
+    await choose(h, 48000 * 6.4)();
+    await h.ui("run-score").onclick();
+    await h.advance(7000);
+    await h.lose();
+    h.sleep(jump);
+    await h.comeBack();
+    const back = h.now;
+    await h.advance(20000);
+    const parts = h.notes.filter(n => n.type === "render" && n.end > n.start && n.end > back && n.start <= h.now);
+    parts.slice(1).forEach((part, i) => {
+      const gap = part.start - parts[i].end;
+      // What is planned ahead and one step, at most.
+      assert.ok(gap >= 0 && gap <= 225, jump + ": " + gap + " ms without a sound");
+    });
+    // Every part plays what belongs there: its start less its place in the file is the first beat of a round.
+    for (const part of parts.slice(1))
+      assert.ok(Math.abs((((part.start - part.from - h.anchor - jump) % 6400) + 9600) % 6400 - 3200) <= 1, jump + ": " + part.start);
   }
 });
 test("a render survives the loss, and a loop started without the partner begins it with bar 1", async () => {

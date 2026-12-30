@@ -13,7 +13,7 @@ function studioTogether({ui,audio,enableAudio,link}) {
   const tempo = () => Number(ui("tempo").value);
   const validTempo = n => Number.isInteger(n) && n>=40 && n<=240;
   let state = JamScore.empty(), peer = null, mode = "closed", version = 0;
-  let bouncing = false, playing = false, timer, last = -1, localAnchor, request = 0;
+  let bouncing = false, playing = false, timer, last = -1, rejoin = false, localAnchor, request = 0;
   const voices = new Set(), steps = [];
   const signature = t => JamScore.conflicts(state).some(i => Math.floor(i/64)===t) ? null :
     JSON.stringify([tempo(),JamScore.lane(state,t)]);
@@ -38,7 +38,7 @@ function studioTogether({ui,audio,enableAudio,link}) {
     for (const b of steps) b.classList.remove("playing");
   }
 
-  function playNode(node,at,duration,level) {
+  function playNode(node,at,duration,level,from = 0) {
     const ctx = node.context, gain = ctx.createGain(), end = at+duration;
     const fade = Math.min(0.005,duration/3);
     gain.gain.setValueAtTime(0,at);
@@ -48,7 +48,7 @@ function studioTogether({ui,audio,enableAudio,link}) {
     node.connect(gain).connect(ctx.destination);
     if (ctx === audio()) voices.add(node);
     node.onended = () => { voices.delete(node); node.disconnect(); gain.disconnect(); };
-    node.start(at);
+    node.start(at,from);
     node.stop(end);
   }
   function chord(notes,t,at,length,ctx=audio()) {
@@ -60,10 +60,11 @@ function studioTogether({ui,audio,enableAudio,link}) {
       playNode(osc,at,length,0.085/Math.sqrt(notes.length));
     }
   }
-  function playRender(ctx,buffer,at,seconds) {
+  function playRender(ctx,buffer,at,seconds,from = 0) {
+    if (from >= buffer.duration) return;
     const src = ctx.createBufferSource();
     src.buffer = buffer;
-    playNode(src,at,Math.min(buffer.duration,seconds),0.38);
+    playNode(src,at,Math.min(buffer.duration-from,seconds),0.38,from);
   }
   function schedule() {
     const ctx = audio(), clock = link();
@@ -75,9 +76,10 @@ function studioTogether({ui,audio,enableAudio,link}) {
     const now = performance.now(), stepMs = 15000/tempo();
     if (clock.anchor!==null) {
       // A device that slept counts the steps from elsewhere. Carry the last one over, or the loop
-      // stays silent until the new count has caught up. Nothing of the old count sounds on.
+      // stays silent until the new count has caught up. Nothing of the old count sounds on: a chosen
+      // sound goes on at its own place in the new count, not only with the next round.
       const moved = Math.round((localAnchor-clock.anchor)/stepMs);
-      if (moved) { last += moved; stopVoices(); }
+      if (moved) { last += moved; stopVoices(); rejoin = true; }
       localAnchor = clock.anchor;
     }
     const relative = (now-localAnchor)/stepMs;
@@ -90,14 +92,15 @@ function studioTogether({ui,audio,enableAudio,link}) {
       for (let t=0;t<2;t++) {
         const render = renders[t];
         if (render) {
-          if (index===0) {
-            playRender(ctx,render.buffer,at,stepMs*64/1000);
+          if (index===0 || rejoin) {
+            playRender(ctx,render.buffer,at,stepMs*(64-index)/1000,stepMs*index/1000);
           }
         } else {
           const values = JamScore.choices(state,t*64+index);
           if (values.length===1) chord(values[0],t,at,stepMs*0.0009);
         }
       }
+      rejoin = false;
       last = tick;
     }
   }
