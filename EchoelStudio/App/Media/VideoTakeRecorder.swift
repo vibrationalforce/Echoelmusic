@@ -103,6 +103,7 @@ final class VideoTakeRecorder {
         self.documents = documents
         // The one arbitration lives with the camera's owner (take > pulse > sky).
         guard let holder = pulse.beginTake() else { return }
+        engine.onPlayingSongWillJump = { [weak self] in self?.songStopped() }
         guard let generation = life.open() else {
             giveBack()
             return
@@ -181,15 +182,26 @@ final class VideoTakeRecorder {
         endCapture()
     }
 
+    /// The song stopped, or its playhead is about to jump, by another door: the watch, the
+    /// headphones, a followed clock. The film is laid from its first frame on, so what it filmed
+    /// after that could never be in step: it ends here and lands. The song is left as it is.
+    func songStopped() {
+        guard life.phase == .recording, camera != nil else { return }
+        life.stop()
+        closeFilm(stoppingSong: false)
+    }
+
+    private func endCapture() { closeFilm(stoppingSong: true) }
+
     /// The film's file closes. An audio or MIDI take recorded along with it ends too, and with it
     /// what kept the app awake away from the screen: so the film asks for its own time first.
-    private func endCapture() {
+    private func closeFilm(stoppingSong: Bool) {
         if let take { documents?.capturesEnded([take.target]) }
         // Stopped before its first frame: once the song stands, no clock says where that frame was.
         if startTick == nil, let heard = engine?.heardPosition(atHostTime: mach_absolute_time()) {
             startTick = Tick(Swift.max(0, heard.tick).rounded())
         }
-        engine?.stopFromOutside()
+        if stoppingSong { engine?.stopFromOutside() }
         camera?.stopRecording()
     }
 
@@ -287,6 +299,7 @@ final class VideoTakeRecorder {
 
     /// The take is over: the camera goes back to a pulse that is on, else to a waiting sky view.
     private func giveBack() {
+        engine?.onPlayingSongWillJump = nil
         pulse?.endTake()
     }
 }
