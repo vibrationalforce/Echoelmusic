@@ -20,13 +20,16 @@ Open the file in a browser with Web Audio. Some browsers require an HTTPS origin
 
 A browser needs a few seconds to notice a lost line. The page then shows **Link interrupted**.
 
-- Your pads sound here only. What you play meanwhile is not sent later.
-- A partner’s strike that had already arrived still sounds in its place one bar later. A strike that comes too late is skipped.
-- Your own loop plays on from the last shared beat, and you can start it. It follows the shared clock again when the link is back.
+- Your pads sound here only. What you play meanwhile is not sent later. What you played before the page noticed the loss can reach your partner late. Their page skips it.
+- A partner’s strike that had already arrived still sounds in its place one bar later. One that was played before the link came back and arrives only afterwards stays silent.
+- Your own loop plays on from the last shared beat, and you can start it. It follows the shared clock again when the link is back. It also plays on while the page is hidden, until you stop it.
+- Shared notes and sounds differ from pads. They wait here and go out once the link is back, unless you change or withdraw them first. What was handed over before cannot be taken back.
 - A microphone that is on stays on, and your partner hears it again after the return. The page says so both times. Tap **Share microphone** again to turn it off.
 - A microphone request that is still open is void. A late permission opens nothing.
 
-When the browser gives up on the line, the connection and the microphone end and the loop plays on. A new link needs fresh codes. **End connection**, a shielded view and hiding the page with an open microphone stop the loop as well.
+After the return the page measures the shared clock afresh. It does the same when a phone moves to another network and the browser reports the new path. Three answers are enough, most often within a few tenths of a second. Your pads go out meanwhile. Your partner’s wait for the clock and then sound in their place.
+
+When the browser gives up on the line, the connection and the microphone end and the loop plays on. A new link needs fresh codes. Creating or answering an invitation stops the loop. Start it again once the shared clock is there. **End connection**, a shielded view and hiding the page with an open microphone stop the loop as well.
 
 ## Audio and timing
 
