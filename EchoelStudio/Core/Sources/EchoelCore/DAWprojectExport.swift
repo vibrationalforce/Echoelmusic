@@ -349,9 +349,9 @@ public enum DAWprojectExport {
             self.text = nil
         }
 
-        init(_ name: String, text: String) {
+        init(_ name: String, _ attributes: [(String, String)] = [], text: String) {
             self.name = name
-            self.attributes = []
+            self.attributes = attributes
             self.children = []
             self.text = text
         }

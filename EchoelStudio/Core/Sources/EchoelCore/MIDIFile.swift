@@ -170,30 +170,36 @@ public enum MIDIFile {
         for segment in project.meterMap.segments {
             events.append(meterEvent(segment.signature, at: segment.startTick))
         }
+        events += tempoSteps(of: project).map { tempo($0.bpm, at: $0.tick) }
+        // The song's markers as Marker meta events (FF 06), where every DAW shows them on its ruler.
+        for marker in project.markers {
+            events.append(Event(tick: marker.tick, bytes: meta(0x06, Array(marker.name.utf8))))
+        }
+        return events
+    }
+
+    /// The tempo map in steps, for formats that hold no ramp; `written` is the tempo the song itself names there, nil inside a ramp.
+    static func tempoSteps(of project: Project) -> [(tick: Tick, bpm: Double, written: Double?)] {
+        var steps: [(tick: Tick, bpm: Double, written: Double?)] = []
         let map = project.tempoMap
         for (index, segment) in map.segments.enumerated() {
             guard segment.isRamp, index + 1 < map.segments.count else {
-                events.append(tempo(segment.bpm, at: segment.startTick))
+                steps.append((segment.startTick, segment.bpm, segment.bpm))
                 continue
             }
-            // A standard MIDI file has no ramps: a step on every sixteenth note, each at the tempo
-            // that lasts as long as the ramp's own sixteenth, so every step lands where the song
-            // plays it (`docs/FORMAT.md`, tempo change).
+            // A step on every sixteenth note, each at the tempo that lasts as long as the ramp's own
+            // sixteenth, so every step lands where the song plays it (`docs/FORMAT.md`, tempo change).
             let end = map.segments[index + 1].startTick
             var tick = segment.startTick
             while tick < end {
                 let next = Swift.min(tick + rampStep, end)
                 let seconds = map.seconds(at: next) - map.seconds(at: tick)
                 let bpm = seconds > 0 ? Double(next - tick) * 60 / (seconds * Double(MusicalTime.ticksPerQuarter)) : segment.bpm
-                events.append(tempo(bpm, at: tick))
+                steps.append((tick, bpm, tick == segment.startTick ? segment.bpm : nil))
                 tick = next
             }
         }
-        // The song's markers as Marker meta events (FF 06), where every DAW shows them on its ruler.
-        for marker in project.markers {
-            events.append(Event(tick: marker.tick, bytes: meta(0x06, Array(marker.name.utf8))))
-        }
-        return events
+        return steps
     }
 
     /// The length of one tempo step a ramp is written as: a sixteenth note.
