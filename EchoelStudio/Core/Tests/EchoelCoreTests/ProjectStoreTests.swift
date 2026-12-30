@@ -245,6 +245,19 @@ final class ProjectStoreTests: XCTestCase {
         }
     }
 
+    /// More edits during a take than the history holds: Undo ends where the history does.
+    func testUndoOfALongTakeStopsAtTheOldestStepHeld() async throws {
+        try await MainActor.run {
+            let store = ProjectStore()
+            store.undoLimit = 3
+            store.takeBegan(MediaID())
+            for bpm in 100..<105 { try store.perform(.setTempo(bpm: Double(bpm))) }
+            for _ in 0..<3 { store.undo() }
+            XCTAssertEqual(store.project.tempo, 101)
+            XCTAssertFalse(store.canUndo)
+        }
+    }
+
     /// A drag that goes on over Record stays one gesture for the hand, but not one step: what it did
     /// before the take is not undone with what it does during it.
     func testAGestureOpenAtRecordDoesNotReachBehindTheTake() async throws {

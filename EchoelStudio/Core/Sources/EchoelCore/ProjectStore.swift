@@ -96,7 +96,7 @@ public final class ProjectStore {
             if undoStack.count > undoLimit {
                 let dropped = undoStack.count - undoLimit
                 undoStack.removeFirst(dropped)
-                for id in takeFloors.keys { takeFloors[id]? -= dropped }
+                for (id, floor) in takeFloors { takeFloors[id] = Swift.max(0, floor - dropped) }
             }
         }
         openCoalescingKey = coalescingKey
