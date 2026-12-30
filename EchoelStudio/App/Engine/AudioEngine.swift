@@ -1412,6 +1412,14 @@ final class AudioEngine {
                 if let project { publish(project) }
                 inputPosition?.restore(on: current)
             }
+            // A song at rest starts on the line the ruler shows. The core may stand elsewhere: at bar 1
+            // when a call kept it from being made, or where the tempo before a change during a call put
+            // that line. Only when it does, for a seek ends the notes held live.
+            if !isPlaying, restingTick == cue.returnTick, let project,
+               current.positionForGraphRestore != TimeConversion(tempoMap: playing(project).tempoMap, sampleRate: sampleRate)
+                   .sample(at: restingTick) {
+                seek(toTick: restingTick)
+            }
 
             current.load.restart()
             let node = Self.makeSourceNode(format: format, core: current)
@@ -1841,9 +1849,10 @@ final class AudioEngine {
         guard runningCountIn != nil else { return }
         runningCountIn = nil
         core?.cancelCountIn()
-        // The playhead waited where it rests for the downbeat — unless that came just now.
+        // The playhead waited where it rests for the downbeat — unless that came just now. A tempo
+        // set meanwhile may have left it a sample before that line, which is not a place of its own.
         isPlaying = false
-        if let project { rest(at: renderedTick(in: project)) }
+        if let project { rest(at: Swift.max(restingTick, renderedTick(in: project))) }
     }
 
     /// Any stop ends the count-in's display; a count-in still clicking is called off in the core.
@@ -1896,12 +1905,17 @@ final class AudioEngine {
     func pause() {
         inputPosition?.pause()
         interrupted = InterruptionPlayback()
+        let counting = countsIn
         endCountIn()
         core?.pause()
         let played = isPlaying
         isPlaying = false
-        // One that stood already stays where the musician put it.
-        if played, let project { rest(at: renderedTick(in: project)) }
+        // One that stood already stays where the musician put it, and so does one that was still
+        // counting in (`cancelCountIn`).
+        if played, let project {
+            let tick = renderedTick(in: project)
+            rest(at: counting ? Swift.max(restingTick, tick) : tick)
+        }
     }
 
     /// Finish time-indexed control capture before a hard locate changes its clock.
