@@ -223,12 +223,13 @@
     } else if (m.type === "pong" && s.pending.has(m.id)) {
       const t0 = s.pending.get(m.id);
       s.pending.delete(m.id);
-      if (![m.t1, m.t2].every(Number.isFinite) || m.t2 < m.t1) return;
+      if (![m.t1, m.t2].every(Number.isFinite) || m.t1 < 0 || m.t2 < m.t1 || m.t2 > Number.MAX_SAFE_INTEGER) return;
       const rtt = (arrival - t0) - (m.t2 - m.t1);
       if (rtt < -1 || arrival - t0 > 4000) return;
       s.probes.push({at: arrival, rtt: Math.max(0, rtt), offset: (m.t1 - t0 + m.t2 - arrival) / 2});
       if (s.probes.length > 12) s.probes.shift();
-      if (!s.host && Number.isFinite(m.anchor)) s.hostAnchor = m.anchor;
+      // The loop counts its steps from here. A number from nowhere would keep it counting for ever.
+      if (!s.host && Number.isFinite(m.anchor) && m.anchor >= 0 && m.anchor <= m.t2 + 500) s.hostAnchor = m.anchor;
       updateTiming(s);
     } else if (m.type === "pad" && Number.isInteger(m.key) && m.key >= 0 && m.key < pitches.length &&
                Number.isFinite(m.at) && Number.isSafeInteger(m.id) && m.id > 0) {

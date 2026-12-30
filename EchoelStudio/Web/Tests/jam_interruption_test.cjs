@@ -99,7 +99,7 @@ async function jam(mode = "bar", bpm = 150, guest = false) {
         sent.push(packet);
         if (packet.type !== "ping") return;
         travel(() => {
-          const t1 = remote(time), pong = {type: "pong", id: packet.id, t1, t2: t1, anchor: guest ? remote(h.anchor) : null};
+          const t1 = remote(time), pong = {type: "pong", id: packet.id, t1, t2: t1, anchor: guest ? jam.anchor ?? remote(h.anchor) : null};
           travel(() => dc.onmessage?.({data: JSON.stringify(pong)}));
         });
       }};
@@ -497,6 +497,21 @@ for (const guest of [false, true]) {
     onTheBeat(h, from + 40, 7);
   });
 }
+test("a beat that cannot be one is ignored, and the page stays usable", async () => {
+  try {
+    for (const anchor of [-1e300, -1, 1e300]) {
+      jam.anchor = anchor;
+      const h = await jam("bar", 150, true);
+      assert.equal(h.ui("click").disabled, true, String(anchor));
+      await h.ui("run-score").onclick();
+      assert.equal(h.ui("run-score").getAttribute("aria-pressed"), "false");
+      assert.match(h.ui("score-note").textContent, /Wait for the shared clock/);
+      jam.anchor = null;
+      await h.advance(2000);
+      assert.equal(h.ui("click").disabled, false);
+    }
+  } finally { delete jam.anchor; }
+});
 test("the shield and leaving the page still silence the own loop", async () => {
   for (const event of ["echoelShield", "pagehide"]) {
     const h = await jam("bar", 150);
