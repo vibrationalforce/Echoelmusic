@@ -416,6 +416,13 @@ public final class EngineCore: @unchecked Sendable {
         for lane in snapshot.returns { indices[lane.track] = slotCapacity + Self.smoothedAudioTracks + lane.bus }
         return indices
     }
+    /// Main thread: whether the mix sounds now, by the master and by the tracks' own `readings`
+    /// (`meterIndices`), because a track on outputs of its own plays past the master. Only while
+    /// something renders: the readings stand still otherwise. The click and what the browser
+    /// plays come after the meters.
+    public func soundsNow(_ readings: some Sequence<Int>) -> Bool {
+        meters.sounds(CollectionOfOne(masterMeter)) || meters.sounds(readings)
+    }
     /// The next sample at which automated synth parameters are set again.
     private var automationNext: Int64 = 0
     /// The tick unit automation was last sent for; false until the first send after a seek or

@@ -2249,13 +2249,14 @@ final class AudioEngine {
     }
 
     /// Reads the render thread's launch reports a few times a second; writes only on change. The
-    /// same look notes the run's first sound (`noteFirstSound`).
+    /// same look notes the run's first sound (`noteFirstSound`) and whether any sounds (`noteSound`).
     private func pollLaunchReports() {
         reportTask?.cancel()
         reportTask = Task { [weak self] in
             while !Task.isCancelled {
                 self?.drainLaunchReports()
                 self?.noteFirstSound()
+                self?.noteSound()
                 try? await Task.sleep(for: .milliseconds(30))
             }
         }
@@ -2263,8 +2264,6 @@ final class AudioEngine {
 
     /// The run's first sound is in the diagnostics log (`noteFirstSound`).
     @ObservationIgnored private var soundedOnce = false
-    /// The master level the first sound must reach: −60 dBFS. A silent mix reads exactly 0.
-    private static let firstSoundLevel: Float = 0.001
 
     /// The first time in the run that the song's mix reaches the master — a track, a return, an
     /// instrument played live; the click and the browser's listening come after the master's meter
@@ -2272,11 +2271,33 @@ final class AudioEngine {
     /// (`DiagnosticLog.milestone`). Read on the main actor from the master's meter, which the render
     /// thread fills anyway: nothing on the render thread changed for it.
     private func noteFirstSound() {
-        guard !soundedOnce else { return }
-        let master = meterLevel(nil)
-        guard Swift.max(master.left, master.right) >= Self.firstSoundLevel else { return }
+        guard !soundedOnce, let core, core.soundsNow([]) else { return }
         soundedOnce = true
         DiagnosticLog.app.milestone(DiagnosticReport.Event.firstSound)
+    }
+
+    /// What the last look found, so whoever waits for silence hears of a sound at once.
+    private var soundNoted = false
+
+    /// The player of a finished clip under review. It plays its own sound, past the mix and its meters.
+    @ObservationIgnored weak var review: AVPlayer?
+
+    /// Whether anything sounds now, however it came to be: the song, a key, a latched arpeggio,
+    /// the pedal, a sample ringing out, a file or a clip listened to. The keys do not say that — some sound
+    /// on without one, and after Stop a key still down is silent — so the peak meters do, which the
+    /// render thread fills anyway.
+    var isSounding: Bool { soundNoted || soundsNow }
+
+    /// A stopped engine leaves its last readings standing, so they count only while it runs.
+    private var soundsNow: Bool {
+        if let review, review.timeControlStatus != .paused { return true }
+        guard isUp, let core else { return false }
+        return preview.isPlaying || core.soundsNow(meterIndices.values)
+    }
+
+    private func noteSound() {
+        let sounds = soundsNow
+        if soundNoted != sounds { soundNoted = sounds }
     }
 
     private func drainLaunchReports() {

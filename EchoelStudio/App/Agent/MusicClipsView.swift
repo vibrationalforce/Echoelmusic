@@ -413,6 +413,7 @@ struct MusicClipReview: View {
                 monitor.player.allowsExternalPlayback = false
                 monitor.player.isMuted = false
                 monitor.player.replaceCurrentItem(with: AVPlayerItem(url: movie))
+                engine.review = monitor.player
                 monitor.player.play()
             }
             Button("Stop", systemImage: "stop.fill") { monitor.stop() }

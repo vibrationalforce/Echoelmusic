@@ -169,12 +169,6 @@ final class LiveRouter: Sendable {
         }
     }
 
-    /// Main thread: whether a note played live is held now, and how many were struck since the
-    /// engine was built. Neither is an observed flag; `OnDeviceModel.check` asks for both.
-    func playing() -> (held: Bool, strikes: UInt64) {
-        target.withLock { ($0.keys.isHolding, $0.keys.strikes) }
-    }
-
     /// Main thread: notes played from now on are kept for the take.
     func startCapture(keepingMPE: Bool) {
         target.withLock { _ in

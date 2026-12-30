@@ -121,13 +121,6 @@ public struct LiveKeys: Sendable {
     private var slots = [Int16](repeating: -1, count: LiveKeys.nativeStart + LiveKeys.nativeCapacity)
     private var pitches = [UInt8](repeating: 0, count: LiveKeys.nativeStart + LiveKeys.nativeCapacity)
 
-    /// How many notes were struck so far. It only rises, so a look now and then also finds the note
-    /// that began and ended since the last one.
-    public private(set) var strikes: UInt64 = 0
-
-    /// Whether a key, a pad or the note editor holds a note now.
-    public var isHolding: Bool { slots.contains { $0 >= 0 } }
-
     // A separate holder for the editor. It cannot collide with a MIDI port or an on-screen key.
     private static let previewIndex = sourceCapacity * 16 * 128
 
@@ -231,7 +224,6 @@ public struct LiveKeys: Sendable {
         }
         slots[index] = slot
         pitches[index] = pitch
-        strikes &+= 1
         output.append(Message(slot: Int(slot), channel: channel, pitch: pitch, velocity: velocity & 0x7F))
         return output
     }

@@ -10,23 +10,28 @@ import FoundationModels
 /// is the same everywhere.
 enum OnDeviceModel {
     /// Capture the controllers, never a one-time snapshot of their flags. No work on the audio thread.
-    /// Make a new one for every request: a note played live and a file listened to since then count
-    /// as audio even when they are over by the next look.
+    /// Make a new one for every request: a file listened to since then counts as audio even when it
+    /// is over by the next look.
     @MainActor
     static func check(engine: AudioEngine, recording: RecordController,
                       streaming: StreamingController?, documents: DocumentController) -> OnDeviceModelStatus.Check {
-        let strikes = engine.live.playing().strikes
         let files = engine.preview.started
         return {
-            let notes = engine.live.playing()
-            let busy = recording.isRecording || recording.isCommitting || engine.isPlaying || engine.isStalled
-                || engine.liveSet.busy || engine.liveSet.opening || engine.liveSet.stopping
-                || engine.isTrackInputOpen || engine.liveInputReserved || engine.voiceInputReserved || engine.streamReserved
-                || engine.preview.isPlaying || engine.preview.started != files
-                || notes.held || notes.strikes != strikes
-                || streaming?.isOn == true || documents.packageIsBusy
-            return readiness(audioBusy: busy)
+            readiness(audioBusy: engine.preview.started != files
+                || audioRuns(engine: engine, recording: recording, streaming: streaming, documents: documents))
         }
+    }
+
+    /// Whether sound, a recording or file work runs now. Whatever else computes on this device's
+    /// models waits for it too: speech recognition and image generation.
+    @MainActor
+    static func audioRuns(engine: AudioEngine, recording: RecordController,
+                          streaming: StreamingController?, documents: DocumentController) -> Bool {
+        recording.isRecording || recording.isCommitting || engine.isPlaying || engine.isStalled
+            || engine.liveSet.busy || engine.liveSet.opening || engine.liveSet.stopping
+            || engine.isTrackInputOpen || engine.liveInputReserved || engine.voiceInputReserved || engine.streamReserved
+            || engine.isSounding || engine.preview.isPlaying
+            || streaming?.isOn == true || documents.packageIsBusy
     }
 
     @MainActor

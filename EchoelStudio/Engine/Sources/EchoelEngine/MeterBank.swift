@@ -22,6 +22,8 @@ public final class MeterBank: @unchecked Sendable {
 
     /// How fast a reading falls: about what a DAW's peak meter does.
     public static let fallDecibelsPerSecond: Float = 20
+    /// A mix point sounds from this level on: −60 dBFS. A silent one reads exactly 0.
+    public static let soundLevel: Float = 0.001
 
     private final class Cell: @unchecked Sendable {
         let left = Atomic<UInt32>(0)
@@ -60,6 +62,16 @@ public final class MeterBank: @unchecked Sendable {
         let cell = cells[index]
         return Level(left: Float(bitPattern: cell.left.load(ordering: .relaxed)),
                      right: Float(bitPattern: cell.right.load(ordering: .relaxed)))
+    }
+
+    /// Any thread: whether one of these readings is at `soundLevel` or above. A reading falls
+    /// slowly, so a sound too short for the next look still counts, and a loud one does for up
+    /// to three seconds after its end.
+    public func sounds(_ indices: some Sequence<Int>) -> Bool {
+        indices.contains { index in
+            let level = level(index)
+            return Swift.max(level.left, level.right) >= Self.soundLevel
+        }
     }
 
     /// The largest absolute sample of `frames` samples; 0 for none.
