@@ -73,6 +73,12 @@ async function jam(mode = "bar", bpm = 150, guest = false) {
       const gain = {setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}};
       return {gain, connect: target => target, disconnect() {}};
     }
+    // A render plays from a buffer. Its notes are told apart by their type.
+    createBuffer(count, length, rate) {
+      const data = Array.from({length: count}, () => new Float32Array(length));
+      return {duration: length / rate, copyToChannel(from, i) { data[i].set(from); }, getChannelData: i => data[i]};
+    }
+    createBufferSource() { const node = this.createOscillator(); node.type = "render"; return node; }
     createOscillator() {
       const note = {node: null, type: "", start: Infinity, end: Infinity};
       const node = {context: this, frequency: {}, connect: target => target, disconnect() {},
@@ -85,7 +91,8 @@ async function jam(mode = "bar", bpm = 150, guest = false) {
     }
   }
   // The partner's clock runs 300 ms ahead, ten milliseconds away in each direction.
-  const remote = t => t + 300;
+  let slept = 0;
+  const remote = t => t + 300 - slept;
   let line = "up";
   const travel = fn => {
     if (line === "stalled") held.push(fn);
@@ -99,7 +106,7 @@ async function jam(mode = "bar", bpm = 150, guest = false) {
         sent.push(packet);
         if (packet.type !== "ping") return;
         travel(() => {
-          const t1 = remote(time), pong = {type: "pong", id: packet.id, t1, t2: t1, anchor: guest ? jam.anchor ?? remote(h.anchor) : null};
+          const t1 = remote(time), pong = {type: "pong", id: packet.id, t1, t2: t1, anchor: guest ? jam.anchor ?? h.anchor + 300 : null};
           travel(() => dc.onmessage?.({data: JSON.stringify(pong)}));
         });
       }};
@@ -151,6 +158,8 @@ async function jam(mode = "bar", bpm = 150, guest = false) {
     cut() { line = "cut"; }, stall() { line = "stalled"; },
     async restore() { line = "up"; for (const fn of held.splice(0)) fn(); await settle(); },
     state,
+    // The partner's device slept: its clock stood still.
+    sleep(ms) { slept += ms; },
     // Browsers differ in how soon they report a cut line. Chromium takes 5.7 s.
     async lose(after = 5700) { line = "cut"; await advance(after); state("disconnected"); await settle(); },
     async comeBack() { line = "up"; state("connected"); await settle(); },
@@ -581,6 +590,29 @@ test("a beat that cannot be one is ignored, and the page stays usable", async ()
     }
   } finally { delete jam.anchor; }
 });
+// One note every half beat in all four bars, so that every gap can be heard.
+function drawAll(h) {
+  for (let bar = 0; bar < 4; bar++) { h.ui("bar").value = String(bar); for (let step = 0; step < 16; step += 2) h.ui("steps").children[step].onclick(); }
+}
+test("the own loop goes on without a hole or a double when the partner's clock has jumped", async () => {
+  for (const jump of [8000, -8000, 130]) {
+    const h = await jam("bar", 150, true);
+    drawAll(h);
+    await h.ui("run-score").onclick();
+    await h.advance(8000);
+    const from = h.now;
+    await h.lose();
+    await h.advance(2300);
+    h.sleep(jump);
+    await h.comeBack();
+    await h.advance(25000);
+    const played = h.heard("triangle", from), gaps = played.slice(1).map((t, i) => t - played[i]);
+    assert.equal(h.ui("run-score").getAttribute("aria-pressed"), "true");
+    assert.ok(Math.max(...gaps) <= 400 && Math.min(...gaps) >= 100, jump + ": " + Math.min(...gaps) + " to " + Math.max(...gaps));
+    // It follows the partner again: every note lies on the new beat.
+    for (const t of h.heard("triangle", h.now - 6000)) assert.ok(((t - h.anchor - jump) % 200 + 200) % 200 <= 1, jump + ": " + t);
+  }
+});
 test("the shield and leaving the page still silence the own loop", async () => {
   for (const event of ["echoelShield", "pagehide"]) {
     const h = await jam("bar", 150);
@@ -779,4 +811,21 @@ test("no sound is offered while the line is down", async () => {
   await h.advance(500);
   assert.deepEqual(handedOver(h, from).filter(p => p.type !== "score"), []);
   await offerMine(h, 480);
+});
+test("a render that loops sounds once at a time, also when the partner's clock has jumped", async () => {
+  for (const [guest, jump] of [[false, 0], [true, 3000], [true, -1000]]) {
+    const h = await jam("bar", 150, guest);
+    await choose(h, 48000 * 6.4)();
+    await h.ui("run-score").onclick();
+    await h.advance(7000);
+    await h.lose();
+    await h.advance(2300);
+    h.sleep(jump);
+    await h.comeBack();
+    await h.advance(20000);
+    const rounds = h.notes.filter(n => n.type === "render" && n.start <= h.now);
+    assert.ok(rounds.length >= 5, rounds.length + " rounds");
+    assert.equal((rounds.at(-1).start - h.anchor - jump) % 6400, 0);
+    rounds.slice(1).forEach((round, i) => assert.ok(rounds[i].end <= round.start, i + " overlaps"));
+  }
 });

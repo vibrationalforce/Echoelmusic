@@ -72,8 +72,14 @@ function studioTogether({ui,audio,enableAudio,link}) {
       return notice("Playback paused. Check the audio output.");
     }
     // The loop belongs to this player. Without the partner it goes on from the last shared beat.
-    if (clock.anchor!==null) localAnchor = clock.anchor;
     const now = performance.now(), stepMs = 15000/tempo();
+    if (clock.anchor!==null) {
+      // A device that slept counts the steps from elsewhere. Carry the last one over, or the loop
+      // stays silent until the new count has caught up. Nothing of the old count sounds on.
+      const moved = Math.round((localAnchor-clock.anchor)/stepMs);
+      if (moved) { last += moved; stopVoices(); }
+      localAnchor = clock.anchor;
+    }
     const relative = (now-localAnchor)/stepMs;
     const current = Math.floor(relative);
     for (let i=0;i<16;i++) steps[i].classList.toggle("playing",current>=0 && current%64===(start()%64)+i);
@@ -106,9 +112,8 @@ function studioTogether({ui,audio,enableAudio,link}) {
       const clock = link();
       if (clock.connected && clock.anchor===null) return notice("Wait for the shared clock, then tap Play loop.");
       const step = 15000/tempo();
-      localAnchor = performance.now()+70;
-      const anchor = clock.connected ? clock.anchor : localAnchor;
-      const next = Math.max(0, Math.ceil((performance.now()+35-anchor)/step));
+      localAnchor = clock.connected ? clock.anchor : performance.now()+70;
+      const next = Math.max(0, Math.ceil((performance.now()+35-localAnchor)/step));
       // A render must start at its first sample on the next four-bar boundary.
       last = (renders.some(Boolean) ? Math.ceil(next/64)*64 : next)-1;
       playing = true;
