@@ -10,14 +10,21 @@ import FoundationModels
 /// is the same everywhere.
 enum OnDeviceModel {
     /// Capture the controllers, never a one-time snapshot of their flags. No work on the audio thread.
+    /// Make a new one for every request: a note played live and a file listened to since then count
+    /// as audio even when they are over by the next look.
     @MainActor
     static func check(engine: AudioEngine, recording: RecordController,
                       streaming: StreamingController?, documents: DocumentController) -> OnDeviceModelStatus.Check {
-        {
+        let strikes = engine.live.playing().strikes
+        let files = engine.preview.started
+        return {
+            let notes = engine.live.playing()
             let busy = recording.isRecording || recording.isCommitting || engine.isPlaying || engine.isStalled
                 || engine.liveSet.busy || engine.liveSet.opening || engine.liveSet.stopping
                 || engine.isTrackInputOpen || engine.liveInputReserved || engine.voiceInputReserved || engine.streamReserved
-                || engine.preview.isPlaying || streaming?.isOn == true || documents.packageIsBusy
+                || engine.preview.isPlaying || engine.preview.started != files
+                || notes.held || notes.strikes != strikes
+                || streaming?.isOn == true || documents.packageIsBusy
             return readiness(audioBusy: busy)
         }
     }

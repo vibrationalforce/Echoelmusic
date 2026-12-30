@@ -58,6 +58,35 @@ final class LiveKeysTests: XCTestCase {
         XCTAssertEqual(Array(keys.release(channel: 0, key: 60)), [off(60, slot: 3)])
     }
 
+    /// A look at the keys now and then misses a note that began and ended in between. The number of
+    /// strikes only rises, so it still shows; a key that is down shows for itself.
+    func testANoteThatIsOverStillShowsInTheStrikesAndAHeldOneShowsNow() {
+        var keys = LiveKeys()
+        XCTAssertFalse(keys.isHolding)
+        XCTAssertEqual(keys.strikes, 0)
+        _ = keys.press(source: 1, channel: 0, key: 60, velocity: 90, slot: 0)
+        XCTAssertTrue(keys.isHolding, "the first track's slot is 0")
+        _ = keys.release(source: 1, channel: 0, key: 60)
+        XCTAssertFalse(keys.isHolding)
+        XCTAssertEqual(keys.strikes, 1)
+        _ = keys.release(source: 1, channel: 0, key: 60)
+        _ = keys.press(source: 1, channel: 0, key: 60, velocity: 0, slot: 2)
+        XCTAssertEqual(keys.strikes, 1, "letting go strikes nothing")
+        _ = keys.preview(pitch: 64, velocity: 100, slot: 3)
+        XCTAssertTrue(keys.isHolding)
+        _ = keys.endPreview()
+        XCTAssertFalse(keys.isHolding)
+        XCTAssertEqual(keys.strikes, 2, "the note editor's short note counts like a key")
+        // A MIDI 2 endpoint holds its keys in a place of its own.
+        _ = keys.press(source: 4, channel: 0, key: 61, velocity: 90, slot: 2, owner: 0x7F_0000_1234)
+        XCTAssertTrue(keys.isHolding)
+        _ = keys.press(source: 4, channel: 0, key: 61, velocity: 90, slot: 2, owner: 0x7F_0000_1234)
+        XCTAssertEqual(keys.strikes, 4, "a key struck again without a release is a strike")
+        keys.reset(slot: 2)
+        XCTAssertFalse(keys.isHolding)
+        XCTAssertEqual(keys.strikes, 4)
+    }
+
     func testEndingAPreviewDoesNotReleaseAHeldControllerKeyAtTheSamePitch() {
         var keys = LiveKeys()
         _ = keys.press(source: 1, channel: 0, key: 60, velocity: 80, slot: 1)

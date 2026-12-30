@@ -47,6 +47,23 @@ final class PreviewPlayerTests: XCTestCase {
         XCTAssertEqual(player.heldTakes, 0, "a take that ended is let go")
     }
 
+    /// A look at `isPlaying` now and then misses a file shorter than the time between two looks.
+    func testAFileThatIsOverStillShowsInTheNumberStarted() throws {
+        let player = PreviewPlayer()
+        XCTAssertEqual(player.started, 0)
+        player.play(try constant(480))
+        _ = render(player, frames: 2_400)
+        XCTAssertFalse(player.isPlaying)
+        XCTAssertEqual(player.started, 1)
+        player.stop()
+        XCTAssertEqual(player.started, 1)
+        player.play(try constant(480))
+        XCTAssertEqual(player.started, 2)
+        player.reserveForProgram(true)
+        player.play(try constant(480))
+        XCTAssertEqual(player.started, 2, "nothing plays while a stream has the output")
+    }
+
     /// The render thread never frees: a take that played to its end stays alive until the main
     /// thread lets go of it, so its buffer is freed there. One thread cannot interleave the race
     /// this guards (the main thread letting go while the render still holds the take); this pins

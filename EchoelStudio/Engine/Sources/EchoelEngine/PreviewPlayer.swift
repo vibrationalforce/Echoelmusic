@@ -102,6 +102,10 @@ public final class PreviewPlayer: @unchecked Sendable {
         return take.number
     }
 
+    /// How many takes were started so far. It only rises, so a look now and then also finds the
+    /// file that began and ended since the last one.
+    public var started: UInt64 { count }
+
     /// Control thread only, in the same serialization domain as play/stop.
     /// Activate before installing the audio tap; remove that tap before deactivation.
     @discardableResult
