@@ -907,6 +907,7 @@ final class DocumentController {
         let folderWasThere = FileManager.default.fileExists(atPath: url.path)
         do {
             try library.write(project, to: url)
+            keepTakesInFlightNewer(in: url)
             packageIdentity = ProjectLibrary.identity(of: url)
             if let gone {
                 // Written again so the changes are kept; the line says what the package took along.
@@ -3445,6 +3446,16 @@ final class DocumentController {
     /// there the app can be suspended or swiped away before that pause ends, so it is written now.
     func writeTakeIfAway() {
         if isInBackground || isInactive { saveNow() }
+    }
+
+    /// The song has just been written without the takes still on their way: they stay newer than it,
+    /// or the next start would not look for them (`TakeRecovery.orphans`) if the app ends before
+    /// they are on the song.
+    private func keepTakesInFlightNewer(in package: URL) {
+        for id in takesInFlight.ids {
+            let file = package.appendingPathComponent("\(MediaFile.directory)/\(id).caf")
+            try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: file.path)
+        }
     }
 
     /// The take `newTakeTarget` made room for at `target` did not come to be: it could not

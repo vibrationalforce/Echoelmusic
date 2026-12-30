@@ -353,6 +353,7 @@ final class RecordController {
             return
         }
         if documents.attempt(commands, title: "Record Bio Pan") {
+            documents.writeTakeIfAway()
             bioPanMessage = outputChanged
                 ? "Audio setup changed. Pan before the change was saved; the live route is off."
                 : "Pan automation saved. The live route is off to avoid doubling."
