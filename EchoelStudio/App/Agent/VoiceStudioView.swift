@@ -41,9 +41,14 @@ struct VoiceStudioView: View {
             recording.isCommitting || streaming.isOn || documents.isExporting
     }
     private var busy: Bool { session.busy || planning != nil }
-    /// Speech is recognized on this device, so it waits for playback as the language model does.
-    /// A hummed line is only measured.
-    private var playing: Bool { engine.isPlaying || engine.preview.isPlaying }
+    /// Speech is recognized on this device, so it waits while anything sounds. A track's open input
+    /// may play the spoken words themselves through its monitor: only the song and what the browser
+    /// plays count then. A hummed line is only measured.
+    private var playing: Bool {
+        // Asked first and always, so that the page hears of the end of a sound.
+        let sounding = engine.isSounding
+        return engine.isPlaying || engine.preview.isPlaying || (sounding && !engine.isTrackInputOpen)
+    }
     private var hasInput: Bool {
         !session.tones.isEmpty || !session.request.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
@@ -88,6 +93,14 @@ struct VoiceStudioView: View {
         }
         .onChange(of: blocked) { if blocked { interrupt() } }
         .onChange(of: engine.isPlaying) { if engine.isPlaying { stopListening() } }
+        .task(id: playback) {
+            // The player does not say that a file is over.
+            guard let number = playback else { return }
+            while engine.preview.isPlaying(number) {
+                do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+            }
+            if !Task.isCancelled, playback == number { playback = nil }
+        }
         .onChange(of: store.documentGeneration) { interrupt(); clearDraft() }
         .onChange(of: phase) {
             // Permission dialogs transiently make the app inactive while opening.
@@ -158,7 +171,7 @@ struct VoiceStudioView: View {
             } else if blocked {
                 Text("Finish your recording, export or stream first.")
             } else if playing {
-                Text("Stop playback before you speak. You can hum or type while it plays.")
+                Text("Speak waits until nothing sounds. You can hum or type meanwhile.")
             } else {
                 Text("Speak replaces the request. Hum reads one note at a time. No voice audio is saved here. Opening the mic or USB input can briefly interrupt playback.")
             }
