@@ -239,8 +239,14 @@ public struct PlaybackPlan: Equatable, Sendable {
     /// note that starts inside a stretch of its take sounds, ended at the stretch's end; the rest
     /// of the take is silent.
     static func noteIntervals(of track: Track) -> [Interval] {
+        resolvingOverlaps(placedNotes(of: track).map(\.interval))
+    }
+
+    /// The same notes before overlaps of one pitch are resolved, each with the note it comes from: what
+    /// the score writes, where two fingers on one pitch are two notes.
+    static func placedNotes(of track: Track) -> [(interval: Interval, note: NoteID)] {
         let windows = takeWindows(of: track)
-        var intervals: [Interval] = []
+        var intervals: [(interval: Interval, note: NoteID)] = []
         for placement in track.placements {
             guard let clip = track.clips.first(where: { $0.id == placement.clip }) else { continue }
             let chosen = windows[placement.id.rawValue]
@@ -254,10 +260,10 @@ public struct PlaybackPlan: Equatable, Sendable {
                     interval.end = Swift.min(interval.end, window.upperBound)
                     interval.limit = Swift.min(interval.limit, window.upperBound)
                 }
-                intervals.append(interval)
+                intervals.append((interval, note.id))
             }
         }
-        return resolvingOverlaps(intervals)
+        return intervals
     }
 
     /// For each placement that is a take of a folder that plays, the stretches its comp chooses it
