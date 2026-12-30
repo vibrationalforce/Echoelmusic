@@ -100,9 +100,10 @@ public enum OnDeviceModelStatus: Equatable, Sendable, CaseIterable, Error {
 }
 
 /// What one request has seen. Playback that starts and stops between two looks leaves no flag behind,
-/// so each change of an observed flag is looked at in a main-actor job of its own, and the first
-/// reason to stop stays until the request ends. Nothing here runs on the audio thread. A flag that is
-/// set and taken back within one main-actor job is not seen: nothing can have sounded meanwhile.
+/// so a change of an observed flag asks for a look in a main-actor job of its own, and the first
+/// reason to stop stays until the request ends. That look waits its turn: a flag taken back in the
+/// same job, or in one already waiting, is not seen, so what counts even when it is over needs a
+/// trace of its own, as `OnDeviceModel.check` has for the files. Nothing here runs on the audio thread.
 @MainActor
 final class RequestWatch {
     /// The first reason to stop, once.
