@@ -96,7 +96,7 @@ async function jam(mode = "bar", bpm = 150, guest = false) {
   let line = "up";
   const travel = fn => {
     if (line === "stalled") held.push(fn);
-    else if (line === "up") at(10, fn);
+    else if (line === "up") at(h.way, fn);
   };
   function channel(label, options = {}) {
     const dc = {label, ordered: options.ordered ?? true, maxRetransmits: options.maxRetransmits ?? null, maxPacketLifeTime: null,
@@ -120,7 +120,7 @@ async function jam(mode = "bar", bpm = 150, guest = false) {
       this.connectionState = "new";
       this.signalingState = "stable";
       this.iceGatheringState = "complete";
-      this.sender = {track: null, replaceTrack: track => attach.call(this.sender, track)};
+      this.sender = {track: null, replaceTrack: track => { h.handed++; return attach.call(this.sender, track); }};
     }
     addTransceiver() { return {sender: this.sender, receiver: {track: {kind: "audio"}}}; }
     getTransceivers() { return [this.addTransceiver()]; }
@@ -130,7 +130,7 @@ async function jam(mode = "bar", bpm = 150, guest = false) {
     async setLocalDescription(description) { this.localDescription = description; this.signalingState = "have-local-offer"; }
     async setRemoteDescription() { this.signalingState = "stable"; }
     async getStats() { return new Map(); }
-    close() { this.connectionState = "closed"; this.sender.replaceTrack = async () => { throw Error("InvalidStateError"); }; }
+    close() { this.connectionState = "closed"; this.sender.replaceTrack = async () => { h.handed++; throw Error("InvalidStateError"); }; }
   }
   const getUserMedia = () => new Promise((give, refuse) => {
     const track = {readyState: "live", stop() { this.readyState = "ended"; }};
@@ -146,7 +146,7 @@ async function jam(mode = "bar", bpm = 150, guest = false) {
 
   const state = value => { peer.connectionState = value; peer.onconnectionstatechange(); };
   const h = {
-    ui, notes, sent, asked, advance, settle,
+    ui, notes, sent, asked, advance, settle, handed: 0,
     get now() { return time; },
     get status() { return ui("status").textContent; },
     get sending() { return peer.sender.track?.readyState === "live"; },
@@ -164,9 +164,9 @@ async function jam(mode = "bar", bpm = 150, guest = false) {
     async lose(after = 5700) { line = "cut"; await advance(after); state("disconnected"); await settle(); },
     async comeBack() { line = "up"; state("connected"); await settle(); },
     awake() { engine.onstatechange?.(); },
-    async call(ms) {
+    async call(ms, name = "interrupted") {
       halted = time;
-      engine.state = "interrupted";
+      engine.state = name;
       engine.onstatechange?.();
       await advance(ms);
       for (const note of notes) if (note.end > halted) { note.start = Math.max(note.start, halted) + ms; note.end += ms; }
@@ -179,6 +179,8 @@ async function jam(mode = "bar", bpm = 150, guest = false) {
     partnerLeaves() { channels["echoel-jam-v1"].readyState = "closed"; channels["echoel-jam-v1"].onclose(); },
     async strike(key = 1) { ui("pads").children[key].onpointerdown({button: 0, preventDefault() {}}); await settle(); },
     pads: () => sent.filter(p => p.type === "pad"),
+    // How long a packet travels, in milliseconds.
+    way: 10,
     id: 0,
     // The partner's strike, by this device's clock.
     hit(struck = time, id = ++h.id) { h.id = Math.max(h.id, id); travelNow({type: "pad", id, key: 2, at: remote(struck)}); },
@@ -212,6 +214,7 @@ async function jam(mode = "bar", bpm = 150, guest = false) {
   for (const dc of Object.values(channels)) { dc.readyState = "open"; dc.onopen(); }
   await advance(1000);
   assert.match(ui("timing").textContent, /Round trip/);
+  assert.match(h.status, /Link ready/);
   return h;
 }
 
@@ -274,6 +277,23 @@ test("a tap while the track is being attached closes it again", async () => {
   assert.equal(h.sending, false);
   assert.equal(h.pressed, "false");
   assert.match(h.status, /taken back/);
+});
+test("a third tap while the closed track is still being attached is no device error", async () => {
+  const h = await jam();
+  const attached = h.slowAttach();
+  await h.tapMic();
+  h.asked[0].grant();
+  await h.settle();
+  await h.tapMic();
+  await h.tapMic();
+  attached();
+  await h.settle();
+  assert.equal(h.sending, false);
+  assert.match(h.status, /taken back/);
+  await h.tapMic();
+  h.asked[1].grant();
+  await h.settle();
+  assert.equal(h.sending, true);
 });
 test("a link lost while the track is being attached closes it, too", async () => {
   const h = await jam();
@@ -431,16 +451,40 @@ test("the end of a connection says that the microphone is off, if it was on", as
     if (on) assert.equal(h.asked[0].track.readyState, "ended");
   }
 });
-test("switching the microphone off during a loss keeps the loss in view", async () => {
-  const h = await jam();
-  await h.tapMic();
-  h.asked[0].grant();
-  await h.settle();
-  await h.lose();
-  await h.tapMic();
-  assert.match(h.status, /Microphone off\. Link interrupted/);
-  await h.comeBack();
-  assert.match(h.status, /^Connected\./);
+test("a microphone that goes off during a loss keeps the loss in view", async () => {
+  for (const [off, word] of [[h => h.tapMic(), "Microphone off."], [h => h.asked[0].track.onended(), "Microphone stopped on this device."]]) {
+    const h = await jam();
+    await h.tapMic();
+    h.asked[0].grant();
+    await h.settle();
+    await h.lose();
+    await off(h);
+    assert.ok(h.status.startsWith(word + " Link interrupted"), h.status);
+    assert.equal(h.pressed, "false");
+    await h.comeBack();
+    assert.match(h.status, /^Connected\./);
+  }
+});
+test("a permission for an ended connection opens nothing, in no connection, and says nothing", async () => {
+  for (const next of ["none", "open", "asks, too"]) {
+    const h = await jam();
+    await h.tapMic();
+    h.ui("leave").onclick();
+    if (next !== "none") await h.again();
+    if (next === "asks, too") await h.tapMic();
+    const said = h.status, handed = h.handed;
+    h.asked[0].grant();
+    await h.settle();
+    assert.equal(h.asked[0].track.readyState, "ended", next);
+    assert.equal(h.handed, handed, next);
+    assert.equal(h.sending, false, next);
+    assert.equal(h.pressed, "false", next);
+    assert.equal(h.status, said, next);
+    if (next !== "asks, too") continue;
+    h.asked[1].grant();
+    await h.settle();
+    assert.equal(h.sending, true);
+  }
 });
 // Pads: what is struck here sounds here. What the partner struck keeps its beat or is dropped.
 for (const mode of ["bar", "live"]) {
@@ -516,11 +560,34 @@ test("live: ordinary jitter still plays, at every tempo", async () => {
   }
 });
 
-test("one bar later: a call that halts the audio clock drops the waiting notes", async () => {
+test("live: a partner far away is not late because of the way alone", async () => {
+  const h = await jam("live", 60);
+  h.way = 400;
+  await h.advance(18000);
+  const from = h.now;
+  h.hit(h.now - 700);
+  await h.advance(10);
+  assert.equal(h.heard("triangle", from).length, 1);
+  h.hit(h.now - 1000);
+  await h.advance(10);
+  assert.equal(h.heard("triangle", from).length, 1);
+});
+test("own pads sound during a long loss, when even the clock is unknown", async () => {
+  const h = await jam();
+  await h.lose();
+  await h.advance(14000);
+  assert.match(h.ui("timing").textContent, /Measuring the link/);
+  const heard = h.heard().length;
+  await h.strike();
+  await h.advance(10);
+  assert.equal(h.heard().length, heard + 1);
+  assert.equal(h.pads().length, 0);
+});
+for (const name of ["interrupted", "suspended"]) test("one bar later: an audio clock that is " + name + " drops the waiting notes", async () => {
   const h = await jam("bar", 60), from = h.now;
   h.hit();
   await h.advance(100);
-  await h.call(3000);
+  await h.call(3000, name);
   await h.advance(8000);
   assert.deepEqual(h.heard("triangle", from), []);
   const struck = h.now;
@@ -528,6 +595,23 @@ test("one bar later: a call that halts the audio clock drops the waiting notes",
   h.awake();
   await h.advance(4100);
   assert.deepEqual(h.heard("triangle", from), [struck + 4000]);
+});
+test("the metronome keeps the shared beat, rests while its clock is unknown and comes back", async () => {
+  for (const guest of [false, true]) {
+    const h = await jam("bar", 150, guest), clicks = from => h.heard("sine", from).map(t => t - h.anchor);
+    h.ui("click").onclick();
+    await h.advance(4000);
+    assert.ok(clicks(0).length >= 9);
+    await h.lose();
+    await h.advance(14000);
+    assert.equal(h.ui("click").disabled, true);
+    assert.deepEqual(clicks(h.now - 3000), []);
+    await h.comeBack();
+    await h.advance(9000);
+    const again = clicks(h.now - 2000);
+    assert.equal(again.length, 5);
+    for (const t of [...clicks(0), ...again]) assert.equal(t % 400, 0);
+  }
 });
 
 // The player's own loop does not depend on the partner's network.
@@ -590,14 +674,14 @@ test("a beat that cannot be one is ignored, and the page stays usable", async ()
     }
   } finally { delete jam.anchor; }
 });
-// One note every half beat in all four bars, so that every gap can be heard.
-function drawAll(h) {
-  for (let bar = 0; bar < 4; bar++) { h.ui("bar").value = String(bar); for (let step = 0; step < 16; step += 2) h.ui("steps").children[step].onclick(); }
+// A note on every second step in all four bars, so that every gap can be heard. A step lasts 100 ms.
+function drawAll(h, stride = 2) {
+  for (let bar = 0; bar < 4; bar++) { h.ui("bar").value = String(bar); for (let step = 0; step < 16; step += stride) h.ui("steps").children[step].onclick(); }
 }
 test("the own loop goes on without a hole or a double when the partner's clock has jumped", async () => {
-  for (const jump of [8000, -8000, 130]) {
-    const h = await jam("bar", 150, true);
-    drawAll(h);
+  for (const [jump, stride] of [[8000, 2], [-8000, 2], [130, 2], [60, 2], [40, 1]]) {
+    const h = await jam("bar", 150, true), step = 100 * stride;
+    drawAll(h, stride);
     await h.ui("run-score").onclick();
     await h.advance(8000);
     const from = h.now;
@@ -608,24 +692,59 @@ test("the own loop goes on without a hole or a double when the partner's clock h
     await h.advance(25000);
     const played = h.heard("triangle", from), gaps = played.slice(1).map((t, i) => t - played[i]);
     assert.equal(h.ui("run-score").getAttribute("aria-pressed"), "true");
-    assert.ok(Math.max(...gaps) <= 400 && Math.min(...gaps) >= 100, jump + ": " + Math.min(...gaps) + " to " + Math.max(...gaps));
+    // A small correction loses no note. At a real jump one that was already planned may go.
+    assert.ok(Math.max(...gaps) <= (jump === 40 ? 140 : 2 * step) && Math.min(...gaps) >= step / 2, jump + ": " + Math.min(...gaps) + " to " + Math.max(...gaps));
     // It follows the partner again: every note lies on the new beat.
-    for (const t of h.heard("triangle", h.now - 6000)) assert.ok(((t - h.anchor - jump) % 200 + 200) % 200 <= 1, jump + ": " + t);
+    for (const t of h.heard("triangle", h.now - 6000)) assert.ok(((t - h.anchor - jump) % step + step) % step <= 1, jump + ": " + t);
   }
 });
-test("the shield and leaving the page still silence the own loop", async () => {
-  for (const event of ["echoelShield", "pagehide"]) {
+test("a new connection waits for its own clock and then keeps its own beat", async () => {
+  const h = await jam("bar", 150);
+  drawBeats(h);
+  await h.ui("run-score").onclick();
+  await h.advance(1230);
+  h.ui("leave").onclick();
+  assert.equal(h.ui("run-score").getAttribute("aria-pressed"), "false");
+  await h.again(100);
+  await h.ui("run-score").onclick();
+  assert.equal(h.ui("run-score").getAttribute("aria-pressed"), "false");
+  assert.match(h.ui("score-note").textContent, /Wait for the shared clock/);
+  await h.advance(1000);
+  const from = h.now;
+  await h.ui("run-score").onclick();
+  await h.advance(9000);
+  onTheBeat(h, from + 40, 4);
+});
+test("the shield, leaving the page, End connection and hiding an open microphone silence the own loop", async () => {
+  for (const [what, act] of [["shield", h => h.event("echoelShield")], ["page", h => h.event("pagehide")],
+                             ["end", h => h.ui("leave").onclick()], ["hidden", h => h.hide(true)]]) {
     const h = await jam("bar", 150);
     h.ui("steps").children[0].onclick();
     await h.ui("run-score").onclick();
+    await h.tapMic();
+    h.asked[0].grant();
     await h.advance(500);
-    h.event(event);
+    act(h);
     await h.settle();
-    assert.equal(h.ui("run-score").getAttribute("aria-pressed"), "false", event);
+    assert.equal(h.ui("run-score").getAttribute("aria-pressed"), "false", what);
+    assert.equal(h.asked[0].track.readyState, "ended", what);
     const count = h.notes.length;
     await h.advance(3000);
-    assert.equal(h.notes.length, count, event);
+    assert.equal(h.notes.length, count, what);
   }
+});
+test("the own loop plays on while the page is hidden without a microphone, even when the link is lost", async () => {
+  const h = await jam("bar", 150);
+  drawBeats(h);
+  await h.ui("run-score").onclick();
+  await h.advance(1000);
+  const from = h.now;
+  h.hide(true);
+  await h.lose();
+  await h.advance(10300);
+  h.state("failed");
+  await h.advance(8000);
+  onTheBeat(h, from, 13);
 });
 
 // Files: the last choice wins, not the slowest one.
@@ -670,7 +789,7 @@ test("restoring the synth is the last word, and each track has its own", async (
   assert.match(sound(h), /Local synth/);
   const lead = choose(h, 960);
   h.ui("lane").value = "1";
-  for (const frames of [480, 960, 480, 960]) await choose(h, frames)();
+  for (const frames of [480, 960, 480, 960, 480, 960]) await choose(h, frames)();
   assert.match(sound(h), /Bass · Render · 0\.02 s/);
   await lead();
   h.ui("lane").value = "0";
@@ -827,5 +946,27 @@ test("a render that loops sounds once at a time, also when the partner's clock h
     assert.ok(rounds.length >= 5, rounds.length + " rounds");
     assert.equal((rounds.at(-1).start - h.anchor - jump) % 6400, 0);
     rounds.slice(1).forEach((round, i) => assert.ok(rounds[i].end <= round.start, i + " overlaps"));
+  }
+});
+test("a render survives the loss, and a loop started without the partner begins it with bar 1", async () => {
+  for (const guest of [false, true]) {
+    const h = await jam("bar", 150, guest);
+    await choose(h, 48000 * 6.4)();
+    h.ui("lane").value = "1";
+    drawAll(h);
+    await h.lose();
+    await h.advance(1700);
+    const from = h.now;
+    await h.ui("run-score").onclick();
+    await h.advance(5000);
+    h.state("failed");
+    await h.advance(9000);
+    const rounds = h.heard("render", from), bass = h.heard("sine", from);
+    assert.ok(rounds.length >= 1);
+    for (const t of rounds) assert.equal((t - h.anchor) % 6400, 0);
+    assert.equal(bass[0], rounds[0]);
+    h.ui("lane").value = "0";
+    h.ui("bar").onchange();
+    assert.match(sound(h), /Lead · Render/);
   }
 });
