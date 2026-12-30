@@ -1,3 +1,4 @@
+import Observation
 import XCTest
 @testable import EchoelCore
 
@@ -132,5 +133,123 @@ final class OnDeviceModelStatusTests: XCTestCase {
         work.cancel()
         do { _ = try await work.value; XCTFail("Cancellation ignored") }
         catch { XCTAssertTrue(error is CancellationError) }
+    }
+
+    // MARK: - Audio between two looks
+
+    /// What the check reads of the app's controllers: the transport, the heat, and something that is
+    /// no reason to stop.
+    @MainActor @Observable
+    final class Desk {
+        var isPlaying = false
+        var isHot = false
+        var page = 0
+        var status: OnDeviceModelStatus {
+            if page >= 0, isPlaying { return .audioPriority }
+            return isHot ? .thermalLimit : .available
+        }
+    }
+
+    /// A main-actor job of its own, as a tap on Play and a tap on Stop are.
+    @MainActor private func nextJob() async { await Task { @MainActor in }.value }
+
+    /// Play and Stop both fall between two looks 250 ms apart, and the model answers after both.
+    @MainActor
+    func testAudioThatStartsAndStopsBetweenTwoLooksDiscardsTheAnswer() async {
+        let desk = Desk()
+        let sound = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(20))
+            desk.isPlaying = true
+            try? await Task.sleep(for: .milliseconds(60))
+            desk.isPlaying = false
+        }
+        do {
+            _ = try await OnDeviceModelStatus.run(check: { desk.status }) {
+                await sound.value
+                return "late"
+            }
+            XCTFail("The model answered over audio nobody saw")
+        } catch { XCTAssertEqual(error as? OnDeviceModelStatus, .audioPriority) }
+    }
+
+    /// The first look falls 250 ms after the start. One quick attempt of five shows that the model
+    /// did not have to wait for it, however busy the test machine is.
+    @MainActor
+    func testAudioCancelsTheModelAtOnceAndNotAtTheNextLook() async {
+        var quickest = Duration.seconds(9)
+        for _ in 0..<5 {
+            let desk = Desk()
+            var sawCancellation = false
+            let start = ContinuousClock.now
+            do {
+                _ = try await OnDeviceModelStatus.run(check: { desk.status }) {
+                    desk.isPlaying = true
+                    do { try await Task.sleep(for: .seconds(2)) } catch { sawCancellation = Task.isCancelled }
+                    return "late"
+                }
+                XCTFail("Pending model response escaped the audio guard")
+            } catch { XCTAssertEqual(error as? OnDeviceModelStatus, .audioPriority) }
+            XCTAssertTrue(sawCancellation)
+            quickest = min(quickest, start.duration(to: .now))
+        }
+        XCTAssertLessThan(quickest, .milliseconds(200))
+    }
+
+    @MainActor
+    func testOtherChangesLetTheAnswerThroughAndAudioAfterThemStillDiscardsIt() async throws {
+        let desk = Desk()
+        var calls = 0
+        let answer = try await OnDeviceModelStatus.run(check: { desk.status }) {
+            calls += 1
+            for _ in 0..<5 { desk.page += 1; await self.nextJob() }
+            return 42
+        }
+        XCTAssertEqual(answer, 42)
+        XCTAssertEqual(calls, 1)
+        // Often, because the answer and the reason to stop race each other here.
+        for _ in 0..<200 {
+            do {
+                _ = try await OnDeviceModelStatus.run(check: { desk.status }) {
+                    for _ in 0..<5 { desk.page += 1; await self.nextJob() }
+                    desk.isPlaying = true
+                    await self.nextJob()
+                    desk.isPlaying = false
+                    return "late"
+                }
+                return XCTFail("An answer over audio got through")
+            } catch { XCTAssertEqual(error as? OnDeviceModelStatus, .audioPriority) }
+        }
+        let next = try await OnDeviceModelStatus.run(check: { desk.status }) { 7 }
+        XCTAssertEqual(next, 7, "the reason belongs to one request")
+    }
+
+    /// The sentence the musician reads names what stopped the model, not what came after it.
+    @MainActor
+    func testTheFirstReasonStaysForTheRequest() async {
+        let desk = Desk()
+        let watch = RequestWatch { desk.status }
+        watch.follow()
+        XCTAssertEqual(watch.look(), .available)
+        desk.isPlaying = true
+        await nextJob()
+        desk.isPlaying = false
+        XCTAssertEqual(watch.look(), .audioPriority, "the audio is over, the request saw it")
+        desk.isHot = true
+        await nextJob()
+        XCTAssertEqual(watch.look(), .audioPriority)
+    }
+
+    @MainActor
+    func testAFinishedRequestLooksNoFurther() async throws {
+        let desk = Desk()
+        var looks = 0
+        _ = try await OnDeviceModelStatus.run(check: { looks += 1; return desk.status }) { 1 }
+        let atTheEnd = looks
+        for _ in 0..<3 {
+            desk.isPlaying.toggle()
+            await nextJob()
+        }
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(looks, atTheEnd)
     }
 }

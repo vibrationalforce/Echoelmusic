@@ -1,3 +1,5 @@
+import Observation
+
 /// Whether the on-device language model can answer, and if not, why. Portable on purpose: the app's
 /// one adapter (`App/Agent/OnDeviceModel.swift`) maps the platform's availability into it, and every
 /// screen that offers the model decides by it. A device can be eligible while an active task
@@ -47,15 +49,18 @@ public enum OnDeviceModelStatus: Equatable, Sendable, CaseIterable, Error {
     public typealias Check = @MainActor @Sendable () -> OnDeviceModelStatus
 
     /// Only watch during inference. A cancelled model may finish, but its result must never reach a preview.
+    /// What the check reads of an `@Observable` controller stops the model as soon as it changes, and
+    /// everything else is looked at every 250 ms.
     @MainActor
     public static func run<Output: Sendable>(
         check: @escaping Check, limit: Duration = .seconds(30),
         operation: @escaping @MainActor @Sendable () async throws -> Output
     ) async throws -> Output {
         let deadline = ContinuousClock.now.advanced(by: min(limit, .seconds(30)))
+        let watch = RequestWatch(check)
         let verify: @MainActor @Sendable () throws -> Void = {
             try Task.checkCancellation()
-            let current = check()
+            let current = watch.look()
             guard current.isAvailable else { throw current }
             guard ContinuousClock.now < deadline else { throw Self.responseTimeout }
         }
@@ -70,9 +75,15 @@ public enum OnDeviceModelStatus: Equatable, Sendable, CaseIterable, Error {
             }
         }
         try Task.checkCancellation()
+        watch.follow()
+        let reasons = watch.reasons
         let response = try await withThrowingTaskGroup(of: Output.self) { group in
             defer { group.cancelAll() }
             group.addTask { try await start() }
+            group.addTask {
+                for await reason in reasons { throw reason }
+                throw CancellationError()
+            }
             group.addTask {
                 while true {
                     let next = ContinuousClock.now.advanced(by: .milliseconds(250))
@@ -85,5 +96,42 @@ public enum OnDeviceModelStatus: Equatable, Sendable, CaseIterable, Error {
         }
         try verify()
         return response
+    }
+}
+
+/// What one request has seen. Playback that starts and stops between two looks leaves no flag behind,
+/// so each change of an observed flag is looked at in a main-actor job of its own, and the first
+/// reason to stop stays until the request ends. Nothing here runs on the audio thread. A flag that is
+/// set and taken back within one main-actor job is not seen: nothing can have sounded meanwhile.
+@MainActor
+final class RequestWatch {
+    /// The first reason to stop, once.
+    let reasons: AsyncStream<OnDeviceModelStatus>
+    private let found: AsyncStream<OnDeviceModelStatus>.Continuation
+    private let check: OnDeviceModelStatus.Check
+    private var reason: OnDeviceModelStatus?
+
+    init(_ check: @escaping OnDeviceModelStatus.Check) {
+        self.check = check
+        (reasons, found) = AsyncStream.makeStream(of: OnDeviceModelStatus.self)
+    }
+
+    func look() -> OnDeviceModelStatus {
+        keep(check())
+        return reason ?? .available
+    }
+
+    /// Looks now and once more after the next change. One registration at a time: the timed looks
+    /// add none, and a finished request leaves one that finds nobody.
+    func follow() {
+        keep(withObservationTracking { check() } onChange: { [weak self] in
+            Task { @MainActor [weak self] in self?.follow() }
+        })
+    }
+
+    private func keep(_ status: OnDeviceModelStatus) {
+        guard reason == nil, !status.isAvailable else { return }
+        reason = status
+        found.yield(status)
     }
 }
