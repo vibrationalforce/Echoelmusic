@@ -166,6 +166,178 @@ final class MusicClipPlanTests: XCTestCase {
         XCTAssertEqual(clips.map(\.shots), [1, 1])
     }
 
+    // MARK: - Words in subtitles
+
+    /// Fifteen seconds, starting where the words are.
+    private func search(_ count: Int = 1) -> Plan.Brief {
+        var value = brief(count)
+        value.searchesCaptions = true
+        return value
+    }
+
+    func testACaptionBriefSwitchesTheSearchOnAndCannotCarryTheWords() throws {
+        XCTAssertFalse(try Plan.Brief.read(Data(request.utf8)).searchesCaptions)
+        let captions = request.replacingOccurrences(of: "echoel.reel.v1", with: "echoel.reel.captions.v1")
+        let value = try Plan.Brief.read(Data(captions.utf8))
+        XCTAssertTrue(value.searchesCaptions)
+        XCTAssertEqual([value.seconds, value.variants], [15, 2])
+        XCTAssertEqual(value.frame, .vertical)
+        for bad in [captions.dropLast() + #","words":"water"}"#, captions.replacingOccurrences(of: "captions.v1", with: "captions.v2")] {
+            XCTAssertThrowsError(try Plan.Brief.read(Data(String(bad).utf8)), String(bad))
+        }
+    }
+
+    func testAPhraseRunningOnIntoTheNextSubtitleIsShownWhole() throws {
+        var song = Project(tempo: 120)
+        try take(120, in: &song)
+        song.markers = [.init(tick: 4 * bar, name: "Drop")]
+        song.subtitles = [.init(start: 0, end: bar, text: "Water, at first"),
+                          .init(start: 20 * bar + 960, end: 21 * bar, text: "and then into the"),
+                          .init(start: 21 * bar, end: 22 * bar, text: "WATER again")]
+        let clips = try Plan.propose(in: song, brief: search(3), words: "into the water", playhead: 0)
+        XCTAssertEqual(clips.map(\.range), [20 * bar ... 28 * bar])
+        XCTAssertEqual(clips.first?.anchor, .caption("and then into the WATER again"))
+        XCTAssertEqual(clips.first?.cues, 2)
+    }
+
+    func testMissingWordsGiveNoClipAtAllInsteadOfAnotherOne() throws {
+        var song = Project(tempo: 120)
+        let camera = try take(120, in: &song)
+        song.markers = [.init(tick: 4 * bar, name: "Drop")]
+        song.subtitles = [.init(start: 2 * bar, end: 3 * bar, text: "the water settles")]
+        let hits = [camera: Hits.FileHits(sounds: [1], cuts: [9])]
+        for words in ["fire", "water the", "settles water", "the water settles down", "wat", "waters"] {
+            XCTAssertEqual(try Plan.propose(in: song, brief: search(3), words: words, playhead: 0, hits: hits), [], words)
+            XCTAssertTrue(Plan.captionMatches(in: song, words: words).isEmpty, words)
+        }
+        for words in ["", "  ", "?!…"] {
+            XCTAssertThrowsError(try Plan.propose(in: song, brief: search(3), words: words, playhead: 0, hits: hits), words)
+        }
+        XCTAssertEqual(try Plan.propose(in: song, brief: brief(), words: "fire", playhead: 0, hits: hits).count, 1,
+                       "words are read only when the search is on")
+    }
+
+    func testWordsAreFoundWholeWhateverTheirCaseAccentsAndPunctuation() {
+        var song = Project(tempo: 120)
+        func found(_ words: String, in text: String) -> Int {
+            song.subtitles = [.init(start: 0, end: bar, text: text)]
+            return Plan.captionMatches(in: song, words: words).count
+        }
+        XCTAssertEqual(found("don't stop", in: "Oh — Don’t… STOP!"), 1)
+        XCTAssertEqual(found("hatte ich", in: "„Hätte ich“, sagt er."), 1)
+        XCTAssertEqual(found("strasse", in: "Auf der Straße"), 1)
+        XCTAssertEqual(found("acqua", in: "all’ombra dell'acqua"), 1)
+        XCTAssertEqual(found("wasser", in: "Der Wasserfall"), 0)
+        XCTAssertEqual(found("水の音", in: "静かな水の音がする"), 1)
+        XCTAssertEqual(found("la la", in: "la la la"), 2)
+        XCTAssertEqual(found("take 9", in: "Take 99"), 0)
+    }
+
+    func testAHitNearTheEndStartsEarlierSoTheWordsStayIn() throws {
+        var song = Project(tempo: 120)
+        try take(40, in: &song)
+        song.subtitles = [.init(start: 18 * bar + 100, end: 19 * bar + 200, text: "last words")]
+        let clip = try XCTUnwrap(Plan.propose(in: song, brief: search(), words: "last words", playhead: 0).first)
+        XCTAssertEqual(clip.range, 13 * bar ... 20 * bar)
+        XCTAssertEqual(clip.cues, 1)
+    }
+
+    func testTheStartNeverCutsTheSubtitleBeforeTheWords() throws {
+        var song = Project(tempo: 120)
+        try take(60, in: &song)
+        song.subtitles = [.init(start: 9 * bar + 1_900, end: 10 * bar + 600, text: "A line across the bar"),
+                          .init(start: 10 * bar + 700, end: 11 * bar, text: "then the hook")]
+        let clip = try XCTUnwrap(Plan.propose(in: song, brief: search(), words: "the hook", playhead: 0).first)
+        XCTAssertEqual(clip.range.lowerBound, 9 * bar)
+        XCTAssertEqual(clip.cues, 2)
+    }
+
+    func testAClipNeverEndsBetweenTheWords() throws {
+        var song = Project(tempo: 120)
+        try take(60, in: &song)
+        song.subtitles = [.init(start: 0, end: 8 * bar, text: "a long line into"),
+                          .init(start: 8 * bar, end: 9 * bar, text: "the water")]
+        XCTAssertEqual(try Plan.propose(in: song, brief: search(), words: "into the", playhead: 0), [],
+                       "eight bars would stop after the first of the two words")
+        var longer = search()
+        longer.seconds = 30
+        XCTAssertEqual(try Plan.propose(in: song, brief: longer, words: "into the", playhead: 0).map(\.range), [0 ... 15 * bar])
+    }
+
+    func testHitsCloseTogetherShareAClipAndLaterOnesGetTheirOwn() throws {
+        var song = Project(tempo: 120)
+        try take(120, in: &song)
+        song.subtitles = [2, 4, 30, 50].map { .init(start: $0 * bar + 10, end: $0 * bar + 900, text: "deep water") }
+        let clips = try Plan.propose(in: song, brief: search(3), words: "deep water", playhead: 0)
+        XCTAssertEqual(clips.map(\.firstBar), [3, 31, 51])
+        XCTAssertEqual(clips.map(\.cues), [2, 1, 1])
+        XCTAssertEqual(Plan.captionMatches(in: song, words: "deep water").count, 4)
+        XCTAssertEqual(try Plan.propose(in: song, brief: search(2), words: "deep water", playhead: 0).count, 2)
+    }
+
+    func testWordsWithoutPictureGiveNoClip() throws {
+        var song = Project(tempo: 120)
+        try take(20, in: &song)
+        song.subtitles = [.init(start: 30 * bar, end: 31 * bar, text: "only heard")]
+        XCTAssertEqual(try Plan.propose(in: song, brief: search(), words: "only heard", playhead: 0), [])
+        XCTAssertEqual(Plan.captionMatches(in: song, words: "only heard").map(\.start), [30 * bar],
+                       "the words are there, so the reason is another one")
+    }
+
+    func testTheReasonForNoClipNamesWhatIsMissing() throws {
+        var song = Project(tempo: 120)
+        XCTAssertTrue(Plan.reasonForNone(in: song, brief: brief()).contains("unmuted video"))
+        XCTAssertTrue(Plan.reasonForNone(in: song, brief: search(), words: "sea").contains("no subtitles yet"))
+        song.subtitles = [.init(start: 0, end: bar, text: "By the sea")]
+        XCTAssertTrue(Plan.reasonForNone(in: song, brief: search(), words: "fire").contains("No subtitle says"))
+        let unseen = Plan.reasonForNone(in: song, brief: search(), words: "SEA")
+        XCTAssertTrue(unseen.contains("“By the sea”"), unseen)
+    }
+
+    /// Whatever the song looks like: each clip shows the words whole and cuts no subtitle.
+    func testEveryClipFoundByWordsShowsThemWhole() throws {
+        var random = SplitMix(seed: 2_026)
+        var clipsSeen = 0
+        for round in 0..<300 {
+            var song = Project(tempo: [87, 120, 133.7, 174][random.next(4)])
+            if random.next(2) == 0 { song.timeSignatureChanges = [.init(tick: 8 * bar, signature: TimeSignature(3, 4))] }
+            if random.next(2) == 0 { song.tempoChanges = [.init(tick: 6 * bar, bpm: 96, curve: .linear)] }
+            try take(20 + random.next(100), in: &song)
+            var at: Tick = Tick(random.next(8_000)), cues: [SubtitleCue] = []
+            while cues.count < 40 {
+                let length = Tick(300 + random.next(6_000))
+                let words = (0...random.next(3)).map { _ in ["deep", "water", "light", "sound"][random.next(4)] }
+                cues.append(.init(start: at, end: at + length, text: words.joined(separator: " ")))
+                at += length + Tick(random.next(5_000))
+            }
+            song.subtitles = cues
+            let clips = try Plan.propose(in: song, brief: search(3), words: "deep water", playhead: 0)
+            clipsSeen += clips.count
+            for clip in clips {
+                let shown = cues.filter { clip.range.lowerBound <= $0.start && $0.end <= clip.range.upperBound }
+                XCTAssertTrue(shown.map(\.text).joined(separator: " ").contains("deep water"), "\(round)")
+                for cue in cues {
+                    for edge in [clip.range.lowerBound, clip.range.upperBound] {
+                        XCTAssertFalse(cue.start < edge && edge < cue.end, "\(round)")
+                    }
+                }
+            }
+        }
+        XCTAssertGreaterThan(clipsSeen, 300, "the songs must give the rule something to check")
+    }
+
+    private struct SplitMix {
+        private var state: UInt64
+        init(seed: UInt64) { state = seed }
+        mutating func next(_ bound: Int) -> Int {
+            state &+= 0x9E37_79B9_7F4A_7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+            return Int((z ^ (z >> 31)) % UInt64(bound))
+        }
+    }
+
     func testCancelledTaskNeverReturnsAProposal() async throws {
         var song = Project(tempo: 120)
         try take(70, in: &song)

@@ -17,6 +17,7 @@ struct MusicClipsView: View {
     @Environment(\.scenePhase) private var phase
 
     @State private var brief = MusicClipPlan.Brief()
+    @State private var words = ""
     @State private var fit = VideoExportPlan.Fit.fit
     @State private var field = false
     @State private var opening = false
@@ -90,6 +91,7 @@ struct MusicClipsView: View {
             reset()
         }
         .onChange(of: brief) { _, _ in reset() }
+        .onChange(of: words) { _, _ in reset() }
         .onChange(of: fit) { _, _ in reset() }
         .onChange(of: field) { _, _ in reset() }
         .onChange(of: blocked) { _, value in if value { work?.cancel() } }
@@ -167,7 +169,14 @@ struct MusicClipsView: View {
                 Toggle("Add Field visuals", isOn: $field)
                 if field { Text("Blends the current Field look with the picture. Recorded automation can affect it. No live reading is used.") }
             }
-            if let hits, store.project.media.contains(where: { $0.kind == .video && hits.files[$0.id] == nil }) {
+            Toggle("Find words in subtitles", isOn: $brief.searchesCaptions)
+                .accessibilityHint("Clips start where the subtitles say the words you type.")
+            if brief.searchesCaptions {
+                TextField("Words in the subtitles", text: $words)
+                    .submitLabel(.search)
+                    .onSubmit(find)
+                    .accessibilityIdentifier("studio.clips.words")
+            } else if let hits, store.project.media.contains(where: { $0.kind == .video && hits.files[$0.id] == nil }) {
                 Text("Camera analysis is incomplete. You can find clips now and try again later for more timing cues.")
                     .font(.footnote)
             }
@@ -178,7 +187,9 @@ struct MusicClipsView: View {
         } header: {
             Text("Arranged video and song mix")
         } footer: {
-            Text("Start with a Drop, Break or Hook marker, the playhead or a camera cut. Each proposal keeps whole bars, rests and complete subtitles. The original arrangement stays intact.")
+            Text(brief.searchesCaptions
+                 ? "Whole words in the order you type them, also across two subtitles. Without a match there is no proposal. Your words stay on this device."
+                 : "Start with a Drop, Break or Hook marker, the playhead or a camera cut. Each proposal keeps whole bars, rests and complete subtitles. The original arrangement stays intact.")
         }
     }
 
@@ -225,6 +236,7 @@ struct MusicClipsView: View {
         case .pictureCut: "Picture cut"
         case .onset: "Sound onset in the camera take"
         case .footage: "Continuous footage"
+        case .caption(let text): "Subtitle · “" + text + "”"
         }
     }
 
@@ -255,13 +267,14 @@ struct MusicClipsView: View {
         let song = store.project
         let tick = engine.playheadTick(in: song)
         let request = brief
+        let phrase = words
         let analysis = hits?.files ?? [:]
         generation = store.documentGeneration
         message = "Checking markers, captions and picture coverage…"
         work = Task { @MainActor in
             defer { work = nil }
             let search = Task.detached(priority: .userInitiated) {
-                try MusicClipPlan.propose(in: song, brief: request, playhead: tick, hits: analysis)
+                try MusicClipPlan.propose(in: song, brief: request, words: phrase, playhead: tick, hits: analysis)
             }
             do {
                 let proposals = try await withTaskCancellationHandler { try await search.value } onCancel: { search.cancel() }
@@ -270,7 +283,7 @@ struct MusicClipsView: View {
                 source = song
                 plan = proposals
                 if proposals.isEmpty {
-                    message = "No complete excerpt fits. Check for an unmuted video in Arrange, choose a shorter target or check subtitle boundaries."
+                    message = MusicClipPlan.reasonForNone(in: song, brief: request, words: phrase)
                 } else {
                     message = "\(proposals.count) of \(request.variants) requested. Review the bars below before rendering."
                 }
