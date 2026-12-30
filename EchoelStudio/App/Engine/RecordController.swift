@@ -86,6 +86,21 @@ final class RecordController {
         case committing
     }
     private var takePhase: TakePhase = .none
+    /// The running MIDI or pan take, which has no file: until it is in the song, Undo leaves what
+    /// was there before alone (`ProjectStore.takeBegan`). Audio takes say so with their file.
+    @ObservationIgnored private var takeWithoutFile: MediaID?
+
+    private func beginTakeWithoutFile() {
+        let id = MediaID()
+        takeWithoutFile = id
+        store.takeBegan(id)
+    }
+
+    private func endTakeWithoutFile() {
+        if let id = takeWithoutFile { store.takeEnded(id) }
+        takeWithoutFile = nil
+    }
+
     /// The song `inputFollowsSong` last saw, so it can tell an opened song from an edit.
     @ObservationIgnored private var seenGeneration: Int?
     /// `inputOpensForUnseenSong` waits for the microphone answer: the launch, the audio's return,
@@ -232,6 +247,7 @@ final class RecordController {
                                    builtInSynth: source.instrument.device == .synth)
             takePhase = .midi(track: input, start: start, latency: engine.outputLatencySamples,
                               document: store.documentGeneration)
+            beginTakeWithoutFile()
             beginLoopStatus()
             // Notes played during a count-in land on its downbeat: the playhead waits there.
             if !engine.isPlaying { engine.playForRecording() }
@@ -290,6 +306,7 @@ final class RecordController {
         }
         bioPanTake = .init(track: track, generation: store.documentGeneration, capture: capture)
         takePhase = .bioPan
+        beginTakeWithoutFile()
         bioPanMessage = "Recording pan only. Stop to save the editable lane."
         bioPanTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
@@ -341,6 +358,7 @@ final class RecordController {
         bioPanTask = nil
         bioPanTake = nil
         takePhase = .none
+        defer { endTakeWithoutFile() }
         guard take.generation == store.documentGeneration,
               take.capture.matches(track: take.track, in: store.project) else {
             bioPanMessage = "Recording not saved because the song or mapping changed."
@@ -450,6 +468,7 @@ final class RecordController {
         switch takePhase {
         case .midi:
             takePhase = .none
+            endTakeWithoutFile()
             _ = engine.live.stopCapture()
             _ = engine.endLoopCapture()
         case .audio(let lanes):
@@ -482,6 +501,7 @@ final class RecordController {
     func endMIDITake() {
         guard case .midi(let track, let start, let latency, let document) = takePhase else { return }
         takePhase = .none
+        defer { endTakeWithoutFile() }
         isLoopRecording = false
         let events = engine.live.stopCapture()
         let loop = engine.endLoopCapture()

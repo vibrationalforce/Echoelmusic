@@ -3412,6 +3412,7 @@ final class DocumentController {
         }
         if isUnwritten || awaitsFirstWriteAtFreeName { starterMadeFolder = true }
         takesInFlight.began(id)
+        store.takeBegan(id)
         return TakeTarget(id: id, path: path, url: url)
     }
 
@@ -3484,6 +3485,7 @@ final class DocumentController {
 
     private func takeLanded(_ id: MediaID) {
         takesInFlight.landed(id, line: lastError)
+        store.takeEnded(id)
         writeTakeIfAway()
         if !takesInFlight.needTime { endLandingBackgroundTime() }
         guard takesInFlight.isEmpty else { return }

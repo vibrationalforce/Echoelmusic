@@ -215,4 +215,88 @@ final class ProjectStoreTests: XCTestCase {
             XCTAssertEqual(store.documentGeneration, before + 1, "work started on the old song can tell")
         }
     }
+
+    /// A take is not in the song before it lands. Undo pressed meanwhile took back the good take before
+    /// it, and the landing emptied Redo: no step held that one any more.
+    func testUndoDuringATakeLeavesTheTakeBeforeIt() async throws {
+        try await MainActor.run {
+            let store = ProjectStore(), take = MediaID()
+            try store.perform(.renameProject(name: "Good take"))
+            store.takeBegan(take)
+            XCTAssertFalse(store.canUndo)
+            XCTAssertNil(store.undoTitle)
+            store.undo()
+            XCTAssertEqual(store.project.name, "Good take")
+            XCTAssertFalse(store.canRedo)
+            // An edit made while the take runs is undone as ever, and Undo stops there.
+            try store.perform(.setTempo(bpm: 140))
+            XCTAssertEqual(store.undoTitle, "Change Tempo")
+            store.undo()
+            store.undo()
+            XCTAssertEqual(store.project.tempo, Tempo.defaultBPM)
+            XCTAssertEqual(store.project.name, "Good take")
+            // It lands, and from now on Undo reaches it and what was there before.
+            try store.perform(.renameProject(name: "Second take"))
+            store.takeEnded(take)
+            store.undo()
+            XCTAssertEqual(store.project.name, "Good take")
+            store.undo()
+            XCTAssertEqual(store.project.name, "Untitled")
+        }
+    }
+
+    /// A drag that goes on over Record stays one gesture for the hand, but not one step: what it did
+    /// before the take is not undone with what it does during it.
+    func testAGestureOpenAtRecordDoesNotReachBehindTheTake() async throws {
+        try await MainActor.run {
+            let store = ProjectStore(), take = MediaID()
+            try store.perform(.setTempo(bpm: 130), coalescingKey: "tempo")
+            store.takeBegan(take)
+            try store.perform(.setTempo(bpm: 140), coalescingKey: "tempo")
+            store.undo()
+            XCTAssertEqual(store.project.tempo, 130)
+            store.undo()
+            XCTAssertEqual(store.project.tempo, 130)
+        }
+    }
+
+    /// A film and a MIDI take run together. The notes land first and are as safe from the film's
+    /// landing as what was in the song before.
+    func testATakeThatLandedIsKeptFromTheLandingOfTheNext() async throws {
+        try await MainActor.run {
+            let store = ProjectStore(), film = MediaID(), notes = MediaID()
+            store.takeBegan(film)
+            store.takeBegan(notes)
+            try store.perform(.renameProject(name: "Notes"))
+            store.takeEnded(notes)
+            XCTAssertFalse(store.canUndo)
+            try store.perform(.setTempo(bpm: 140))
+            store.takeEnded(film)
+            store.undo()
+            store.undo()
+            XCTAssertEqual(store.project, Project())
+            XCTAssertFalse(store.canUndo)
+        }
+    }
+
+    /// The oldest steps fall away beyond the limit, and another song brings a history of its own.
+    func testTheTakesPlaceInTheHistoryMovesWithIt() async throws {
+        try await MainActor.run {
+            let store = ProjectStore(), take = MediaID()
+            store.undoLimit = 3
+            for bpm in [101.0, 102, 103] { try store.perform(.setTempo(bpm: bpm)) }
+            store.takeBegan(take)
+            for bpm in [104.0, 105] { try store.perform(.setTempo(bpm: bpm)) }
+            for _ in 0..<5 { store.undo() }
+            XCTAssertEqual(store.project.tempo, 103)
+            for bpm in [104.0, 105, 106, 107, 108] { try store.perform(.setTempo(bpm: bpm)) }
+            for _ in 0..<9 { store.undo() }
+            XCTAssertEqual(store.project.tempo, 105)
+            store.open(Project())
+            try store.perform(.setTempo(bpm: 90))
+            XCTAssertTrue(store.canUndo)
+            store.takeEnded(take)
+            XCTAssertTrue(store.canUndo)
+        }
+    }
 }

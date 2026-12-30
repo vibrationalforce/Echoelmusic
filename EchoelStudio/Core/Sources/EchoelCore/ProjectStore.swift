@@ -45,9 +45,28 @@ public final class ProjectStore {
         self.project = project
     }
 
-    public var canUndo: Bool { !undoStack.isEmpty }
+    /// Per take that is being recorded or on its way into the song: how many steps the history had
+    /// then. Such a take is not in the song yet, so Undo would reach the good one before it, and the
+    /// landing, an edit like any other, would empty Redo: that one would be gone for good.
+    private var takeFloors: [MediaID: Int] = [:]
+
+    /// Record: until this take has landed or was given up, Undo stops at what the song held before.
+    /// Edits made since can be undone as ever.
+    public func takeBegan(_ id: MediaID) {
+        openCoalescingKey = nil
+        takeFloors[id] = undoStack.count
+    }
+
+    /// The take is in the song, or given up. What it added is as safe from the landing of a take
+    /// still on its way as everything before it.
+    public func takeEnded(_ id: MediaID) {
+        guard takeFloors.removeValue(forKey: id) != nil else { return }
+        for other in takeFloors.keys { takeFloors[other] = undoStack.count }
+    }
+
+    public var canUndo: Bool { undoStack.count > (takeFloors.values.max() ?? 0) }
     public var canRedo: Bool { !redoStack.isEmpty }
-    public var undoTitle: String? { undoStack.last?.title }
+    public var undoTitle: String? { canUndo ? undoStack.last?.title : nil }
     public var redoTitle: String? { redoStack.last?.title }
 
     /// Performs one command as one undo step.
@@ -75,7 +94,9 @@ public final class ProjectStore {
         } else {
             undoStack.append(Step(title: title, before: project, after: draft))
             if undoStack.count > undoLimit {
-                undoStack.removeFirst(undoStack.count - undoLimit)
+                let dropped = undoStack.count - undoLimit
+                undoStack.removeFirst(dropped)
+                for id in takeFloors.keys { takeFloors[id]? -= dropped }
             }
         }
         openCoalescingKey = coalescingKey
@@ -138,7 +159,7 @@ public final class ProjectStore {
     }
 
     public func undo() {
-        guard let step = undoStack.popLast() else { return }
+        guard canUndo, let step = undoStack.popLast() else { return }
         openCoalescingKey = nil
         project = step.before
         redoStack.append(step)
@@ -156,6 +177,7 @@ public final class ProjectStore {
         openCoalescingKey = nil
         undoStack.removeAll()
         redoStack.removeAll()
+        takeFloors.removeAll()
         documentGeneration += 1
         self.project = project
     }
