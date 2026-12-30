@@ -123,7 +123,7 @@ async function jam(mode = "bar", bpm = 150, guest = false) {
     async setLocalDescription(description) { this.localDescription = description; this.signalingState = "have-local-offer"; }
     async setRemoteDescription() { this.signalingState = "stable"; }
     async getStats() { return new Map(); }
-    close() { this.connectionState = "closed"; }
+    close() { this.connectionState = "closed"; this.sender.replaceTrack = async () => { throw Error("InvalidStateError"); }; }
   }
   const getUserMedia = () => new Promise((give, refuse) => {
     const track = {readyState: "live", stop() { this.readyState = "ended"; }};
@@ -176,6 +176,15 @@ async function jam(mode = "bar", bpm = 150, guest = false) {
     // The partner's side of the shared score.
     score: packet => channels["echoel-score-v1"].onmessage({data: JSON.stringify(packet)}),
     async tapMic() { ui("mic").onclick(); await settle(); },
+    async again(ms = 1000) {
+      line = "up";
+      await ui("host").onclick();
+      await settle();
+      state("connected");
+      h.anchor = time + 300;
+      for (const dc of Object.values(channels)) { dc.readyState = "open"; dc.onopen(); }
+      await advance(ms);
+    },
     slowAttach() { let go; attach = function (track) { return new Promise(done => { go = () => { this.track = track; done(); }; }); }; return () => { attach = async function (track) { this.track = track; }; go(); }; }
   };
   const travelNow = packet => {
@@ -309,6 +318,8 @@ test("a permission that arrives before the app is active again is not dropped in
   assert.equal(h.sending, false);
   assert.equal(h.asked[0].track.readyState, "ended");
   assert.match(h.status, /stayed off\. Tap Share microphone/);
+  await h.advance(8000);
+  assert.match(h.status, /stayed off\. Tap Share microphone/, "news about the link does not cover it");
 });
 test("no microphone is asked for while the line is down", async () => {
   const h = await jam();
@@ -364,6 +375,64 @@ test("a microphone that is on stays on through a loss, visibly, and is asked for
   assert.doesNotMatch(h.status, /microphone is on/);
 });
 
+test("a request that waits stays readable while the link is being measured", async () => {
+  const h = await jam();
+  h.ui("leave").onclick();
+  await h.again(100);
+  await h.tapMic();
+  await h.advance(3000);
+  assert.match(h.ui("timing").textContent, /Round trip/);
+  assert.match(h.status, /Tap again to cancel/);
+  h.state("connected");
+  assert.match(h.status, /Tap again to cancel/);
+  await h.tapMic();
+  assert.match(h.status, /taken back/);
+});
+test("a request that a loss cancelled is named, at the loss and after it", async () => {
+  const h = await jam();
+  await h.tapMic();
+  await h.lose();
+  assert.match(h.status, /Link interrupted.*request was cancelled/);
+  await h.comeBack();
+  assert.match(h.status, /Connected again.*request was cancelled\. Tap Share microphone/);
+  // From here a tap asks again, and says so.
+  await h.tapMic();
+  assert.match(h.status, /Tap again to cancel/);
+  // A request the player took back is not mentioned again.
+  await h.tapMic();
+  await h.lose();
+  assert.doesNotMatch(h.status, /request/);
+  await h.comeBack();
+  assert.doesNotMatch(h.status, /request/);
+  h.asked[0].grant();
+  await h.settle();
+  assert.doesNotMatch(h.status, /stayed off/);
+  assert.equal(h.sending, false);
+});
+test("the end of a connection says that the microphone is off, if it was on", async () => {
+  for (const [on, finish] of [[true, h => h.state("failed")], [true, h => h.partnerLeaves()], [true, h => h.ui("leave").onclick()],
+                              [true, h => h.event("echoelShield")], [false, h => h.state("failed")], [false, h => h.partnerLeaves()]]) {
+    const h = await jam();
+    await h.tapMic();
+    if (on) h.asked[0].grant(); else await h.tapMic();
+    await h.settle();
+    assert.equal(h.sending, on);
+    finish(h);
+    assert.equal(/Your microphone is off\.$/.test(h.status), on, h.status);
+    if (on) assert.equal(h.asked[0].track.readyState, "ended");
+  }
+});
+test("switching the microphone off during a loss keeps the loss in view", async () => {
+  const h = await jam();
+  await h.tapMic();
+  h.asked[0].grant();
+  await h.settle();
+  await h.lose();
+  await h.tapMic();
+  assert.match(h.status, /Microphone off\. Link interrupted/);
+  await h.comeBack();
+  assert.match(h.status, /^Connected\./);
+});
 // Pads: what is struck here sounds here. What the partner struck keeps its beat or is dropped.
 for (const mode of ["bar", "live"]) {
   test(mode + ": while the line is down pads play here only, and the next one after it is sent", async () => {

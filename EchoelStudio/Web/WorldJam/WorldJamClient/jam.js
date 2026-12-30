@@ -5,6 +5,8 @@
   const pitches = [48, 50, 52, 55, 57, 60, 62, 64];
   const now = () => performance.now();
   const status = message => { ui("status").textContent = message; };
+  const waiting = "Waiting for your microphone. Tap again to cancel.";
+  const linkDown = "Link interrupted. Reconnecting… Pads play here only.";
   let context = null;
   let session = null;
   let busy = false;
@@ -91,6 +93,11 @@
     send(s, {type: "ping", id: s.serial});
   }
 
+  // Progress of the link replaces an older word about the link, never one about the microphone.
+  function progress(s, message) {
+    if (ui("status").textContent === s.told) status(s.told = message + (onAir(s) ? " Your microphone is on." : ""));
+  }
+
   function updateTiming(s) {
     const best = clock(s);
     sharedBeat(s);
@@ -101,8 +108,7 @@
       return;
     }
     if (!s.ready) {
-      status("Link ready. Your partner’s pads play " + (s.mode === "bar" ? "one bar later." : "on arrival.") +
-        (onAir(s) ? " Your microphone is on." : ""));
+      progress(s, "Link ready. Your partner’s pads play " + (s.mode === "bar" ? "one bar later." : "on arrival."));
       s.ready = true;
     }
     const barMs = 240000 / s.bpm;
@@ -302,7 +308,7 @@
       ui("incoming").disabled = true;
       ui("accept").disabled = true;
       ui("mic").disabled = !navigator.mediaDevices?.getUserMedia;
-      status("Connected. Pads play locally. Waiting for the link timing.");
+      status(s.told = "Connected. Pads play locally. Waiting for the link timing.");
       probe(s);
       s.timer = setInterval(() => {
         if (now() - s.lastProbe >= (s.probes.length < 4 ? 200 : 1500)) {
@@ -342,8 +348,10 @@
       if (pc.connectionState === "connected") {
         s.lost = false;
         studio.resume();
-        status(onAir(s) ? "Connected again. Your microphone is on. Use headphones." :
-                          "Connected. Use headphones for live microphone audio.");
+        status(s.told = onAir(s) ? "Connected again. Your microphone is on. Use headphones." :
+          s.asked?.wanted ? "Connected. " + waiting :
+          s.asked?.lost ? "Connected again. Your microphone request was cancelled. Tap Share microphone to renew it." :
+          "Connected. Use headphones for live microphone audio.");
       }
     };
     pc.ontrack = event => {
@@ -445,7 +453,7 @@
   }
 
   function end(message = "Connection ended. Pads are local.", keepLoop = false) {
-    const s = session;
+    const s = session, on = s && onAir(s);
     generation++;
     padGeneration++;
     wave.disconnect();
@@ -479,7 +487,7 @@
       ui(id).setAttribute("aria-pressed", "false");
     }
     ui("timing").textContent = "Link timing appears after connection.";
-    status(message);
+    status(message + (on ? " Your microphone is off." : ""));
   }
 
   ui("listen").onclick = async () => {
@@ -502,9 +510,9 @@
   // A lost link is no withdrawal. A microphone that is on stays on, and says so.
   function lose(s) {
     s.lost = true;
-    const on = onAir(s);
-    if (s.asked?.wanted) dropRequest(s, true);
-    status("Link interrupted. Reconnecting… Pads play here only." + (on ? " Your microphone stays on." : ""));
+    const on = onAir(s), open = s.asked?.wanted;
+    if (open) dropRequest(s, true);
+    status(s.told = linkDown + (on ? " Your microphone stays on." : open ? " Your microphone request was cancelled." : ""));
   }
 
   ui("mic").onclick = async () => {
@@ -516,7 +524,6 @@
       return status("Microphone request taken back.");
     }
     if (s.lost && !s.stream) return status("Share your microphone when the link is back.");
-    const waiting = "Waiting for your microphone. Tap again to cancel.";
     if (s.micBusy) {
       // The browser still shows its first question. Renew the wish and ask no second one.
       if (s.asked && !s.stream) { s.asked.wanted = true; status(waiting); }
@@ -531,7 +538,7 @@
         await s.quality?.stop();
         if (session !== s) return;
         await s.audio.sender.replaceTrack(null);
-        if (session === s) status("Microphone off.");
+        if (session === s) status("Microphone off." + (s.lost ? " " + linkDown : ""));
       } else {
         const request = s.asked = {wanted: true, lost: false};
         status(waiting);
@@ -551,7 +558,7 @@
             s.quality?.stop();
             s.stream = null;
             ui("mic").setAttribute("aria-pressed", "false");
-            status("Microphone stopped on this device.");
+            status("Microphone stopped on this device." + (s.lost ? " " + linkDown : ""));
           }
         };
         s.quality ??= JamQuality.control(s.pc, s.audio.sender, showQuality,
