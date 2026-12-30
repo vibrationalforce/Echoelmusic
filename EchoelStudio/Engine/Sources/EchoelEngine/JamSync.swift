@@ -320,6 +320,8 @@ public struct JamFollower: Sendable {
     public private(set) var timeline: JamTimeline?
     public private(set) var clock = JamClockEstimate()
     private var lastHeard: Double?
+    /// What the clocks were apart when the link went away.
+    private var offsetBefore: Double?
     private var lock = PhaseLock()
     private var needsLock = false
     private var settledAt = -Double.infinity
@@ -408,8 +410,19 @@ public struct JamFollower: Sendable {
     /// its clock with it: the answers from before say nothing about now. Until enough fresh ones came back
     /// this phone plays on as it is, or waits to come in.
     public mutating func linkReturned(at now: Double) {
+        offsetBefore = hostOffset ?? offsetBefore
         clock = JamClockEstimate()
         joined(at: now)
+    }
+
+    /// Host time minus this phone's time; nil until enough answers came back on this link. The first ones
+    /// on a path that is still settling can be slow one way only. They then allow the clock from before the
+    /// loss as well, and a phone that stayed awake and in step is not moved. After a sleep they rule it out.
+    private var hostOffset: Double? {
+        guard let fresh = clock.offset else { return nil }
+        guard let offsetBefore, clock.samples.count < JamClockEstimate.capacity,
+              clock.samples.allSatisfy({ abs(offsetBefore - $0.offset) <= $0.roundTrip / 2 + 0.002 }) else { return fresh }
+        return offsetBefore
     }
 
     /// The host said it ends the jam.
@@ -420,7 +433,7 @@ public struct JamFollower: Sendable {
     /// One phase check while this phone plays: `heard` is the tick it hears at `now` on its own
     /// clock. Folded into the host's bar, so loops of any whole-bar length stay in step.
     public mutating func correct(heard: Double, atLocal now: Double) -> JamCorrection {
-        guard phase == .following, let timeline, timeline.state.isPlaying, let offset = clock.offset,
+        guard phase == .following, let timeline, timeline.state.isPlaying, let offset = hostOffset,
               heard.isFinite, now.isFinite, now >= settledAt else { return .none }
         let gap = JamTimeline.phase(timeline.position(atHostTime: now + offset) - heard, bar: timeline.barTicks)
         let error = -gap / timeline.ticksPerSecond
@@ -450,7 +463,7 @@ public struct JamFollower: Sendable {
 
     /// The host plays and this phone does not: its next bar, once the clocks are measured.
     private mutating func plan(at now: Double) -> Action {
-        guard let timeline, let offset = clock.offset,
+        guard let timeline, let offset = hostOffset,
               let start = timeline.start(afterLocal: now, offset: offset, lead: Self.startLead) else {
             phase = .waiting
             return .none

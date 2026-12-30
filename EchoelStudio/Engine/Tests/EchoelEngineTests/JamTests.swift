@@ -553,6 +553,36 @@ final class JamTests: XCTestCase {
         }
     }
 
+    /// A phone that stayed awake is in step when the link comes back, whatever the first answers say: on a
+    /// path that is still settling they take 100 ms longer one way than the other. As long as they allow the
+    /// clock from before, it holds. Answers that contradict it, as after a sleep, count at once.
+    func testSlowFirstAnswersAfterALostLinkDoNotMoveAPhoneThatIsInStep() throws {
+        for (truth, slow, stays) in [(5.0, 0.1, true), (5.9, 0.0, false)] {
+            var follower = JamFollower()
+            func pong(_ id: Int, at now: Double, offset: Double, back: Double) -> JamPong {
+                let sent = now - 0.005 - back, there = sent + 0.005 + offset
+                return JamPong(id: UInt32(id), guestSentAt: sent, hostReceivedAt: there, hostSentAt: there)
+            }
+            let ticks = 120.0 * Double(MusicalTime.ticksPerQuarter) / 60
+            func state(at now: Double, offset: Double) -> JamState {
+                JamState(tempo: 120, signature: .common, isPlaying: true, anchorTick: (now + offset - 5) * ticks, anchorTime: now + offset)
+            }
+            follower.joined(at: 0)
+            for index in 0..<16 { follower.received(pong(index, at: 0.2, offset: 5, back: 0.005), at: 0.2) }
+            _ = follower.received(state(at: 0.3, offset: 5), at: 0.3, playing: true)
+            _ = follower.check(at: 0.4, playing: true)
+            _ = follower.correct(heard: 10 * ticks, atLocal: 10)
+            XCTAssertEqual(follower.correct(heard: 12 * ticks, atLocal: 12), .none, "in step before the loss")
+            follower.linkDropped()
+            follower.linkReturned(at: 20)
+            _ = follower.received(state(at: 20.1, offset: truth), at: 20.1, playing: true)
+            _ = follower.check(at: 20.1, playing: true)
+            for index in 0..<4 { follower.received(pong(100 + index, at: 20.4, offset: truth, back: 0.005 + slow), at: 20.4) }
+            _ = follower.check(at: 20.5, playing: true)
+            XCTAssertEqual(follower.correct(heard: 21 * ticks, atLocal: 21) == .none, stays, "clocks \(truth) s apart")
+        }
+    }
+
     /// Both phones stand still, the guest sleeps 0.9 s, and the host plays right after the link is back. The
     /// guest plans no start with the clock from before its sleep: four fresh answers first.
     func testAStartAfterALostLinkWaitsForFreshAnswers() throws {
