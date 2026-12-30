@@ -70,6 +70,25 @@ final class LocateTests: XCTestCase {
         XCTAssertEqual(core.positionSample, 12_345)
     }
 
+    /// The output can change its sample rate while the song stands on a bar line. A playhead one sample
+    /// past that line would skip every note that starts on it, and the click.
+    func testANewSampleRateNeverPutsThePlayheadPastItsLine() throws {
+        for (old, new) in [(44_100.0, 48_000.0), (48_000, 44_100), (48_000, 96_000), (96_000, 44_100)] {
+            let core = EngineCore(sampleRate: old)
+            for tempo in [97.0, 110, 120, 128, 140, 174] {
+                let map = Project(tempo: tempo).tempoMap
+                let was = TimeConversion(tempoMap: map, sampleRate: old), now = TimeConversion(tempoMap: map, sampleRate: new)
+                for line in 0..<Tick(128) {
+                    core.seek(toSample: was.sample(at: line * bar))
+                    let carried = InputGraphPosition(core: core, playing: false).frame(at: new), place = now.sample(at: line * bar)
+                    let what = "bar \(line + 1) at \(tempo) BPM, from \(old) to \(new) Hz"
+                    XCTAssertLessThanOrEqual(carried, place, what)
+                    XCTAssertGreaterThanOrEqual(carried, place - Int64((new / old).rounded(.up)), what)
+                }
+            }
+        }
+    }
+
     func testTheCueStaysInsideWhatASongHolds() {
         var cue = PlayStartCue()
         cue.set(-480)

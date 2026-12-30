@@ -17,8 +17,10 @@ public struct InputGraphPosition: Sendable {
         self.playing = playing && !core.countsIn
     }
 
+    /// The same point in song time at `newRate`, rounded down as `TimeConversion.sample(at:)` rounds:
+    /// a playhead one sample past the line it stood on would skip every note that starts there.
     public func frame(at newRate: Double) -> Int64 {
-        newRate == rate ? sample : MusicalTime.integer((Double(sample) * newRate / rate).rounded())
+        newRate == rate ? sample : MusicalTime.integer((Double(sample) * newRate / rate).rounded(.down))
     }
 
     public mutating func seek(to frame: Int64, rate: Double) {
