@@ -60,6 +60,39 @@ public struct VideoPadMixSource: Equatable, Sendable {
     }
 }
 
+/// Where a layer pass stands. The live blend around it can end at any moment: another app, a call,
+/// headphones in or out. What was performed until then waits for the performer all the same; only
+/// Keep, Discard or another song ends it.
+public struct VideoPadMixPass: Equatable, Sendable {
+    public enum Phase: Equatable, Sendable { case none, recording, waiting }
+    public private(set) var phase = Phase.none
+
+    public init() {}
+
+    public var isRecording: Bool { phase == .recording }
+    public var isWaiting: Bool { phase == .waiting }
+
+    public mutating func record() {
+        if phase == .none { phase = .recording }
+    }
+
+    /// The song stopped, looped, or the blend ended: a pass being recorded waits for the
+    /// performer when it holds enough to keep. False when it was too short.
+    @discardableResult
+    public mutating func end(canKeep: Bool) -> Bool {
+        guard phase == .recording else { return true }
+        phase = canKeep ? .waiting : .none
+        return canKeep
+    }
+
+    /// Kept, discarded, or its song is gone. Whether something performed goes with it.
+    @discardableResult
+    public mutating func clear() -> Bool {
+        defer { phase = .none }
+        return phase != .none
+    }
+}
+
 /// A take is transient until the performer keeps it. Only manual controls and
 /// played MIDI are captured. No camera, health or motion reading is an input.
 public struct VideoPadMixTake: Sendable {

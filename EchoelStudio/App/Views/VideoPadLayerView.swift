@@ -45,8 +45,9 @@ struct VideoPadLayerView: View {
     @State private var expanded = false
     @State private var message = ""
     @State private var work: Task<Void, Never>?
-    @State private var capturing = false
-    @State private var pending = false
+    @State private var pass = VideoPadMixPass()
+    /// The blend is over and the faders play again; the owner stays for the pass that waits.
+    @State private var blendEnded = false
     @State private var followNote = false
     @State private var followBody = false
     @State private var x = 0.0
@@ -62,7 +63,7 @@ struct VideoPadLayerView: View {
     }
 
     private var available: Bool {
-        phase == .active && !engine.streamReserved && streaming?.isOn != true && engine.isRunning
+        phase != .background && !engine.streamReserved && streaming?.isOn != true && engine.isRunning
     }
 
     private var wireAllowed: Bool {
@@ -74,9 +75,12 @@ struct VideoPadLayerView: View {
     }
 
     var body: some View {
-        DisclosureGroup(mix == nil ? "Echoel Layer" : "Echoel Layer · Live", isExpanded: $expanded) {
+        DisclosureGroup(mix == nil ? "Echoel Layer" : blendEnded ? "Echoel Layer · Take waiting" : "Echoel Layer · Live",
+                        isExpanded: $expanded) {
             VStack(alignment: .leading, spacing: Theme.Space.m) {
-                if let mix {
+                if let mix, blendEnded {
+                    passControls(mix)
+                } else if let mix {
                     live(mix)
                 } else {
                     setup
@@ -88,18 +92,22 @@ struct VideoPadLayerView: View {
             .padding(.vertical, Theme.Space.s)
             .buttonStyle(ToolButtonStyle())
         }
-        .onChange(of: available) { _, flag in if !flag { close() } }
+        .onChange(of: available) { _, flag in if !flag { endBlend() } }
         .onChange(of: engine.isPlaying) { _, running in
-            if !running, capturing { finish() }
+            if !running, pass.isRecording { finish() }
             if running { work?.cancel() }
         }
-        .onChange(of: store.documentGeneration) { _, _ in close() }
+        .onChange(of: store.documentGeneration) { _, _ in
+            let lost = pass.clear()
+            close()
+            if lost { report("Another song opened, so the layer take was not kept.") }
+        }
         .task(id: mix.map { ObjectIdentifier($0) }) {
-            guard let mix else { return }
+            guard let mix, !blendEnded else { return }
             while !Task.isCancelled {
                 guard self.mix === mix else { return }
                 guard available, engine.ownsPadMix(mix.bus), mix.generation == store.documentGeneration,
-                      lastBreak == engine.outputBreaks else { close(); return }
+                      lastBreak == engine.outputBreaks else { endBlend(); return }
                 update(mix)
                 do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
             }
@@ -137,6 +145,8 @@ struct VideoPadLayerView: View {
                 x = 0; y = 0; z = 0
                 followBody = false; followNote = false; wireframe = false
                 lastBreak = engine.outputBreaks
+                pass = VideoPadMixPass()
+                blendEnded = false
                 message = ""
                 mix = opened
             }
@@ -166,14 +176,14 @@ struct VideoPadLayerView: View {
                         }
                         .frame(minHeight: Theme.Size.touch)
                         .accessibilityLabel("Clips on " + source.name)
-                        .disabled(capturing || pending || busy || work != nil)
+                        .disabled(pass.phase != .none || busy || work != nil)
                     }
                 }
                 if layer.bus.sources[index].movie == nil {
                     DisclosureGroup("Percussion · " + source.name) {
                         VideoPadControls(track: source, rhythm: true)
                     }
-                    .disabled(pending || busy || work != nil)
+                    .disabled(pass.isWaiting || busy || work != nil)
                 }
             }
         }
@@ -186,12 +196,18 @@ struct VideoPadLayerView: View {
         Text("While held, bend moves X, slide moves Y and pressure moves Z. On a pair, pressure also moves X.")
             .font(Theme.Font.caption)
         Toggle("Use mapped body pan locally", isOn: $followBody)
-            .disabled(capturing || pending)
+            .disabled(pass.phase != .none)
         Text("Map pan under Space and body on the live instrument. It offsets X on this device only. Body control is off during a mix take. Starting a stream ends this blend.")
             .font(Theme.Font.caption)
-        if capturing {
+        passControls(layer)
+        Button("End Mix and Restore Faders") { close() }
+            .disabled(pass.phase != .none || work != nil)
+    }
+
+    @ViewBuilder private func passControls(_ layer: VideoPadLayerMix) -> some View {
+        if pass.isRecording {
             Button("End Layer Take") { finish() }
-        } else if pending {
+        } else if pass.isWaiting {
             if work != nil {
                 ProgressView("Preparing layer take…")
                 Button("Cancel") { work?.cancel() }
@@ -200,7 +216,7 @@ struct VideoPadLayerView: View {
                     .disabled(!canKeep)
                     .accessibilityIdentifier("studio.videoSampler.mix.film")
                 Button("Keep Mix Only") { keep(layer, film: false) }.disabled(!canKeep)
-                Button("Discard Layer Take") { layer.take = nil; pending = false; message = "" }
+                Button("Discard Layer Take") { discard(layer) }
                 Text("Stop playback to keep. The mix writes volume lanes. The film cuts to the strongest visible layer. One undo restores both.")
                     .font(Theme.Font.caption)
             }
@@ -210,8 +226,6 @@ struct VideoPadLayerView: View {
             Text("Start Arrange playback first. The pass ends at Stop or the first loop. Capture uses the song clock and preserves existing fader lanes.")
                 .font(Theme.Font.caption)
         }
-        Button("End Mix and Restore Faders") { close() }
-            .disabled(capturing || pending || work != nil)
     }
 
     private var canKeep: Bool {
@@ -278,12 +292,12 @@ struct VideoPadLayerView: View {
                                  y: y + note.slide - 0.5, z: z + note.pressure)
         }
         layer.publicWeights = pose.weights(count: layer.tracks.count)
-        if capturing {
+        if pass.isRecording {
             guard engine.isPlaying, !recording.isRecording, !recording.isCommitting,
                   usesArrangement(layer), !busy,
                   layer.take?.add(pose, at: engine.playheadTick(in: store.project)) == true else { finish(); return }
         }
-        if followBody && !capturing && !pending && !engine.streamReserved,
+        if followBody && pass.phase == .none && !engine.streamReserved,
            let pan = VideoPadControls.picturePan(track: played ?? track, project: store.project, engine: engine) {
             pose = VideoPadBlend(x: pose.x + pan, y: pose.y, z: pose.z)
         }
@@ -301,16 +315,39 @@ struct VideoPadLayerView: View {
         do {
             layer.take = try VideoPadMixTake(tracks: layer.tracks, in: store.project)
             followBody = false
-            capturing = true
+            pass.record()
             message = ""
             update(layer)
         } catch { report(error.localizedDescription) }
     }
 
     private func finish() {
-        capturing = false
-        pending = mix?.take?.canKeep == true
-        if !pending { mix?.take = nil; report("Play forward for a little longer.") }
+        guard !pass.end(canKeep: mix?.take?.canKeep == true) else { return }
+        mix?.take = nil
+        report("Play forward for a little longer.")
+    }
+
+    private func discard(_ layer: VideoPadLayerMix) {
+        layer.take = nil
+        pass.clear()
+        message = ""
+        if blendEnded { close() }
+    }
+
+    /// The app left the screen, a stream began or the output changed: the faders play again. What
+    /// was performed needs neither the screen nor the output, so a pass still waits for Keep.
+    private func endBlend() {
+        guard let mix, !blendEnded else { return }
+        engine.endPadMix(mix.bus)
+        let kept = pass.end(canKeep: mix.take?.canKeep == true)
+        guard pass.isWaiting else {
+            close()
+            report(kept ? "The layer mix ended because the app or its audio changed. The faders play again."
+                   : "The layer mix ended because the app or its audio changed. The layer take was too short to keep.")
+            return
+        }
+        blendEnded = true
+        report("The layer mix ended because the app or its audio changed. The layer take waits for Keep.")
     }
 
     private func keep(_ layer: VideoPadLayerMix, film: Bool) {
@@ -327,7 +364,7 @@ struct VideoPadLayerView: View {
                 } onCancel: { worker.cancel() }
                 try Task.checkCancellation()
                 guard mix === layer, layer.generation == store.documentGeneration, canKeep,
-                      engine.ownsPadMix(layer.bus), store.project == song else { throw FilmDirectorError.changed }
+                      store.project == song else { throw FilmDirectorError.changed }
                 try store.perform(commands, title: film ? "Layer Mix and Film" : "Layer Mix")
                 close()
                 report(film ? "Added volume lanes and Layer Film to Arrange." : "Added volume lanes to Arrange.")
@@ -341,8 +378,8 @@ struct VideoPadLayerView: View {
         work?.cancel()
         if let mix { engine.endPadMix(mix.bus) }
         mix = nil
-        pending = false
-        capturing = false
+        pass = VideoPadMixPass()
+        blendEnded = false
         message = ""
     }
 

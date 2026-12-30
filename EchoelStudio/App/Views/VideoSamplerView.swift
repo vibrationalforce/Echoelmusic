@@ -233,7 +233,7 @@ struct VideoSamplerView: View {
             .buttonStyle(ToolButtonStyle()).disabled(performing || busy || !hasPicture || layers != nil)
             .accessibilityHint("Export all arranged picture tracks and the song mix, including the Pad Film track if created.")
         NavigationLink("Light Show") { LightShowView() }
-            .frame(minHeight: Theme.Size.touch)
+            .frame(minHeight: Theme.Size.touch).disabled(performing || busy || layers != nil)
     }
 
     @ViewBuilder private func grainPanel(_ track: Track) -> some View {

@@ -85,6 +85,30 @@ final class VideoPadMixTests: XCTestCase {
         return project
     }
 
+    func testWhatWasPerformedOutlivesTheLiveBlendAroundIt() {
+        // Recorded, stopped, waiting for Keep. Control Center, a call, headphones: the blend ends.
+        var pass = VideoPadMixPass()
+        XCTAssertFalse(pass.clear())
+        pass.record()
+        XCTAssertTrue(pass.end(canKeep: true))
+        XCTAssertTrue(pass.isWaiting)
+        XCTAssertTrue(pass.end(canKeep: false), "a finished pass is not judged again")
+        XCTAssertTrue(pass.isWaiting)
+        pass.record()
+        XCTAssertTrue(pass.isWaiting, "a new pass cannot overwrite the one that waits")
+        // Another song: gone, and the caller learns that something was lost.
+        XCTAssertTrue(pass.clear())
+        XCTAssertEqual(pass.phase, .none)
+
+        // Cut off while recording: it waits too, unless there is nothing to keep.
+        pass.record()
+        XCTAssertTrue(pass.isRecording)
+        XCTAssertFalse(pass.end(canKeep: false))
+        XCTAssertEqual(pass.phase, .none)
+        XCTAssertTrue(pass.end(canKeep: true), "no pass, nothing lost")
+        XCTAssertEqual(pass.phase, .none)
+    }
+
     func testPercussionOnlyCornerKeepsMovingPictureAndSeparateSpatialAutomation() async throws {
         let project = try withPercussion(song(count: 2))
         let ids = [project.tracks[0].id, project.tracks[2].id, project.tracks[1].id]
