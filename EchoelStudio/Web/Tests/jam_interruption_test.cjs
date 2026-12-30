@@ -1,0 +1,365 @@
+"use strict";
+
+// What was started before an interruption, and what of it may still take effect afterwards.
+// The page's own scripts run against one manual clock, a silent audio engine and a line that
+// can be cut or stall. No network, output device or microphone is touched.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+const vm = require("node:vm");
+
+const client = path.join(__dirname, "../WorldJam/WorldJamClient");
+const read = name => fs.readFileSync(path.join(client, name), "utf8");
+const page = ["score.js", "package.js", "sync.js", "together.js"].map(read).join("\n") +
+  "\nconst echoelResonance = () => ({active: () => false, disconnect() {}});\n" +
+  read("quality.js") + "\n" + read("jam.js");
+
+function element() {
+  const classes = new Set(), listeners = {};
+  return {
+    value: "", textContent: "", hidden: false, disabled: false, dataset: {}, children: [], files: [], attributes: {},
+    classList: {add: c => classes.add(c), remove: c => classes.delete(c),
+      toggle: (c, on) => { if (on) classes.add(c); else classes.delete(c); }, contains: c => classes.has(c)},
+    setAttribute(k, v) { this.attributes[k] = String(v); },
+    getAttribute(k) { return this.attributes[k] ?? null; },
+    addEventListener(k, f) { (listeners[k] ??= []).push(f); },
+    append(...items) { this.children.push(...items); },
+    replaceChildren(...items) { this.children = items; },
+    add(item) { this.children.push(item); },
+    querySelector() { return this.children[0] ?? element(); },
+    querySelectorAll() { return this.children; },
+    pause() {}, focus() {}, select() {}, play: async () => {}
+  };
+}
+
+async function jam(mode = "bar", bpm = 150, guest = false) {
+  let time = 1000, serial = 0;
+  const jobs = new Map(), nodes = new Map(), events = {}, notes = [], sent = [], held = [], asked = [], channels = {};
+  const settle = async () => { for (let i = 0; i < 12; i++) await new Promise(r => setImmediate(r)); };
+  const at = (delay, fn, every) => { jobs.set(++serial, {at: time + delay, fn, every}); return serial; };
+  async function advance(ms) {
+    const end = time + ms;
+    for (;;) {
+      const next = [...jobs].filter(([, j]) => j.at <= end).sort((a, b) => a[1].at - b[1].at || a[0] - b[0])[0];
+      if (!next) break;
+      const [id, job] = next;
+      time = Math.max(time, job.at);
+      if (job.every) job.at = time + job.every; else jobs.delete(id);
+      job.fn();
+      await settle();
+    }
+    time = end;
+    await settle();
+  }
+  const ui = id => {
+    if (!nodes.has(id)) nodes.set(id, element());
+    return nodes.get(id);
+  };
+  for (const [id, value] of Object.entries({tempo: String(bpm), mode, route: "local", lane: "0", bar: "0", pitch: "60"})) ui(id).value = value;
+  for (const id of ["mic", "click", "run-score"]) ui(id).setAttribute("aria-pressed", "false");
+  for (let key = 0; key < 8; key++) { const pad = element(); pad.dataset.key = String(key); ui("pads").append(pad); }
+
+  // The audio clock stands still during a call. What was planned then sounds that much later.
+  let engine = null, halted = null, behind = 0;
+  class Context {
+    constructor() { engine = this; }
+    state = "running";
+    destination = {};
+    get currentTime() { return ((halted ?? time) - behind) / 1000; }
+    async resume() {}
+    async close() { this.state = "closed"; }
+    createGain() {
+      const gain = {setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}};
+      return {gain, connect: target => target, disconnect() {}};
+    }
+    createOscillator() {
+      const note = {node: null, type: "", start: Infinity, end: Infinity};
+      const node = {context: this, frequency: {}, connect: target => target, disconnect() {},
+        start(when) { note.start = Math.round(when * 1000) + behind; note.type = node.type; notes.push(note); },
+        stop(when) {
+          note.end = Math.min(note.end, when === undefined ? time : Math.round(when * 1000) + behind);
+          at(Math.max(0, note.end - time), () => { if (note.end <= time) node.onended?.(); });
+        }};
+      return node;
+    }
+  }
+  // The partner's clock runs 300 ms ahead, ten milliseconds away in each direction.
+  const remote = t => t + 300;
+  let line = "up";
+  const travel = fn => {
+    if (line === "stalled") held.push(fn);
+    else if (line === "up") at(10, fn);
+  };
+  function channel(label, options = {}) {
+    const dc = {label, ordered: options.ordered ?? true, maxRetransmits: options.maxRetransmits ?? null, maxPacketLifeTime: null,
+      readyState: "connecting", bufferedAmount: 0, close() { this.readyState = "closed"; },
+      send(raw) {
+        const packet = JSON.parse(raw);
+        sent.push({...packet, at: packet.at, sentAt: time, state: peer.connectionState});
+        if (packet.type !== "ping") return;
+        travel(() => {
+          const t1 = remote(time), pong = {type: "pong", id: packet.id, t1, t2: t1, anchor: guest ? remote(h.anchor) : null};
+          travel(() => dc.onmessage?.({data: JSON.stringify(pong)}));
+        });
+      }};
+    channels[label] = dc;
+    return dc;
+  }
+  let peer = null, attach = async function (track) { this.track = track; };
+  class Peer {
+    constructor() {
+      peer = this;
+      this.connectionState = "new";
+      this.signalingState = "stable";
+      this.iceGatheringState = "complete";
+      this.sender = {track: null, replaceTrack: track => attach.call(this.sender, track)};
+    }
+    addTransceiver() { return {sender: this.sender, receiver: {track: {kind: "audio"}}}; }
+    getTransceivers() { return [this.addTransceiver()]; }
+    createDataChannel(label, options) { return channel(label, options); }
+    async createOffer() { return {type: "offer", sdp: "a=candidate:1"}; }
+    async createAnswer() { return {type: "answer", sdp: "a=candidate:1"}; }
+    async setLocalDescription(description) { this.localDescription = description; this.signalingState = "have-local-offer"; }
+    async setRemoteDescription() { this.signalingState = "stable"; }
+    async getStats() { return new Map(); }
+    close() { this.connectionState = "closed"; }
+  }
+  const getUserMedia = () => new Promise((give, refuse) => {
+    const track = {readyState: "live", stop() { this.readyState = "ended"; }};
+    asked.push({track, refuse: () => refuse(Error("NotAllowedError")), grant: () => give({getTracks: () => [track], getAudioTracks: () => [track]})});
+  });
+  const listen = (name, fn) => { (events[name] ??= []).push(fn); };
+  const document = {hidden: false, addEventListener: listen, getElementById: ui, createElement: element, documentElement: {lang: "en"}, body: element()};
+  const window = {AudioContext: Context, RTCPeerConnection: Peer, addEventListener: listen};
+  vm.runInNewContext(page, {window, document, crypto: globalThis.crypto, RTCPeerConnection: Peer, MediaStream: class {}, Option: element,
+    navigator: {mediaDevices: {getUserMedia}, userAgent: "", platform: ""}, performance: {now: () => time}, console,
+    setTimeout: (fn, ms = 0) => at(ms, fn), clearTimeout: id => jobs.delete(id),
+    setInterval: (fn, ms) => at(ms, fn, ms), clearInterval: id => jobs.delete(id), btoa, atob, Blob, URL, TextEncoder});
+
+  const state = value => { peer.connectionState = value; peer.onconnectionstatechange(); };
+  const h = {
+    ui, notes, sent, asked, advance, settle,
+    get now() { return time; },
+    get status() { return ui("status").textContent; },
+    get sending() { return peer.sender.track?.readyState === "live"; },
+    get pressed() { return ui("mic").getAttribute("aria-pressed"); },
+    // Notes that reached the ear: they began, and nothing stopped them before.
+    heard: (type = "triangle", from = 0) => notes.filter(n => n.type === type && n.end > n.start && n.start <= time && n.start >= from).map(n => n.start),
+    event(name) { for (const fn of events[name] ?? []) fn(); },
+    hide(value) { document.hidden = value; for (const fn of events.visibilitychange) fn(); },
+    cut() { line = "cut"; }, stall() { line = "stalled"; },
+    async restore() { line = "up"; for (const fn of held.splice(0)) fn(); await settle(); },
+    state,
+    // Browsers differ in how soon they report a cut line. Chromium takes 5.7 s.
+    async lose(after = 5700) { line = "cut"; await advance(after); state("disconnected"); await settle(); },
+    async comeBack() { line = "up"; state("connected"); await settle(); },
+    awake() { engine.onstatechange?.(); },
+    async call(ms) {
+      halted = time;
+      engine.state = "interrupted";
+      engine.onstatechange?.();
+      await advance(ms);
+      for (const note of notes) if (note.end > halted) { note.start = Math.max(note.start, halted) + ms; note.end += ms; }
+      behind += ms;
+      halted = null;
+      engine.state = "running";
+      engine.onstatechange?.();
+      await settle();
+    },
+    partnerLeaves() { channels["echoel-jam-v1"].readyState = "closed"; channels["echoel-jam-v1"].onclose(); },
+    async strike(key = 1) { ui("pads").children[key].onpointerdown({button: 0, preventDefault() {}}); await settle(); },
+    pads: () => sent.filter(p => p.type === "pad"),
+    id: 0,
+    // The partner's strike, by this device's clock.
+    hit(struck = time, id = ++h.id) { h.id = Math.max(h.id, id); travelNow({type: "pad", id, key: 2, at: remote(struck)}); },
+    // The partner's side of the shared score.
+    score: packet => channels["echoel-score-v1"].onmessage({data: JSON.stringify(packet)}),
+    async tapMic() { ui("mic").onclick(); await settle(); },
+    slowAttach() { let go; attach = function (track) { return new Promise(done => { go = () => { this.track = track; done(); }; }); }; return () => { attach = async function (track) { this.track = track; }; go(); }; }
+  };
+  const travelNow = packet => {
+    const deliver = () => channels["echoel-jam-v1"].onmessage({data: JSON.stringify(packet)});
+    if (line === "stalled") held.push(deliver); else if (line === "up") deliver();
+  };
+  if (guest) {
+    ui("incoming").value = JSON.stringify({v: 1, type: "offer", bpm, mode, sdp: "a=candidate:1"});
+    await ui("accept").onclick();
+    peer.ondatachannel({channel: channel("echoel-jam-v1", {ordered: false, maxRetransmits: 0})});
+    peer.ondatachannel({channel: channel("echoel-score-v1")});
+  } else await ui("host").onclick();
+  await settle();
+  state("connected");
+  h.anchor = time + 300;  // Where both players count from: 300 ms after the channel opens.
+  for (const dc of Object.values(channels)) { dc.readyState = "open"; dc.onopen(); }
+  await advance(1000);
+  assert.match(ui("timing").textContent, /Round trip/);
+  return h;
+}
+
+// A microphone opens only for a wish that still stands.
+test("a microphone granted after the line was lost and came back stays closed", async () => {
+  const h = await jam();
+  await h.tapMic();
+  await h.lose();
+  await h.comeBack();
+  await h.advance(500);
+  h.asked[0].grant();
+  await h.settle();
+  assert.equal(h.sending, false);
+  assert.equal(h.asked[0].track.readyState, "ended");
+  assert.equal(h.pressed, "false");
+  assert.match(h.status, /Tap Share microphone/);
+});
+test("a microphone granted while the line is down stays closed after the return", async () => {
+  const h = await jam();
+  await h.tapMic();
+  await h.lose();
+  h.asked[0].grant();
+  await h.settle();
+  await h.comeBack();
+  await h.advance(500);
+  assert.equal(h.sending, false);
+  assert.equal(h.asked[0].track.readyState, "ended");
+});
+test("a second tap before the answer takes the request back, a third one renews it", async () => {
+  const h = await jam();
+  await h.tapMic();
+  assert.match(h.status, /Tap again to cancel/);
+  await h.tapMic();
+  assert.match(h.status, /taken back/);
+  h.asked[0].grant();
+  await h.settle();
+  assert.match(h.status, /taken back/);
+  assert.equal(h.sending, false);
+  assert.equal(h.asked[0].track.readyState, "ended");
+  assert.equal(h.pressed, "false");
+  await h.tapMic();
+  await h.tapMic();
+  await h.tapMic();
+  assert.equal(h.asked.length, 2, "one question to the browser at a time");
+  h.asked[1].grant();
+  await h.settle();
+  assert.equal(h.sending, true);
+  assert.equal(h.pressed, "true");
+});
+test("a tap while the track is being attached closes it again", async () => {
+  const h = await jam();
+  const attached = h.slowAttach();
+  await h.tapMic();
+  h.asked[0].grant();
+  await h.settle();
+  await h.tapMic();
+  assert.equal(h.asked[0].track.readyState, "ended");
+  attached();
+  await h.settle();
+  assert.equal(h.sending, false);
+  assert.equal(h.pressed, "false");
+  assert.match(h.status, /taken back/);
+});
+test("a link lost while the track is being attached closes it, too", async () => {
+  const h = await jam();
+  const attached = h.slowAttach();
+  await h.tapMic();
+  h.asked[0].grant();
+  await h.settle();
+  await h.lose();
+  assert.equal(h.asked[0].track.readyState, "ended");
+  assert.doesNotMatch(h.status, /stays on/);
+  attached();
+  await h.settle();
+  assert.equal(h.pressed, "false");
+  assert.match(h.status, /stayed off\. Share it when the link is back/);
+});
+test("an ordinary permission dialog and a short stall keep the request", async () => {
+  const h = await jam();
+  await h.tapMic();
+  h.event("echoelInactive");
+  h.stall();
+  await h.advance(3000);
+  await h.restore();
+  h.event("echoelActive");
+  h.asked[0].grant();
+  await h.settle();
+  assert.equal(h.sending, true);
+  assert.equal(h.pressed, "true");
+  assert.match(h.status, /Microphone audio is going/);
+});
+test("a refused request that was already taken back says nothing more", async () => {
+  const h = await jam();
+  await h.tapMic();
+  await h.tapMic();
+  const said = h.status;
+  h.asked[0].refuse();
+  await h.settle();
+  assert.equal(h.status, said);
+  await h.tapMic();
+  assert.equal(h.asked.length, 2);
+  h.asked[1].refuse();
+  await h.settle();
+  assert.match(h.status, /Microphone unavailable/);
+});
+test("a permission that arrives before the app is active again is not dropped in silence", async () => {
+  const h = await jam();
+  await h.tapMic();
+  h.event("echoelInactive");
+  h.asked[0].grant();
+  await h.settle();
+  h.event("echoelActive");
+  assert.equal(h.sending, false);
+  assert.equal(h.asked[0].track.readyState, "ended");
+  assert.match(h.status, /stayed off\. Tap Share microphone/);
+});
+test("no microphone is asked for while the line is down", async () => {
+  const h = await jam();
+  await h.lose();
+  await h.tapMic();
+  assert.equal(h.asked.length, 0);
+  assert.match(h.status, /when the link is back/);
+  await h.comeBack();
+  await h.tapMic();
+  h.asked[0].grant();
+  await h.settle();
+  assert.equal(h.sending, true);
+});
+test("hiding the page ends a connection that waits for a microphone, not one that no longer does", async () => {
+  for (const takenBack of [false, true]) {
+    const h = await jam();
+    await h.tapMic();
+    if (takenBack) await h.tapMic();
+    h.hide(true);
+    h.asked[0].grant();
+    await h.settle();
+    h.hide(false);
+    assert.equal(h.asked[0].track.readyState, "ended");
+    assert.equal(h.ui("leave").hidden, !takenBack);
+  }
+});
+test("a microphone that is on stays on through a loss, visibly, and is asked for once", async () => {
+  const h = await jam();
+  await h.tapMic();
+  h.asked[0].grant();
+  await h.settle();
+  await h.lose();
+  assert.match(h.status, /microphone stays on/);
+  await h.comeBack();
+  assert.equal(h.sending, true);
+  assert.equal(h.pressed, "true");
+  assert.equal(h.asked.length, 1);
+  assert.match(h.status, /microphone is on/);
+  // After a long loss the clock is measured again. Its message keeps the open microphone in view.
+  await h.lose();
+  await h.advance(9000);
+  await h.comeBack();
+  await h.advance(6000);
+  assert.match(h.status, /Link ready.*microphone is on/);
+  // It can be switched off while nobody is there, and then stays off.
+  await h.lose();
+  await h.tapMic();
+  assert.equal(h.sending, false);
+  assert.equal(h.pressed, "false");
+  await h.comeBack();
+  assert.equal(h.sending, false);
+  assert.equal(h.asked.length, 1);
+  assert.doesNotMatch(h.status, /microphone is on/);
+});

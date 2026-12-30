@@ -91,7 +91,8 @@
       return;
     }
     if (!s.ready) {
-      status(s.mode === "bar" ? "Link ready. Your partner’s pads play one bar later." : "Link ready. Your partner’s pads play on arrival.");
+      status("Link ready. Your partner’s pads play " + (s.mode === "bar" ? "one bar later." : "on arrival.") +
+        (onAir(s) ? " Your microphone is on." : ""));
       s.ready = true;
     }
     const barMs = 240000 / s.bpm;
@@ -325,8 +326,12 @@
       if (session !== s) return;
       refreshDiagnostics();
       if (pc.connectionState === "failed") end("Connection failed. Try a TURN relay on both devices, then exchange fresh codes.");
-      if (pc.connectionState === "disconnected") status("Link interrupted. Reconnecting…");
-      if (pc.connectionState === "connected") status("Connected. Use headphones for live microphone audio.");
+      if (pc.connectionState === "disconnected") lose(s);
+      if (pc.connectionState === "connected") {
+        s.lost = false;
+        status(onAir(s) ? "Connected again. Your microphone is on. Use headphones." :
+                          "Connected. Use headphones for live microphone audio.");
+      }
     };
     pc.ontrack = event => {
       if (session !== s || event.track.kind !== "audio") return;
@@ -469,10 +474,41 @@
     catch { status("Playback is paused by your browser. Allow audio and tap Hear partner again."); }
   };
 
+  // The browser can answer minutes after the tap. Its answer opens the microphone only
+  // while that wish still stands: a second tap or a lost link takes it back.
+  const onAir = s => !!s.stream && !s.asked;
+  function dropRequest(s, lost) {
+    s.asked.wanted = false;
+    s.asked.lost = lost;
+    s.stream?.getTracks().forEach(track => track.stop());
+  }
+  function stayedOff(s, request) {
+    if (session !== s || !(request.wanted || request.lost)) return;
+    status("Your microphone stayed off. " + (s.lost ? "Share it when the link is back." : "Tap Share microphone to share it."));
+  }
+  // A lost link is no withdrawal. A microphone that is on stays on, and says so.
+  function lose(s) {
+    s.lost = true;
+    const on = onAir(s);
+    if (s.asked?.wanted) dropRequest(s, true);
+    status("Link interrupted. Reconnecting…" + (on ? " Your microphone stays on." : ""));
+  }
+
   ui("mic").onclick = async () => {
     const s = session;
     if (wave.active()) return status("Stop Resonance before using a microphone.");
-    if (!s?.audio || s.micBusy || !canShare()) return;
+    if (!s?.audio || !canShare()) return;
+    if (s.asked?.wanted) {
+      dropRequest(s, false);
+      return status("Microphone request taken back.");
+    }
+    if (s.lost && !s.stream) return status("Share your microphone when the link is back.");
+    const waiting = "Waiting for your microphone. Tap again to cancel.";
+    if (s.micBusy) {
+      // The browser still shows its first question. Renew the wish and ask no second one.
+      if (s.asked && !s.stream) { s.asked.wanted = true; status(waiting); }
+      return;
+    }
     s.micBusy = true;
     try {
       if (s.stream) {
@@ -484,9 +520,14 @@
         await s.audio.sender.replaceTrack(null);
         if (session === s) status("Microphone off.");
       } else {
+        const request = s.asked = {wanted: true, lost: false};
+        status(waiting);
         const stream = await navigator.mediaDevices.getUserMedia({video: false, audio: {echoCancellation: false,
                                                                     noiseSuppression: false, autoGainControl: false}});
-        if (session !== s || !canShare()) { stream.getTracks().forEach(track => track.stop()); return; }
+        if (session !== s || !request.wanted || !canShare()) {
+          stream.getTracks().forEach(track => track.stop());
+          return stayedOff(s, request);
+        }
         s.stream = stream;
         const track = stream.getAudioTracks()[0];
         await s.audio.sender.replaceTrack(track);
@@ -512,9 +553,11 @@
       if (session === s) {
         s.quality?.stop();
         ui("mic").setAttribute("aria-pressed", "false");
-        status("Microphone unavailable. Check browser permission and the audio input.");
+        // A track that was closed while it was being attached ends here, too.
+        if (s.asked && !s.asked.wanted) stayedOff(s, s.asked);
+        else status("Microphone unavailable. Check browser permission and the audio input.");
       }
-    } finally { s.micBusy = false; }
+    } finally { s.micBusy = false; s.asked = null; }
   };
 
   async function playPad(key) {
@@ -584,7 +627,7 @@
     padGeneration++;
     stopPadVoices();
     if (session) session.padsPaused = true;
-    if (session?.stream || (session?.micBusy && document.hidden))
+    if (session?.stream || (session?.asked?.wanted && document.hidden))
       end("Sharing stopped. Your local loop is still here.");
   }
   window.addEventListener("echoelShield", () => {
