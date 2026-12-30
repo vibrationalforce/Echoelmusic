@@ -22,6 +22,8 @@ struct TranscribeView: View {
     @State private var job: Task<Void, Never>?
     @State private var outcome: String?
     @State private var timingUnavailable = false
+    /// Audio started while the part was heard. Said until the next try, not only while it sounds.
+    @State private var interrupted = false
 
     var body: some View {
         NavigationStack {
@@ -40,7 +42,11 @@ struct TranscribeView: View {
         }
         .preferredColorScheme(.dark)
         .onAppear(perform: loadLanguages)
-        .onChange(of: audioRuns) { _, runs in if runs { job?.cancel() } }
+        .onChange(of: audioRuns) { _, runs in
+            guard runs, let job else { return }
+            job.cancel()
+            interrupted = true
+        }
         .onDisappear { job?.cancel() }
     }
 
@@ -117,6 +123,11 @@ struct TranscribeView: View {
                     .foregroundStyle(Theme.Color.textSecondary)
             }
         }
+        if interrupted {
+            Text("Audio started, so listening stopped. No subtitles were added. Transcribe the part again.")
+                .font(Theme.Font.body)
+                .foregroundStyle(Theme.Color.text)
+        }
         if let outcome {
             Text(outcome)
                 .font(Theme.Font.body)
@@ -152,6 +163,7 @@ struct TranscribeView: View {
     /// Hears the part off the main thread, then writes the cues through the one door.
     private func transcribe() {
         timingUnavailable = false
+        interrupted = false
         guard !audioRuns else { return }
         guard let source, let url = documents.mediaURL(source.file) else {
             outcome = "The file is not where the song keeps it; transcribing needs it."
@@ -190,7 +202,8 @@ struct TranscribeView: View {
             }
             let result = await withTaskCancellationHandler { await hearing.result } onCancel: { hearing.cancel() }
             job = nil
-            guard !Task.isCancelled, !audioRuns else { return }
+            if audioRuns { interrupted = true }
+            guard !Task.isCancelled, !interrupted else { return }
             switch result {
             case .failure(let error):
                 if error is CancellationError { return }
