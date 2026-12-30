@@ -2,7 +2,7 @@
 
 function studioTogether({ui,audio,enableAudio,link}) {
   const author = JamMedia.uid().replaceAll("-","").slice(0,24);
-  const names = ["Lead","Bass"], history = [], renders = [null,null];
+  const names = ["Lead","Bass"], history = [], renders = [null,null], picks = [0,0];
   const note = p => ["C","C♯","D","D♯","E","F","F♯","G","G♯","A","A♯","B"][p%12]+(Math.floor(p/12)-1);
   const spell = value => value.length ? value.map(note).join(" + ") : "Rest";
   const track = () => Number(ui("lane").value);
@@ -131,6 +131,7 @@ function studioTogether({ui,audio,enableAudio,link}) {
     const stamp = signature(t);
     if (!stamp) throw Error("Resolve this track’s conflicts before attaching audio.");
     stop();
+    ++picks[t];
     renders[t] = {media,buffer:null,stamp};
     draw();
     notice(names[t]+" render loaded. Start the loop to listen.");
@@ -236,14 +237,17 @@ function studioTogether({ui,audio,enableAudio,link}) {
     const input = event.target, file = input.files[0], t = track(), stamp = signature(t);
     input.value = "";
     if (!file) return;
+    // The last choice for a track wins, not the file that loads slowest.
+    const pick = ++picks[t];
     try {
       if (file.size>JamMedia.limit+65536 || !validTempo(tempo())) throw Error("Check the tempo and WAV length.");
       const media = JamMedia.parse(new Uint8Array(await file.arrayBuffer()),tempo());
+      if (pick!==picks[t]) return;
       if (stamp!==signature(t)) return notice("The track changed. Select the matching render again.");
       install(t,media);
-    } catch(e) { problem(e); }
+    } catch(e) { if (pick===picks[t]) problem(e); }
   };
-  ui("clear-wav").onclick = () => { stop(); renders[track()] = null; draw(); notice("Local synth restored."); };
+  ui("clear-wav").onclick = () => { stop(); ++picks[track()]; renders[track()] = null; draw(); notice("Local synth restored."); };
   ui("send-wav").onclick = () => peer?.offer(track(),sound(track()));
   ui("accept-wav").onclick = () => peer?.reply(true);
   ui("decline-wav").onclick = () => peer?.reply(false);

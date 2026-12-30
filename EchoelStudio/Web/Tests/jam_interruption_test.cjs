@@ -497,3 +497,67 @@ test("the shield and leaving the page still silence the own loop", async () => {
     assert.equal(h.notes.length, count, event);
   }
 });
+
+// Files: the last choice wins, not the slowest one.
+const [score, media] = vm.runInThisContext(read("score.js") + read("package.js") + "\n[JamScore, JamMedia];");
+function wav(frames) {
+  const data = [new Float32Array(frames).fill(0.25), new Float32Array(frames).fill(0.25)];
+  return media.mixWav({numberOfChannels: 2, sampleRate: 48000, length: frames, getChannelData: c => data[c]}, 16);
+}
+// A file that is read only when the test says so. Its length tells it from the others: 480 frames are 0.01 s.
+function choose(h, frames) {
+  let done;
+  const bytes = frames ? wav(frames) : new Uint8Array(100), read = new Promise(resolve => { done = resolve; });
+  h.ui("wav").onchange({target: {files: [{size: bytes.length, arrayBuffer: () => read}], value: ""}});
+  return async () => { done(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length)); await h.settle(); };
+}
+const sound = h => h.ui("sound-note").textContent;
+test("the last file chosen for a track wins, whichever loads first", async () => {
+  const h = await jam();
+  const first = choose(h, 480), broken = choose(h, 0), last = choose(h, 960);
+  await first();
+  assert.match(sound(h), /Local synth/);
+  await last();
+  assert.match(sound(h), /Render · 0\.02 s/);
+  h.ui("score-note").textContent = "untouched";
+  await broken();
+  assert.equal(h.ui("score-note").textContent, "untouched");
+  const slow = choose(h, 480), quick = choose(h, 1440);
+  await quick();
+  await slow();
+  assert.match(sound(h), /Render · 0\.03 s/);
+  // A broken file that is still wanted says so.
+  h.ui("score-note").textContent = "untouched";
+  await choose(h, 0)();
+  assert.notEqual(h.ui("score-note").textContent, "untouched");
+});
+test("restoring the synth is the last word, and each track has its own", async () => {
+  const h = await jam();
+  await choose(h, 480)();
+  const late = choose(h, 960);
+  h.ui("clear-wav").onclick();
+  await late();
+  assert.match(sound(h), /Local synth/);
+  const lead = choose(h, 960);
+  h.ui("lane").value = "1";
+  for (const frames of [480, 960, 480, 960]) await choose(h, frames)();
+  assert.match(sound(h), /Bass · Render · 0\.02 s/);
+  await lead();
+  h.ui("lane").value = "0";
+  h.ui("bar").onchange();
+  assert.match(sound(h), /Lead · Render · 0\.02 s/);
+});
+test("a render accepted from the partner is a later choice than a file that still loads", async () => {
+  const h = await jam();
+  h.ui("share-score").onclick();
+  h.score({type: "ready"});
+  const mine = choose(h, 480), bytes = media.wav(media.parse(wav(960), 150));
+  const id = Buffer.from(await crypto.subtle.digest("SHA-256", bytes)).toString("hex");
+  h.score({type: "offer", id, t: 0, lane: JSON.stringify([150, score.lane(score.empty(), 0)]), size: bytes.length});
+  h.ui("accept-wav").onclick();
+  h.score({type: "pcm", id, at: 0, data: Buffer.from(bytes).toString("base64")});
+  for (let i = 0; i < 2000 && !/Render/.test(sound(h)); i++) await new Promise(done => setTimeout(done, 1));
+  assert.match(sound(h), /Render · 0\.02 s/);
+  await mine();
+  assert.match(sound(h), /Render · 0\.02 s/);
+});
