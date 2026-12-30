@@ -6,8 +6,8 @@
 // realtime biosignal modulation NEVER goes through a language model — the
 // planner configures control-plane mappings, EngineBus + DSP do the work.
 //
-// No UI entry, no session persistence, no instructions prose in this cycle —
-// a compiling skeleton behind FeatureFlags.echoelAI (default OFF).
+// The legacy workspace banner supplies the system backend on an explicit description or
+// planning request. Studio owns a separate session and tool registry.
 
 import Foundation
 
@@ -22,6 +22,6 @@ import Foundation
 public protocol BrainBackend: Sendable {
     /// True only when this backend can actually answer on THIS device now.
     var isAvailable: Bool { get async }
-    /// One prompt → one response. Throws `EchoelAIError`.
+    /// One prompt → one response. Throws `EchoelAIError` on model failure or `CancellationError` on cancellation.
     func respond(to prompt: String) async throws -> String
 }

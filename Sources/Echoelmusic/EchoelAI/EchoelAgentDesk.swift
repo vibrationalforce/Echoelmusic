@@ -334,7 +334,7 @@ final class EchoelAgentDesk {
     }
 
     /// GSIDMMW C2a — a request in the person's words becomes a PROPOSAL, never a change. The
-    /// on-device model plans through `EchoelModelPlanner` (three commands, three steps, the
+    /// on-device model plans through `EchoelModelPlanner` (five allowed commands, up to three steps, the
     /// selection only); a valid plan is held as `proposal` and the notice says what it would do.
     /// Nothing in the piece changes until the person taps Apply (`applyProposal`), and then the
     /// executor refuses the plan if the piece or the selection moved since it was read

@@ -19,9 +19,8 @@
 //
 // ⚠️ HONEST GRADING (#433): every claim drives `EchoelModelPlanner`, new in this commit — FORWARD
 // guards, one absence on the parent (#486). Transcribed by reading, no toolchain (§0).
-// ⚠️ THE LIMIT: no door yet (nothing constructs the planner), and a REAL model's answers are a
-// DEVICE PROBE (NEEDS-FOUNDER-VERIFY: the GSIDMMW audit §8 set — German and English requests,
-// three runs each, on an Apple Intelligence iPhone).
+// EchoelAgentDesk constructs the planner for a user's request. Real model responses in German
+// and English still require a physical Apple Intelligence device.
 
 import Foundation
 import XCTest
@@ -134,6 +133,62 @@ final class TheModelPlansOnlyWhatItMayTests: XCTestCase {
         XCTAssertTrue(absent.prompts.isEmpty, "an absent model is not asked")
         let thrown = error(await plan(StandIn(.failure(.refused))))
         XCTAssertEqual(thrown, .modelFailed)
+    }
+
+    /// Providers can return normally even when cancellation is requested during an await.
+    /// No cancelled availability check may start inference; no late answer may become an edit.
+    func testCancellationOnEitherSideOfTheModelDropsTheProposal() async {
+        actor CancellingBrain: BrainBackend {
+            let whenChecking: Bool
+            var calls = 0
+
+            var isAvailable: Bool {
+                get async {
+                    if whenChecking { withUnsafeCurrentTask { $0?.cancel() } }
+                    return true
+                }
+            }
+            init(whenChecking: Bool) { self.whenChecking = whenChecking }
+
+            func respond(to prompt: String) async throws -> String {
+                calls += 1
+                withUnsafeCurrentTask { $0?.cancel() }
+                return #"{"actions":[{"command":"project.describeState","arguments":{}}]}"#
+            }
+        }
+
+        for whenChecking in [true, false] {
+            let brain = CancellingBrain(whenChecking: whenChecking)
+            let snapshot = basis
+            let cancelled = await Task {
+                do {
+                    _ = try await EchoelModelPlanner(brain: brain).propose("describe", state: snapshot)
+                    return false
+                } catch is CancellationError {
+                    return true
+                } catch {
+                    return false
+                }
+            }.value
+            XCTAssertTrue(cancelled)
+            let calls = await brain.calls
+            XCTAssertEqual(calls, whenChecking ? 0 : 1)
+        }
+    }
+
+    func testPrecancelledSystemBrainRequestEndsBeforeAvailabilityOrGeneration() async {
+        let cancelled = await Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            do {
+                _ = try await FoundationModelsBrain().respond(to: "Describe the selected track.")
+                return false
+            } catch is CancellationError {
+                return true
+            } catch {
+                return false
+            }
+        }.value
+        XCTAssertTrue(cancelled)
     }
 
     // MARK: 6

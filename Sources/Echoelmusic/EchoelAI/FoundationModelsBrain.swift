@@ -32,6 +32,7 @@ public struct FoundationModelsBrain: BrainBackend {
     }
 
     public func respond(to prompt: String) async throws -> String {
+        try Task.checkCancellation()
         #if canImport(FoundationModels)
         if #available(iOS 26.0, macOS 26.0, *) {
             guard OnDeviceModelGate.status == .available else {
@@ -40,8 +41,12 @@ public struct FoundationModelsBrain: BrainBackend {
             do {
                 let session = LanguageModelSession()
                 let response = try await session.respond(to: prompt)
+                try Task.checkCancellation()
                 return response.content
+            } catch is CancellationError {
+                throw CancellationError()
             } catch let generation as LanguageModelSession.GenerationError {
+                try Task.checkCancellation()
                 if case .guardrailViolation = generation {
                     throw EchoelAIError.refused   // safety layer said no
                 }
@@ -50,6 +55,7 @@ public struct FoundationModelsBrain: BrainBackend {
                 }
                 throw EchoelAIError.unknown(String(reflecting: type(of: generation)))
             } catch {
+                try Task.checkCancellation()
                 throw EchoelAIError.unknown(String(reflecting: type(of: error)))
             }
         }
