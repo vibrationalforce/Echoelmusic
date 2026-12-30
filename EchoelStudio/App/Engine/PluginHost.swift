@@ -1018,6 +1018,15 @@ final class PluginHost {
         return kept
     }
 
+    /// The app leaves the front, or the audio is rebuilt: everything goes into the song. A hand's
+    /// move stays a step of its own, so Undo finds it as if nobody had interrupted. Taken in
+    /// silently it also overwrote the sound kept in the earlier steps. While Redo holds
+    /// something, everything goes in without a step: a new one would empty it.
+    func storeBeforeInterruption(into songStore: ProjectStore) {
+        if !songStore.canRedo { keepSettings(of: Array(handMoved), in: songStore) }
+        store(into: songStore)
+    }
+
     private func setSaveProblem(_ text: String?, for slot: Slot) {
         guard saveProblems[slot] != text else { return }
         saveProblems[slot] = text

@@ -97,7 +97,7 @@ struct EchoelStudioApp: App {
             phoneMotion?.finishMotionTake()
             recording?.finishBioPan()
             recording?.endMIDITake()
-            engine.plugins.store(into: store)
+            engine.plugins.storeBeforeInterruption(into: store)
             return store.project
         }
         // Play starts a fresh status line: the last export's loudness is no longer news.
@@ -197,7 +197,7 @@ struct EchoelStudioApp: App {
             }
             guard phase != .active else { return }
             // Plugins keep their settings to themselves until asked; ask before writing the song.
-            engine.plugins.store(into: store)
+            engine.plugins.storeBeforeInterruption(into: store)
             documents.saveNow()
         }
     }
