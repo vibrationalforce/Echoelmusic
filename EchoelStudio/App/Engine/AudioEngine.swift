@@ -19,7 +19,10 @@ import os
 @Observable
 final class AudioEngine {
     private(set) var isRunning = false
-    private(set) var isPlaying = false { didSet { updateLockScreen() } }
+    private(set) var isPlaying = false {
+        willSet { if isPlaying, !newValue { onPlayingSongWillBreak?() } }
+        didSet { updateLockScreen() }
+    }
     @ObservationIgnored private var interrupted = InterruptionPlayback()
     @ObservationIgnored private var lockScreen: LockScreenTransport?
     /// Where the transport stands while it does not play: set by Stop, a pause and a locate, so
@@ -791,9 +794,11 @@ final class AudioEngine {
     /// clock moves its playhead; the record controller ends a running take there, so it never
     /// runs on over a paused song (R10) or across a jump.
     @ObservationIgnored var onPausedFromOutside: (() -> Void)?
-    /// Called when a followed clock is about to move the playhead of the playing song: the open
-    /// camera ends its film there. Not while the song waits for that clock's Start.
-    @ObservationIgnored var onPlayingSongWillJump: (() -> Void)?
+    /// Called when the playing song is about to stop, by any door, or a followed clock is about to
+    /// move its playhead: the open camera ends its film there. At the moment itself, for a DAW that
+    /// locates sends Stop, Song Position and Continue at once, and a view sees none of it. Not while
+    /// the song waits for that clock's Start.
+    @ObservationIgnored var onPlayingSongWillBreak: (() -> Void)?
     /// Told, synchronously, just before the idle engine stops in the background and the app may
     /// be suspended at once — so a light output leaves its rig dark while frames can still leave.
     /// One entry per listener (each iPad window's connections), keyed by its identity.
@@ -2127,7 +2132,7 @@ final class AudioEngine {
     /// after it bars late or early: it ends here, before the jump, with what it captured (audit
     /// 2026-10-23). A MIDI take ends with it, as at a pause from outside.
     func clockWillMovePlayhead() {
-        if isPlaying { onPlayingSongWillJump?() }
+        if isPlaying { onPlayingSongWillBreak?() }
         endTakeFromOutside()
         onPausedFromOutside?()
     }
@@ -2153,8 +2158,8 @@ final class AudioEngine {
         guard let core, ticks.isFinite, samplesPerTick.isFinite, samplesPerTick > 0 else { return }
         let samples = (ticks * samplesPerTick).rounded()
         guard !externalTransportHeld, samples != 0, abs(samples) < 1e12 else { return }
-        // A phase jump is a seek. Close an armed take before crossing its timebase.
-        if take != nil || hasRecordingIntent?() == true { clockWillMovePlayhead() }
+        // A phase jump is a seek. Close an armed take, and a film, before crossing its timebase.
+        if take != nil || hasRecordingIntent?() == true { clockWillMovePlayhead() } else if isPlaying { onPlayingSongWillBreak?() }
         core.jump(bySamples: Int64(samples))
     }
 

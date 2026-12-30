@@ -52,11 +52,6 @@ struct CameraTakeView: View {
         .onChange(of: recorder.life) { _, take in
             StudioIdleTimer.update(.camera(take), for: screenID)
         }
-        // Stop on the watch, a pause from the headphones or a followed clock's Stop: the song
-        // stops, and the film with it.
-        .onChange(of: engine.isPlaying) { _, plays in
-            if !plays { recorder.songStopped() }
-        }
         .onDisappear {
             recorder.close()
             StudioIdleTimer.update(nil, for: screenID)

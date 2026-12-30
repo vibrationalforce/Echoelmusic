@@ -103,7 +103,7 @@ final class VideoTakeRecorder {
         self.documents = documents
         // The one arbitration lives with the camera's owner (take > pulse > sky).
         guard let holder = pulse.beginTake() else { return }
-        engine.onPlayingSongWillJump = { [weak self] in self?.songStopped() }
+        engine.onPlayingSongWillBreak = { [weak self] in self?.songStopped() }
         guard let generation = life.open() else {
             giveBack()
             return
@@ -299,7 +299,7 @@ final class VideoTakeRecorder {
 
     /// The take is over: the camera goes back to a pulse that is on, else to a waiting sky view.
     private func giveBack() {
-        engine?.onPlayingSongWillJump = nil
+        engine?.onPlayingSongWillBreak = nil
         pulse?.endTake()
     }
 }
