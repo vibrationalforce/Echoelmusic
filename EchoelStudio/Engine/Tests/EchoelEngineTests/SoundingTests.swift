@@ -69,11 +69,11 @@ final class SoundingTests: XCTestCase {
     /// Sends the song the way the app does: a track keeps its slot, and the readings are asked for
     /// anew with every snapshot.
     private func publish(_ project: Project, to stage: inout Stage, samples: [MediaID: SampleBuffer] = [:],
-                         masterEffects: [any HostedProcessor] = []) {
+                         effects: [TrackID: [any HostedProcessor]] = [:], masterEffects: [any HostedProcessor] = []) {
         stage.assigner.update(for: project)
         generation += 1
         let snapshot = EngineSnapshot(plan: PlaybackPlan(compiling: project), project: project, slots: stage.assigner.slots,
-                                      sampleRate: rate, generation: generation, samples: samples,
+                                      sampleRate: rate, generation: generation, samples: samples, effects: effects,
                                       outputChannels: stage.outputs, masterEffects: masterEffects)
         stage.readings = stage.core.meterIndices(for: snapshot)
         stage.core.publish(snapshot)
@@ -185,6 +185,44 @@ final class SoundingTests: XCTestCase {
         render(stage, seconds: 0.2)
         XCTAssertEqual(stage.core.meters.level(stage.core.masterMeter), .silent)
         XCTAssertTrue(stage.sounds, "outputs 3/4 are heard as well")
+    }
+
+    func testAnAudioTrackOnOutputsOfItsOwnSoundsPastTheMaster() throws {
+        var project = Project(tempo: 120)
+        let track = TrackID()
+        let tone: [Float] = (0..<48_000).map { Float(sin(2 * Double.pi * 220 * Double($0) / 48_000)) * 0.5 }
+        let media = MediaFile(name: "Tone", path: "Media/tone.wav", frameCount: tone.count, sampleRate: rate)
+        try Command.addTrack(id: track, name: "Vocal", kind: .audio, index: nil).apply(to: &project)
+        try Command.addMedia(media).apply(to: &project)
+        try Command.placeAudio(track: track, id: RegionID(), media: media.id, start: 0).apply(to: &project)
+        try Command.setOutput(track, channel: 2).apply(to: &project)
+        var stage = stage()
+        stage.outputs = 4
+        publish(project, to: &stage, samples: [media.id: try XCTUnwrap(SampleBuffer(samples: tone, sampleRate: rate))])
+        stage.core.play()
+        render(stage, seconds: 0.2)
+        XCTAssertEqual(stage.core.meters.level(stage.core.masterMeter), .silent)
+        XCTAssertTrue(stage.sounds, "outputs 3/4 are heard as well")
+    }
+
+    func testAReturnOnOutputsOfItsOwnSoundsPastTheMaster() throws {
+        var (project, tracks) = try song()
+        let echo = TrackID()
+        try Command.addTrack(id: echo, name: "Echo", kind: .returnTrack, index: nil).apply(to: &project)
+        try Command.setSend(track: tracks[0], to: echo, db: 0).apply(to: &project)
+        try Command.setOutput(echo, channel: 2).apply(to: &project)
+        var stage = stage()
+        stage.outputs = 4
+        publish(project, to: &stage, effects: [echo: [EchoInsert(sampleRate: rate)]])
+        render(stage, seconds: 0.1)
+        let slot = try XCTUnwrap(stage.assigner.slots[tracks[0]])
+        stage.core.playLive(slot: slot, status: 0x90, 60, 100)
+        render(stage, seconds: 0.1)
+        stage.core.playLive(slot: slot, status: 0x80, 60, 0)
+        render(stage, seconds: 5)
+        let dry = try XCTUnwrap(stage.readings[tracks[0]])
+        XCTAssertFalse(stage.core.meters.sounds([dry, stage.core.masterMeter]), "the track itself has rung out")
+        XCTAssertTrue(stage.sounds, "its echo on outputs 3/4 has not")
     }
 
     func testAnEchoOnTheMasterSoundsWhenEveryTrackIsSilent() throws {

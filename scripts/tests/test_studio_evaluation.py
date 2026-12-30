@@ -33,7 +33,7 @@ class Programs:
 
     def __init__(self, runs, swift=("Swift 6", "Swift 6"), meanwhile=None):
         self.runs, self.swift, self.meanwhile = runs, list(swift), meanwhile
-        self.sources, self.cases = [], []
+        self.sources, self.cases, self.order = [], [], []
 
     def check_output(self, args, cwd=None, text=False, **_):
         args = [str(a) for a in args]
@@ -51,6 +51,7 @@ class Programs:
             return "synthetic"
         role = next(r for r in ROLES if r in Path(args[0]).parts)
         self.cases.append(Path(args[2]).read_text())
+        self.order.append(role)
         return json.dumps(self.runs[role].pop(0))
 
     def run(self, args, **_):
@@ -201,11 +202,34 @@ class FrozenComparisonTests(unittest.TestCase):
         self.assertEqual(self.programs.sources, [written] * 2)
 
     def test_a_pin_for_another_evaluator_stops_the_comparison(self):
-        evaluator = self.suite / "Sources/FrozenEvaluation/Evaluate.swift"
         pin = self.compare(self.rounds())["evaluatorSHA256"]
-        evaluator.write_text(evaluator.read_text() + "\n")
-        with self.assertRaisesRegex(ValueError, "independent pin"):
-            self.compare(self.rounds(), pin=pin)
+        for name in ("Package.swift", "Sources/FrozenEvaluation/Evaluate.swift", "cases-v1.json", "compare.py"):
+            with self.subTest(file=name):
+                file = self.suite / name
+                written = file.read_text()
+                file.write_text(written + "\n")
+                with self.assertRaisesRegex(ValueError, "independent pin"):
+                    self.compare(self.rounds(), pin=pin)
+                file.write_text(written)
+        self.assertTrue(self.compare(self.rounds(), pin=pin)["passed"])
+
+    def test_both_revisions_answer_the_same_prompts_and_work_by_hand(self):
+        for role in ROLES:
+            for mode in ("model", "replay"):
+                with self.subTest(role=role, mode=mode):
+                    count, given = (3, {}) if mode == "model" else (1, {"model": None, "pin": None})
+                    runs = self.rounds(count, timed=mode == "model")
+                    runs[role][-1]["trials"][4]["prompt"] = "another prompt"
+                    self.assertEqual(self.compare(runs, mode=mode, **given)["reasons"],
+                                     ["The product versions did not deliver identical synthetic prompts."])
+                    runs = self.rounds(count, timed=mode == "model")
+                    for run in runs[role]:
+                        run["manualFallbackWorks"] = False
+                    self.assertEqual(self.compare(runs, mode=mode, **given)["reasons"], ["Manual local fallback failed."])
+
+    def test_the_revisions_take_turns_in_going_first(self):
+        self.compare(self.rounds(4))
+        self.assertEqual(self.programs.order, [*ROLES, *reversed(ROLES)] * 2)
 
     def test_a_system_changed_during_the_run_leaves_the_comparison_open(self):
         report = self.compare(self.rounds(), swift=("Swift 6", "Swift 7"))

@@ -158,6 +158,27 @@ final class OnDeviceModelStatusTests: XCTestCase {
         catch { XCTAssertTrue(error is CancellationError) }
     }
 
+    /// Heat, Low Power Mode and a memory warning tell nobody that they changed. One quick attempt of
+    /// three is enough, however busy the test machine is.
+    @MainActor
+    func testWhatNobodyReportsStopsTheModelAtTheNextLook() async {
+        var quickest = Duration.seconds(9)
+        for _ in 0..<3 {
+            var hot = false
+            let start = ContinuousClock.now
+            do {
+                _ = try await OnDeviceModelStatus.run(check: { hot ? .thermalLimit : .available }) {
+                    hot = true
+                    try? await Task.sleep(for: .seconds(2))
+                    return "late"
+                }
+                XCTFail("The model went on in the heat")
+            } catch { XCTAssertEqual(error as? OnDeviceModelStatus, .thermalLimit) }
+            quickest = min(quickest, start.duration(to: .now))
+        }
+        XCTAssertLessThan(quickest, .milliseconds(600))
+    }
+
     // MARK: - Audio between two looks
 
     /// What the check reads of the app's controllers: the transport, the heat, and something that is
