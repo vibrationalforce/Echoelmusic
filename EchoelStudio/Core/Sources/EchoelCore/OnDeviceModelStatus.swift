@@ -99,6 +99,30 @@ public enum OnDeviceModelStatus: Equatable, Sendable, CaseIterable, Error {
     }
 }
 
+/// What the app's audio and files do now, as its one adapter reads it (`App/Agent/OnDeviceModel.swift`).
+/// Audio goes first, so whoever computes on this device's models asks here before it starts and
+/// while it runs.
+public struct StudioActivity: Equatable, Sendable {
+    /// Something is heard or about to be: the song, a key, a tail, a file listened to.
+    public var sounds = false
+    /// A take, a live set, a spoken request or a stream runs.
+    public var records = false
+    /// The song's package is read or written.
+    public var files = false
+    /// A track's input is open. It stays open after the take, in silence, until the mixer closes it.
+    public var inputOpen = false
+    /// The audio engine could not start and waits for Restart Audio.
+    public var stalled = false
+
+    public init() {}
+
+    /// Speech recognition and image generation wait for work that ends, by itself or with Stop. An
+    /// input left open is none: it stays so for hours, and nothing is heard or recorded there.
+    public var runs: Bool { sounds || records || files }
+    /// The language model also leaves an open input and a stalled engine alone.
+    public var keepsTheModelAway: Bool { runs || inputOpen || stalled }
+}
+
 /// What one request has seen. Playback that starts and stops between two looks leaves no flag behind,
 /// so a change of an observed flag asks for a look in a main-actor job of its own, and the first
 /// reason to stop stays until the request ends. That look waits its turn: a flag taken back in the

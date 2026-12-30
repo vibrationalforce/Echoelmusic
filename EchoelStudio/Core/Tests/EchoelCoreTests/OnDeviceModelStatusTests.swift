@@ -43,6 +43,29 @@ final class OnDeviceModelStatusTests: XCTestCase {
         }
     }
 
+    /// After a vocal take the input stays open, and that take is what one wants to transcribe.
+    func testAnInputLeftOpenInSilenceKeepsOnlyTheLanguageModelAway() {
+        var now = StudioActivity()
+        XCTAssertFalse(now.runs)
+        XCTAssertFalse(now.keepsTheModelAway)
+        now.inputOpen = true
+        XCTAssertFalse(now.runs, "nothing is heard and nothing is recorded")
+        XCTAssertTrue(now.keepsTheModelAway)
+        now = StudioActivity()
+        now.stalled = true
+        XCTAssertFalse(now.runs, "an engine that could not start plays nothing and records nothing")
+        XCTAssertTrue(now.keepsTheModelAway)
+    }
+
+    func testSoundARecordingAndFileWorkKeepEveryModelAway() {
+        for work: WritableKeyPath<StudioActivity, Bool> in [\.sounds, \.records, \.files] {
+            var now = StudioActivity()
+            now[keyPath: work] = true
+            XCTAssertTrue(now.runs)
+            XCTAssertTrue(now.keepsTheModelAway)
+        }
+    }
+
     @MainActor
     func testBlockedRequestsNeverStartOrRetryAndNextExplicitRequestMayRun() async throws {
         var calls = 0

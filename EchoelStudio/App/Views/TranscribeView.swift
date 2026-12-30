@@ -45,7 +45,7 @@ struct TranscribeView: View {
     }
 
     private var audioRuns: Bool {
-        OnDeviceModel.audioRuns(engine: engine, recording: recording, streaming: streaming, documents: documents)
+        OnDeviceModel.activity(engine: engine, recording: recording, streaming: streaming, documents: documents).runs
     }
 
     /// The part and its file as the song has them now; nil once either is gone.

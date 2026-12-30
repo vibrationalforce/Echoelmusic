@@ -17,21 +17,25 @@ enum OnDeviceModel {
                       streaming: StreamingController?, documents: DocumentController) -> OnDeviceModelStatus.Check {
         let files = engine.preview.started
         return {
-            readiness(audioBusy: engine.preview.started != files
-                || audioRuns(engine: engine, recording: recording, streaming: streaming, documents: documents))
+            let now = activity(engine: engine, recording: recording, streaming: streaming, documents: documents)
+            return readiness(audioBusy: now.keepsTheModelAway || engine.preview.started != files)
         }
     }
 
-    /// Whether sound, a recording or file work runs now. Whatever else computes on this device's
-    /// models waits for it too: speech recognition and image generation.
+    /// What audio and files do now. Whatever else computes on this device's models waits while
+    /// something of it `runs`: speech recognition and image generation.
     @MainActor
-    static func audioRuns(engine: AudioEngine, recording: RecordController,
-                          streaming: StreamingController?, documents: DocumentController) -> Bool {
-        recording.isRecording || recording.isCommitting || engine.isPlaying || engine.isStalled
+    static func activity(engine: AudioEngine, recording: RecordController,
+                         streaming: StreamingController?, documents: DocumentController) -> StudioActivity {
+        var now = StudioActivity()
+        now.sounds = engine.isSounding || engine.isPlaying || engine.preview.isPlaying
+        now.records = recording.isRecording || recording.isCommitting
             || engine.liveSet.busy || engine.liveSet.opening || engine.liveSet.stopping
-            || engine.isTrackInputOpen || engine.liveInputReserved || engine.voiceInputReserved || engine.streamReserved
-            || engine.isSounding || engine.preview.isPlaying
-            || streaming?.isOn == true || documents.packageIsBusy
+            || engine.liveInputReserved || engine.voiceInputReserved || engine.streamReserved || streaming?.isOn == true
+        now.files = documents.packageIsBusy
+        now.inputOpen = engine.isTrackInputOpen
+        now.stalled = engine.isStalled
+        return now
     }
 
     @MainActor

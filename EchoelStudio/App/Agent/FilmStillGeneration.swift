@@ -72,7 +72,7 @@ private struct FilmStillPlayground: View {
     @State private var presenting = false
 
     private var audioRuns: Bool {
-        OnDeviceModel.audioRuns(engine: engine, recording: recording, streaming: streaming, documents: documents)
+        OnDeviceModel.activity(engine: engine, recording: recording, streaming: streaming, documents: documents).runs
     }
 
     var body: some View {
