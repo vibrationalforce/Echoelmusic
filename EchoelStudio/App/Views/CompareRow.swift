@@ -88,6 +88,7 @@ struct CompareRow: View {
                 Button(side.rawValue) {
                     guard side != active else { return }
                     comparisons.toggle(device, store: store, plugins: engine.plugins)
+                    handSongToEngine()
                 }
                 .buttonStyle(ToolButtonStyle(isActive: side == active))
                 .accessibilityLabel("Settings \(side.rawValue)")
@@ -96,9 +97,11 @@ struct CompareRow: View {
             Menu {
                 Button("Copy A to B", systemImage: "doc.on.doc") {
                     comparisons.copy(.a, to: .b, device, store: store, plugins: engine.plugins)
+                    handSongToEngine()
                 }
                 Button("Copy B to A", systemImage: "doc.on.doc") {
                     comparisons.copy(.b, to: .a, device, store: store, plugins: engine.plugins)
+                    handSongToEngine()
                 }
             } label: {
                 Image(systemName: "ellipsis")
@@ -108,5 +111,12 @@ struct CompareRow: View {
             Spacer(minLength: 0)
         }
         .disabled(!enabled)
+    }
+
+    /// What plays is taken in and the other side put back in one turn, so the song can end equal
+    /// to the one SwiftUI delivered last: `onChange` then says nothing, and the side that is lit
+    /// would not be the side that plays. The song goes to the engine here, as Reload hands it over.
+    private func handSongToEngine() {
+        engine.update(store.project)
     }
 }
