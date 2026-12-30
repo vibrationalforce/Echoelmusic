@@ -1108,6 +1108,40 @@ test("a partner whose device slept through a short loss is heard in time again a
     assert.deepEqual(h.heard("triangle", struck[0]), struck.map(t => t + 1600));
   }
 });
+// The return of the link is a limit: what was struck before it is over, however late it arrives.
+test("a strike from before a loss that arrives only after the return stays silent, a new one sounds once", async () => {
+  for (const [mode, delay] of [["live", 0], ["bar", 2000]]) for (const guest of [false, true]) {
+    const h = await jam(mode, 120, guest);
+    h.way = 6;
+    await h.advance(550);
+    const old = h.now;
+    await h.advance(50);
+    h.state("disconnected");
+    await h.advance(100);
+    h.state("connected");
+    await h.advance(600);
+    assert.match(h.ui("timing").textContent, /Round trip (min )?12 ms/);
+    const from = h.now;
+    for (const [id, struck] of [[12, old], [12, old], [13, from - 5], [13, from - 5]]) h.hit(struck, id);
+    await h.strike();
+    await h.advance(4000);
+    assert.deepEqual(h.heard("triangle", from).sort((a, b) => a - b), [from, delay ? from - 5 + delay : from], mode);
+  }
+});
+test("however shortly before the return a strike was made, it stays silent afterwards", async () => {
+  for (const [mode, delay] of [["live", 0], ["bar", 2000]]) for (const before of [10, 100, 400, 1200, -10]) {
+    const h = await jam(mode, 120);
+    await h.lose(900);
+    await h.advance(100);
+    await h.comeBack();
+    const back = h.now;
+    await h.advance(200);
+    const from = h.now;
+    h.hit(back - before);
+    await h.advance(4000);
+    assert.deepEqual(h.heard("triangle", from), before > 0 ? [] : [delay ? back - before + delay : from], mode + ", " + before);
+  }
+});
 test("a strike that is on its way while the path changes is no late one", async () => {
   for (const [mode, delay] of [["live", 0], ["bar", 1600]]) {
     const h = await jam(mode);
@@ -1122,6 +1156,19 @@ test("a strike that is on its way while the path changes is no late one", async 
     assert.equal(heard.length, 1, mode);
     if (delay) assert.equal(heard[0], struck + delay);
   }
+});
+test("a strike that comes while the loss is still shown is not kept for later", async () => {
+  const h = await jam();
+  await h.lose(1200);
+  h.sleep(900);
+  await h.advance(800);
+  await h.restore();
+  const struck = h.now;
+  h.hit();
+  await h.advance(60);
+  await h.comeBack();
+  await h.advance(4000);
+  assert.deepEqual(h.heard("triangle", struck), []);
 });
 test("strikes that wait for the clock are dropped by a pause, and the oldest beyond 32", async () => {
   const h = await jam();

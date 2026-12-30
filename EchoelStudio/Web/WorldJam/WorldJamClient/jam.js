@@ -273,9 +273,9 @@
       s.lastPad = Math.max(s.lastPad, m.id);
       s.seenPads.add(m.id);
       for (const id of s.seenPads) if (id <= s.lastPad - 128) s.seenPads.delete(id);
-      if (!canShare() || context?.state !== "running") return;
+      if (!canShare() || s.lost || context?.state !== "running") return;
       // Only the clock of this path places a strike. One that arrives before it is measured waits.
-      if (s.lost || !clock(s)) {
+      if (!clock(s)) {
         s.waiting ??= [];
         s.waiting.push(m);
         if (s.waiting.length > 32) s.waiting.shift();
@@ -390,6 +390,8 @@
       if (pc.connectionState === "failed") end("Connection failed. Try a TURN relay on both devices, then exchange fresh codes.", true);
       if (pc.connectionState === "disconnected") lose(s);
       if (pc.connectionState === "connected") {
+        // As after a pause: what was struck before the return is over, however late it arrives.
+        if (s.lost) s.padsFrom = now();
         s.lost = false;
         remeasure(s);
         studio.resume();
