@@ -24,6 +24,8 @@
       const Context = window.AudioContext || window.webkitAudioContext;
       if (!Context) throw new Error("This browser cannot play Web Audio.");
       context = new Context({latencyHint: "interactive"});
+      // A call can halt the audio clock. Notes planned before it would sound late after it.
+      context.onstatechange = () => { if (context.state !== "running") stopPadVoices(); };
     }
     if (context.state !== "running") {
       let timer;

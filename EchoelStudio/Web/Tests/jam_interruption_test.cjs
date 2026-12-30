@@ -438,6 +438,20 @@ test("live: ordinary jitter still plays, at every tempo", async () => {
   }
 });
 
+test("one bar later: a call that halts the audio clock drops the waiting notes", async () => {
+  const h = await jam("bar", 60), from = h.now;
+  h.hit();
+  await h.advance(100);
+  await h.call(3000);
+  await h.advance(8000);
+  assert.deepEqual(h.heard("triangle", from), []);
+  const struck = h.now;
+  h.hit();
+  h.awake();
+  await h.advance(4100);
+  assert.deepEqual(h.heard("triangle", from), [struck + 4000]);
+});
+
 // The player's own loop does not depend on the partner's network.
 // Four beats of 400 ms in the first bar, then three empty bars: one round lasts 6.4 seconds.
 function drawBeats(h) { for (const step of [0, 4, 8, 12]) h.ui("steps").children[step].onclick(); }
