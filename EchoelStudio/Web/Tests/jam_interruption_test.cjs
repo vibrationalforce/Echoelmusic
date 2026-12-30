@@ -561,17 +561,46 @@ test("restoring the synth is the last word, and each track has its own", async (
   h.ui("bar").onchange();
   assert.match(sound(h), /Lead · Render · 0\.02 s/);
 });
-test("a render accepted from the partner is a later choice than a file that still loads", async () => {
-  const h = await jam();
-  h.ui("share-score").onclick();
-  h.score({type: "ready"});
-  const mine = choose(h, 480), bytes = media.wav(media.parse(wav(960), 150));
+// Digests take real time, not the page's.
+async function until(done) { for (let i = 0; i < 3000 && !done(); i++) await new Promise(next => setTimeout(next, 1)); assert.ok(done()); }
+function share(h) { h.ui("share-score").onclick(); h.score({type: "ready"}); }
+// The partner offers a render of 0.02 s for the empty lead. The answer delivers it.
+async function partnerOffers(h) {
+  const bytes = media.wav(media.parse(wav(960), 150));
   const id = Buffer.from(await crypto.subtle.digest("SHA-256", bytes)).toString("hex");
   h.score({type: "offer", id, t: 0, lane: JSON.stringify([150, score.lane(score.empty(), 0)]), size: bytes.length});
+  return () => h.score({type: "pcm", id, at: 0, data: Buffer.from(bytes).toString("base64")});
+}
+test("a render accepted from the partner is a later choice than a file that still loads", async () => {
+  const h = await jam();
+  share(h);
+  const mine = choose(h, 480), deliver = await partnerOffers(h);
   h.ui("accept-wav").onclick();
-  h.score({type: "pcm", id, at: 0, data: Buffer.from(bytes).toString("base64")});
-  for (let i = 0; i < 2000 && !/Render/.test(sound(h)); i++) await new Promise(done => setTimeout(done, 1));
+  deliver();
+  await until(() => /Render/.test(sound(h)));
   assert.match(sound(h), /Render · 0\.02 s/);
   await mine();
   assert.match(sound(h), /Render · 0\.02 s/);
+});
+test("a file chosen after the partner's render was accepted is the later choice, however slowly it loads", async () => {
+  const h = await jam();
+  share(h);
+  const deliver = await partnerOffers(h);
+  h.ui("accept-wav").onclick();
+  const mine = choose(h, 480);
+  deliver();
+  await until(() => /Render/.test(sound(h)));
+  await mine();
+  assert.match(sound(h), /Render · 0\.01 s/);
+});
+test("an offer that no longer fits the notes does not cancel the own choice", async () => {
+  const h = await jam();
+  share(h);
+  await partnerOffers(h);
+  h.ui("steps").children[0].onclick();
+  const mine = choose(h, 480);
+  h.ui("accept-wav").onclick();
+  assert.match(h.ui("score-note").textContent, /declined/);
+  await mine();
+  assert.match(sound(h), /Render · 0\.01 s/);
 });

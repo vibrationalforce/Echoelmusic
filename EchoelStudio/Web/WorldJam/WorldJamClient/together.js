@@ -3,6 +3,7 @@
 function studioTogether({ui,audio,enableAudio,link}) {
   const author = JamMedia.uid().replaceAll("-","").slice(0,24);
   const names = ["Lead","Bass"], history = [], renders = [null,null], picks = [0,0];
+  let offered = 0;
   const note = p => ["C","C♯","D","D♯","E","F","F♯","G","G♯","A","A♯","B"][p%12]+(Math.floor(p/12)-1);
   const spell = value => value.length ? value.map(note).join(" + ") : "Rest";
   const track = () => Number(ui("lane").value);
@@ -131,7 +132,6 @@ function studioTogether({ui,audio,enableAudio,link}) {
     const stamp = signature(t);
     if (!stamp) throw Error("Resolve this track’s conflicts before attaching audio.");
     stop();
-    ++picks[t];
     renders[t] = {media,buffer:null,stamp};
     draw();
     notice(names[t]+" render loaded. Start the loop to listen.");
@@ -249,7 +249,8 @@ function studioTogether({ui,audio,enableAudio,link}) {
   };
   ui("clear-wav").onclick = () => { stop(); ++picks[track()]; renders[track()] = null; draw(); notice("Local synth restored."); };
   ui("send-wav").onclick = () => peer?.offer(track(),sound(track()));
-  ui("accept-wav").onclick = () => peer?.reply(true);
+  // Accepting is the choice for this track. Its transfer may end after a newer one was made.
+  ui("accept-wav").onclick = () => { if (peer?.reply(true)) ++picks[offered]; };
   ui("decline-wav").onclick = () => peer?.reply(false);
   ui("share-score").onclick = () => peer?.invite();
   function setMode(next) {
@@ -272,6 +273,7 @@ function studioTogether({ui,audio,enableAudio,link}) {
       },
       offer(p) {
         ui("offer-panel").hidden = !p;
+        if (p) offered = p.t;
         if (p) ui("offer-text").textContent = "Replace your "+names[p.t]+" sound with your partner’s render ("+
           Math.ceil(p.size/1024)+" KiB)? You keep the notes.";
       }

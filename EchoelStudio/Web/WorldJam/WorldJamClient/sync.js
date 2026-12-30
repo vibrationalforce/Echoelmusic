@@ -104,6 +104,7 @@ const JamSync = (() => {
       expire();
       send({type:"accept",id});
       say("Receiving a rendered track…");
+      return true;
     }
     async function finish(job) {
       try {
