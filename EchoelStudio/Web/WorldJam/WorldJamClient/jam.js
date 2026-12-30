@@ -234,7 +234,10 @@
       // must not bring a strike from before the interruption back to life.
       const playedAt = m.at - best.offset;
       if (!canShare() || playedAt < (s.padsFrom ?? -Infinity)) return;
-      if (s.mode === "live" && arrival - playedAt <= bar && playedAt <= arrival + best.rtt / 2 + 25) {
+      // A line that stalls hands over everything at once. On arrival, half a second is jitter;
+      // older strikes would sound together as one chord.
+      if (s.mode === "live" && arrival - playedAt <= Math.min(bar, best.rtt / 2 + 500) &&
+          playedAt <= arrival + best.rtt / 2 + 25) {
         pitch(m.key, context.currentTime);
         return;
       }

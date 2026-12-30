@@ -363,3 +363,44 @@ test("a microphone that is on stays on through a loss, visibly, and is asked for
   assert.equal(h.asked.length, 1);
   assert.doesNotMatch(h.status, /microphone is on/);
 });
+
+// Pads: what is struck here sounds here. What the partner struck keeps its beat or is dropped.
+test("one bar later: a strike that arrived keeps its place through a loss, once", async () => {
+  // At 40 BPM a bar lasts six seconds, longer than a browser takes to call the line lost.
+  const h = await jam("bar", 40), struck = h.now;
+  h.hit(struck, 7);
+  await h.lose();
+  await h.comeBack();
+  h.hit(struck, 7);
+  await h.advance(2000);
+  assert.deepEqual(h.heard("triangle", struck), [struck + 6000]);
+});
+test("one bar later: a stalled line plays every strike in its place and skips what is too late", async () => {
+  const h = await jam("bar", 150), first = h.now, struck = [];
+  h.stall();
+  for (let i = 0; i < 9; i++) { struck.push(h.now); h.hit(); await h.advance(250); }
+  await h.restore();
+  await h.advance(1700);
+  assert.deepEqual(h.heard("triangle", first), struck.slice(3).map(t => t + 1600));
+  assert.match(h.ui("timing").textContent, /skipped 3/);
+});
+test("live: a stalled line does not play its old strikes as one chord", async () => {
+  const h = await jam("live", 60), first = h.now;
+  h.stall();
+  for (let i = 0; i < 14; i++) { h.hit(); await h.advance(250); }
+  await h.restore();
+  await h.advance(100);
+  assert.deepEqual(h.heard("triangle", first), [first + 3500, first + 3500]);
+  assert.match(h.ui("timing").textContent, /skipped 12/);
+  h.hit();
+  await h.advance(10);
+  assert.equal(h.heard("triangle", first).length, 3);
+});
+test("live: ordinary jitter still plays, at every tempo", async () => {
+  for (const bpm of [40, 150, 240]) {
+    const h = await jam("live", bpm), from = h.now;
+    h.hit(h.now - 330);
+    await h.advance(10);
+    assert.equal(h.heard("triangle", from).length, 1, bpm + " BPM");
+  }
+});
