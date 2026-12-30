@@ -13,6 +13,7 @@ import Synchronization
 final class InputRecorder: @unchecked Sendable {
     let ring: AudioRing
     private let core: EngineCore
+    private let probe: RoomProbe?
     private let armed = Atomic<Bool>(false)
     private let start = Atomic<Int64>(-1)
     private let startPlayedFrames = Atomic<Int64>(-1)
@@ -29,7 +30,8 @@ final class InputRecorder: @unchecked Sendable {
 
     /// Ten seconds of headroom for a pair: the writer drains every 50 ms, so only a stalled disk
     /// drops audio. The capacity is even, so a full ring drops whole stereo frames, never a side.
-    init(core: EngineCore, sampleRate: Double, inputChannels: Int) {
+    init(core: EngineCore, sampleRate: Double, inputChannels: Int, probe: RoomProbe? = nil) {
+        self.probe = probe
         simultaneous = inputChannels >= 4 ? PairedInputTake(capacityFrames: Int(sampleRate * 2)) : nil
         self.core = core
         ring = AudioRing(capacity: Int(Swift.max(sampleRate, 8_000) * 10) * 2)
@@ -76,6 +78,25 @@ final class InputRecorder: @unchecked Sendable {
     /// Render thread.
     func receive(_ list: UnsafePointer<AudioBufferList>, frames: Int) {
         guard frames > 0 else { return }
+        if let probe {
+            // Exclusive measurement. Neither monitor nor record this microphone.
+            guard var index = probe.requestedInput else { return }
+            let buffers = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: list))
+            for i in 0..<buffers.count {
+                let lanes = Int(buffers[i].mNumberChannels)
+                if index < lanes {
+                    guard let place = source(buffers, .init(buffer: i, lane: index), frames: frames),
+                          place.held == frames else { probe.cancel(); return }
+                    copy(place.data, lane: place.lane, stride: place.stride, held: frames) {
+                        probe.receive($0, count: $1)
+                    }
+                    return
+                }
+                index -= lanes
+            }
+            probe.cancel()
+            return
+        }
         monitor(list, frames: frames)
         if groupEnabled.load(ordering: .acquiring), let group = simultaneous, group.beginBlock() {
             defer { group.endBlock() }

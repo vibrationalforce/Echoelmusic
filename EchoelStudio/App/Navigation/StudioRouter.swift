@@ -82,6 +82,7 @@ enum StudioSheet: Identifiable, Hashable {
     case browser
     /// The headphone offset: tap along on the speaker and on the headphones (week 50).
     case outputOffset
+    case roomTools
     /// One audio clip's loop points: the part of its file a pass plays, and the loop's length.
     case loopPoints(ClipID)
 

@@ -267,7 +267,6 @@ struct StudioView: View {
         // edge — a layer, not a presentation, so the sheet slot stays one (Law 7).
         .numberPadHost()
     }
-
     @ViewBuilder private func sheetContent(_ sheet: StudioSheet) -> some View {
         switch sheet {
         case let .mpePoints(track, clip): MPEPointEditor(track: track, clip: clip)
@@ -299,6 +298,7 @@ struct StudioView: View {
         case let .transcribe(track, region): TranscribeView(trackID: track, regionID: region)
         case .subtitles: SubtitlesView()
         case .browser: MediaBrowserView()
+        case .roomTools: RoomToolsView()
         case .outputOffset: OutputOffsetView()
         case .loopPoints(let clip): LoopPointsView(clipID: clip)
         case let .importAudio(track, start):
@@ -1585,8 +1585,8 @@ struct SongMenu: View {
                 Toggle(isOn: Binding(get: { engine.headphoneSpatial }, set: { engine.setHeadphoneSpatial($0) })) {
                     Label("Headphone Spatial Monitor", systemImage: "headphones")
                 }
-                // Wireless headphones play later than they report: tap along once on the speaker
-                // and once on them (week 50).
+                Button(engine.micsMuted ? "Room and Live Mic · Muted…" : "Room and Live Mic…", systemImage: "speaker.wave.2") { router.sheet = .roomTools }
+                // Compare the speaker with wireless headphones.
                 Button("Headphone Offset…", systemImage: "ear") { router.sheet = .outputOffset }
                 // How hard the engine works and how late the route plays, under the transport.
                 Toggle(isOn: $showsRenderLoad) {
