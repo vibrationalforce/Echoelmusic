@@ -82,6 +82,11 @@ final class PluginHost {
     /// Whose chain each insert sits on — a track's or the master's — as of the last `sync`.
     @ObservationIgnored private var insertOwners: [InsertID: ParameterAddress.Owner] = [:]
     @ObservationIgnored private var loaded: [Slot: Loaded] = [:]
+    /// An effect whose settings an undo or a redo changed plays on here until the one with the new
+    /// settings is loaded, and the engine then crosses from the one to the other
+    /// (`PathSwitch`). Dropped at once, the track played without it for as long as the load took:
+    /// behind a limiter, a burst. Main thread, like `loaded`; gone with the load it waits for.
+    @ObservationIgnored private var outgoing: [Slot: HostedEffect] = [:]
     /// The engine's rate at the last `sync`: the rate the live units play at. Nil before the first.
     @ObservationIgnored private(set) var liveSampleRate: Double?
     /// Whether `offlineUnits` made units since the last `restoreLiveUnits`.
@@ -205,6 +210,7 @@ final class PluginHost {
         log.info("plugin: media services reset, \(self.loaded.count, privacy: .public) loaded, \(self.requests.count, privacy: .public) loading")
         requests = [:]
         loading = []
+        outgoing = [:]
         guard loaded.isEmpty else {
             unitStopped(nil)
             return
@@ -358,6 +364,7 @@ final class PluginHost {
             if wanted[slot]?.component == entry.component, entry.sampleRate != sampleRate {
                 reloads.stopped(slot, name: entry.component.name, component: entry.component, cause: .rate)
             }
+            if wanted[slot]?.component == entry.component, entry.sampleRate == sampleRate { outgoing[slot] = entry.effect }
             loaded[slot] = nil
             syncedState[slot] = nil
             changed = true
@@ -367,6 +374,7 @@ final class PluginHost {
                   request.sampleRate == sampleRate else {
                 requests[slot] = nil
                 loading.remove(slot)
+                outgoing[slot] = nil
                 continue
             }
             // Instantiation is asynchronous. Apply the latest edit (including
@@ -405,6 +413,7 @@ final class PluginHost {
             }
             load(want.component, for: slot, state: want.state, sampleRate: sampleRate)
         }
+        outgoing = outgoing.filter { requests[$0.key] != nil }
         rebuild(project)
         if changed { revision += 1 }
     }
@@ -415,12 +424,17 @@ final class PluginHost {
         var chains: [TrackID: [HostedEffect]] = [:]
         for track in project.tracks {
             if let unit = loaded[.instrument(track.id)]?.instrument { instruments[track.id] = unit }
-            let chain = track.inserts.filter { !$0.isBypassed }.compactMap { loaded[.insert($0.id)]?.effect }
+            let chain = track.inserts.filter { !$0.isBypassed }.compactMap { effect(in: .insert($0.id)) }
             if !chain.isEmpty { chains[track.id] = chain }
         }
         units = instruments
         self.chains = chains
-        masterChain = project.masterInserts.filter { !$0.isBypassed }.compactMap { loaded[.insert($0.id)]?.effect }
+        masterChain = project.masterInserts.filter { !$0.isBypassed }.compactMap { effect(in: .insert($0.id)) }
+    }
+
+    /// What plays in the slot: its loaded effect, or the one before it while that still loads.
+    private func effect(in slot: Slot) -> HostedEffect? {
+        loaded[slot]?.effect ?? outgoing[slot]
     }
 
     private func load(_ component: PluginComponent, for slot: Slot, state: Data?, sampleRate: Double) {
@@ -457,6 +471,7 @@ final class PluginHost {
         let state = request.state
         requests[slot] = nil
         loading.remove(slot)
+        let replaced = outgoing.removeValue(forKey: slot)
         guard let unit else {
             // Listed by the system and still not made: its extension did not start (or took too
             // long, or was stopped). "Not installed" sent the musician to the App Store for a
@@ -470,6 +485,7 @@ final class PluginHost {
                 ? "\(name) is installed but did not start. Open the app it came with once, then tap Reload Plugin, or use another plugin."
                 : "\(name) is not installed on this device. Install it from the App Store, or choose another plugin."
             fail(slot, request.component, reason: reason, detail: failure)
+            if replaced != nil { onUnitsChanged?() }
             return
         }
         let isEffect = slot.isInsert
@@ -486,6 +502,7 @@ final class PluginHost {
             }
             fail(slot, request.component, reason: "\(request.component.name) cannot play in stereo or mono at this sample rate. Choose another plugin, or another audio output.",
                  detail: error.localizedDescription, formatRate: formatRate)
+            if replaced != nil { onUnitsChanged?() }
             return
         }
         let rate = request.sampleRate
