@@ -76,7 +76,18 @@
   function clock(s) {
     const fresh = s.probes.filter(p => now() - p.at <= 15000);
     if (fresh.length < 3) return null;
-    return fresh.reduce((best, p) => p.rtt < best.rtt ? p : best);
+    const best = fresh.reduce((best, p) => p.rtt < best.rtt ? p : best);
+    return {at: best.at, rtt: best.rtt, offset: settled(s, best.offset, best.rtt / 2)};
+  }
+
+  // Another path does not move the partner's clock, and its first answers can be slow in one
+  // direction only. While three fresh answers agree with the clock from before, it stays until
+  // they are about as sure, or enough. A device that slept disagrees, and its new clock counts.
+  function settled(s, offset, sure) {
+    const old = s.settled;
+    if (!old || s.probes.length >= 12 || sure <= old.sure + 10 || Math.abs(offset - old.offset) > sure + old.sure)
+      s.settled = {offset, sure};
+    return s.settled.offset;
   }
 
   // Where bar 1 lies on this device's clock. Without fresh probes the last answer still counts.
@@ -93,6 +104,20 @@
     send(s, {type: "ping", id: s.serial});
   }
 
+  // A phone that moves to another network, or a link that is back. What was measured before does
+  // not speak for the new path, nor does an answer that is still on its way.
+  function remeasure(s) {
+    if (!s.pending || s.channel?.readyState !== "open") return;
+    s.probes.length = 0;
+    s.pending.clear();
+    s.renewed = s.lastProbe = now();
+    probe(s);
+    updateTiming(s);
+  }
+  // Until three fresh answers are in, the link is in use and its clock is not: own strikes go out,
+  // the partner's wait, and the loop and the metronome keep the last shared beat.
+  const measuring = s => !clock(s) && now() - s.renewed < 3000;
+
   // Progress of the link replaces an older word about the link, never one about the microphone.
   function progress(s, message) {
     if (ui("status").textContent === s.told) status(s.told = message + (onAir(s) ? " Your microphone is on." : ""));
@@ -102,6 +127,10 @@
     const best = clock(s);
     sharedBeat(s);
     if (!best) {
+      if (measuring(s)) {
+        ui("timing").textContent = "Measuring the link. Your loop and your pads play on.";
+        return;
+      }
       ui("timing").textContent = "Measuring the link. Pads play locally while the clock is unavailable.";
       ui("click").disabled = true;
       s.ready = false;
@@ -117,6 +146,7 @@
       " ms at the probe · " + (s.mode === "bar" ? "pad delay 1 bar (" + Math.round(barMs) + " ms at " + s.bpm + " BPM)" :
       "live pads on arrival") + " · late notes skipped " + s.late + ". Microphone audio follows the network.";
     ui("click").disabled = s.hostAnchor === null;
+    for (const strike of s.waiting?.splice(0) ?? []) place(s, strike);
   }
 
   function readDiagnostics(report) {
@@ -203,17 +233,16 @@
   }
 
   function scheduleClick(s) {
-    if (!canShare()) return;
-    const best = clock(s);
-    if (!s.click || !best || s.hostAnchor === null || context?.state !== "running") return;
+    if (!s.click || !canShare() || context?.state !== "running" || !(clock(s) || measuring(s))) return;
+    const anchor = sharedBeat(s);
+    if (anchor === null) return;
     const current = now();
-    const anchor = s.hostAnchor - (s.host ? 0 : best.offset);
     const beat = 60000 / s.bpm;
     const index = Math.max(0, Math.ceil((current - anchor) / beat));
     const at = anchor + index * beat;
-    if (index <= s.lastClick || at > current + 160) return;
+    if (at < s.nextClick || at > current + 160) return;
     tone(index % 4 === 0 ? 1320 : 880, context.currentTime + (at - current) / 1000, true);
-    s.lastClick = index;
+    s.nextClick = at + beat / 2;
   }
 
   function receive(s, raw) {
@@ -244,28 +273,38 @@
       s.lastPad = Math.max(s.lastPad, m.id);
       s.seenPads.add(m.id);
       for (const id of s.seenPads) if (id <= s.lastPad - 128) s.seenPads.delete(id);
-      const best = clock(s);
-      if (!best || context?.state !== "running") return;
-      const bar = 240000 / s.bpm;
-      // Keep deduplication above this guard. A delayed or repeated packet
-      // must not bring a strike from before the interruption back to life.
-      const playedAt = m.at - best.offset;
-      if (!canShare() || playedAt < (s.padsFrom ?? -Infinity)) return;
-      // A line that stalls hands over everything at once. On arrival, half a second is jitter;
-      // older strikes would sound together as one chord.
-      if (s.mode === "live" && arrival - playedAt <= Math.min(bar, best.rtt / 2 + 500) &&
-          playedAt <= arrival + best.rtt / 2 + 25) {
-        pitch(m.key, context.currentTime);
-        return;
-      }
-      const ahead = playedAt + bar - arrival;
-      if (s.mode === "live" || ahead < 12 || ahead > bar + best.rtt / 2 + 25) {
-        s.late++;
-        updateTiming(s);
-        return;
-      }
-      pitch(m.key, context.currentTime + ahead / 1000);
+      if (!canShare() || context?.state !== "running") return;
+      // Only the clock of this path places a strike. One that arrives before it is measured waits.
+      if (s.lost || !clock(s)) {
+        s.waiting ??= [];
+        s.waiting.push(m);
+        if (s.waiting.length > 32) s.waiting.shift();
+      } else place(s, m);
     }
+  }
+
+  function place(s, m) {
+    const best = clock(s), arrival = now();
+    if (!best || context?.state !== "running") return;
+    const bar = 240000 / s.bpm;
+    // Keep deduplication above this guard. A delayed or repeated packet
+    // must not bring a strike from before the interruption back to life.
+    const playedAt = m.at - best.offset;
+    if (!canShare() || playedAt < (s.padsFrom ?? -Infinity)) return;
+    // A line that stalls hands over everything at once. On arrival, half a second is jitter;
+    // older strikes would sound together as one chord.
+    if (s.mode === "live" && arrival - playedAt <= Math.min(bar, best.rtt / 2 + 500) &&
+        playedAt <= arrival + best.rtt / 2 + 25) {
+      pitch(m.key, context.currentTime);
+      return;
+    }
+    const ahead = playedAt + bar - arrival;
+    if (s.mode === "live" || ahead < 12 || ahead > bar + best.rtt / 2 + 25) {
+      s.late++;
+      updateTiming(s);
+      return;
+    }
+    pitch(m.key, context.currentTime + ahead / 1000);
   }
 
   const studio = studioTogether({
@@ -310,8 +349,13 @@
       ui("mic").disabled = !navigator.mediaDevices?.getUserMedia;
       status(s.told = "Connected. Pads play locally. Waiting for the link timing.");
       probe(s);
+      try {
+        s.pc.sctp.transport.iceTransport.onselectedcandidatepairchange = () => remeasure(s);
+      } catch { /* An older browser reports a loss, not a new path. */ }
       s.timer = setInterval(() => {
-        if (now() - s.lastProbe >= (s.probes.length < 4 ? 200 : 1500)) {
+        // A new path is asked three times at once, then as often as any other.
+        const pause = now() - s.renewed < 150 ? 50 : s.probes.length < 4 ? 200 : 1500;
+        if (now() - s.lastProbe >= pause) {
           s.lastProbe = now();
           probe(s);
           updateTiming(s);
@@ -334,7 +378,7 @@
     if (!window.RTCPeerConnection) throw new Error("WebRTC is unavailable. Open World Jam in a supported browser.");
     const pc = new RTCPeerConnection(iceConfig());
     const s = {pc, host, bpm, mode, seenPads: new Set(), probes: [], pending: new Map(), serial: 0, lastProbe: 0, nextPad: 0,
-               lastPad: 0, lastClick: -1, hostAnchor: null, late: 0, windowStart: now(), messages: 0};
+               lastPad: 0, hostAnchor: null, late: 0, windowStart: now(), messages: 0};
     studio.tempoChanged();
     session = s;
     ui("setup").disabled = true;
@@ -347,6 +391,7 @@
       if (pc.connectionState === "disconnected") lose(s);
       if (pc.connectionState === "connected") {
         s.lost = false;
+        remeasure(s);
         studio.resume();
         status(s.told = onAir(s) ? "Connected again. Your microphone is on. Use headphones." :
           s.asked?.wanted ? "Connected. " + waiting :
@@ -588,7 +633,7 @@
       // A resume can resolve after returning to the same visible page or local session.
       if (request !== padGeneration || s !== session || !canShare()) return;
       pitch(key, context.currentTime);
-      if (s && !s.lost && clock(s)) send(s, {type: "pad", key, at: struck, id: ++s.nextPad});
+      if (s && !s.lost && (clock(s) || measuring(s))) send(s, {type: "pad", key, at: struck, id: ++s.nextPad});
     } catch (error) {
       if (request === padGeneration && s === session && canShare()) status(error.message);
     }
@@ -641,6 +686,8 @@
     if (session?.padsPaused && canShare()) {
       session.padsFrom = now();
       session.padsPaused = false;
+      // This device's own clock can have stood still meanwhile.
+      remeasure(session);
     }
   }
   function pauseSharing() {

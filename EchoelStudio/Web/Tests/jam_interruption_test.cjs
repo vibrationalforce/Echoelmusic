@@ -94,9 +94,9 @@ async function jam(mode = "bar", bpm = 150, guest = false) {
   let slept = 0;
   const remote = t => t + 300 - slept;
   let line = "up";
-  const travel = fn => {
+  const travel = (fn, back = false) => {
     if (line === "stalled") held.push(fn);
-    else if (line === "up") at(h.way, fn);
+    else if (line === "up") at(h.way + (back ? h.slow : 0), fn);
   };
   function channel(label, options = {}) {
     const dc = {label, ordered: options.ordered ?? true, maxRetransmits: options.maxRetransmits ?? null, maxPacketLifeTime: null,
@@ -107,7 +107,8 @@ async function jam(mode = "bar", bpm = 150, guest = false) {
         if (packet.type !== "ping") return;
         travel(() => {
           const t1 = remote(time), pong = {type: "pong", id: packet.id, t1, t2: t1, anchor: guest ? jam.anchor ?? h.anchor + 300 : null};
-          travel(() => dc.onmessage?.({data: JSON.stringify(pong)}));
+          const answer = () => dc.onmessage?.({data: JSON.stringify(pong)});
+          travel(() => { if (h.keep) h.keep.push({id: packet.id, answer}); else answer(); }, true);
         });
       }};
     channels[label] = dc;
@@ -121,6 +122,7 @@ async function jam(mode = "bar", bpm = 150, guest = false) {
       this.signalingState = "stable";
       this.iceGatheringState = "complete";
       this.sender = {track: null, replaceTrack: track => { h.handed++; return attach.call(this.sender, track); }};
+      this.sctp = {transport: {iceTransport: {}}};
     }
     addTransceiver() { return {sender: this.sender, receiver: {track: {kind: "audio"}}}; }
     getTransceivers() { return [this.addTransceiver()]; }
@@ -156,6 +158,10 @@ async function jam(mode = "bar", bpm = 150, guest = false) {
     event(name) { for (const fn of events[name] ?? []) fn(); },
     hide(value) { document.hidden = value; for (const fn of events.visibilitychange) fn(); },
     cut() { line = "cut"; }, stall() { line = "stalled"; },
+    // The browser moved to another network without calling the link lost.
+    path(way = h.way) { h.way = way; peer.sctp.transport.iceTransport.onselectedcandidatepairchange?.(); },
+    // Answers that wait on the way, while this is a list.
+    keep: null,
     async restore() { line = "up"; for (const fn of held.splice(0)) fn(); await settle(); },
     state,
     // The partner's device slept: its clock stood still.
@@ -179,8 +185,8 @@ async function jam(mode = "bar", bpm = 150, guest = false) {
     partnerLeaves() { channels["echoel-jam-v1"].readyState = "closed"; channels["echoel-jam-v1"].onclose(); },
     async strike(key = 1) { ui("pads").children[key].onpointerdown({button: 0, preventDefault() {}}); await settle(); },
     pads: () => sent.filter(p => p.type === "pad"),
-    // How long a packet travels, in milliseconds.
-    way: 10,
+    // How long a packet travels, and how much longer an answer than a question, in milliseconds.
+    way: 10, slow: 0,
     id: 0,
     // The partner's strike, by this device's clock.
     hit(struck = time, id = ++h.id) { h.id = Math.max(h.id, id); travelNow({type: "pad", id, key: 2, at: remote(struck)}); },
@@ -969,4 +975,271 @@ test("a render survives the loss, and a loop started without the partner begins 
     h.ui("bar").onchange();
     assert.match(sound(h), /Lead · Render/);
   }
+});
+
+// A new path between the devices: reported by the browser on its own, or after a loss.
+const changes = {
+  "a new path": async (h, way) => { h.path(way); await h.settle(); },
+  "a short loss": async (h, way) => { await h.lose(300); await h.advance(200); h.way = way; await h.comeBack(); }
+};
+for (const [what, change] of Object.entries(changes)) {
+  test("answers at 12 ms do not speak for " + what + " with 80 ms", async () => {
+    const h = await jam();
+    h.way = 6;
+    await h.advance(16000);
+    assert.match(h.ui("timing").textContent, /Round trip (min )?12 ms/);
+    await change(h, 40);
+    assert.match(h.ui("timing").textContent, /Measuring/);
+    await h.advance(1000);
+    assert.match(h.ui("timing").textContent, /Round trip (min )?80 ms/);
+  });
+  test("an answer from before " + what + " counts no more, and the clock waits for three fresh ones", async () => {
+    const h = await jam();
+    h.keep = [];
+    await h.advance(1700);
+    await change(h, 10);
+    await h.advance(1700);
+    // Away and back again: neither the first path nor the one in between has a say.
+    const last = h.sent.filter(p => p.type === "ping").at(-1).id;
+    await change(h, 10);
+    await h.advance(1000);
+    const old = h.keep.filter(p => p.id <= last), fresh = h.keep.filter(p => p.id > last);
+    assert.ok(old.length >= 2);
+    for (const {answer} of old) answer();
+    assert.match(h.ui("timing").textContent, /Measuring/);
+    fresh[0].answer();
+    fresh[1].answer();
+    assert.match(h.ui("timing").textContent, /Measuring/);
+    fresh[2].answer();
+    assert.match(h.ui("timing").textContent, /Round trip/);
+  });
+  test("strikes around " + what + " keep their place, each once", async () => {
+    for (const [mode, delay] of [["bar", 1600], ["live", 0]]) {
+      const h = await jam(mode), from = h.now, expected = [], partner = [];
+      for (let i = 0; i < 24; i++) {
+        if (i === 8) await change(h, 40);
+        expected.push(h.now);
+        await h.strike();
+        partner.push(h.now + delay);
+        h.hit();
+        await h.advance(90);
+      }
+      await h.advance(4000);
+      const heard = h.heard("triangle", from).sort((a, b) => a - b);
+      assert.equal(heard.length, 48, mode);
+      assert.equal(h.pads().length, 24, mode);
+      if (mode === "bar") assert.deepEqual(heard, [...expected, ...partner].sort((a, b) => a - b));
+      // Live has no waiting room. A strike may wait for the clock, as it may for the line.
+      else for (const at of partner) assert.ok(heard.filter(t => t >= at && t <= at + 500).length >= 2, String(at));
+    }
+  });
+  test("the own loop and the metronome keep their beat through " + what + ", even when its first answers are uneven", async () => {
+    for (const guest of [false, true]) {
+      const h = await jam("bar", 150, guest);
+      drawAll(h);
+      await h.ui("run-score").onclick();
+      h.ui("click").onclick();
+      await h.advance(3000);
+      const from = h.now, anchor = h.anchor;
+      await change(h, 40);
+      const back = h.now;
+      Object.defineProperty(h, "slow", {get: () => h.now < back + 700 ? 180 : 0, configurable: true});
+      await h.advance(12000);
+      const notes = h.notes.filter(n => n.end > n.start && n.start >= from && n.start <= h.now);
+      const clicks = notes.filter(n => n.type === "sine" && n.end - n.start < 60).map(n => n.start);
+      const loop = notes.filter(n => !(n.type === "sine" && n.end - n.start < 60)).map(n => n.start);
+      for (const [list, step] of [[clicks, 400], [loop, 200]]) {
+        assert.ok(list.length >= 12000 / step - 1, guest + ": " + list.length);
+        for (const t of list) {
+          const off = ((t - anchor) % step + step) % step;
+          assert.ok(Math.min(off, step - off) <= 10, guest + ", " + step + ": " + off + " at " + (t - back));
+        }
+      }
+    }
+  });
+}
+test("uneven first answers after a loss do not move the partner's strikes", async () => {
+  for (const guest of [false, true]) for (const way of [10, 40]) {
+    const h = await jam("bar", 150, guest);
+    await h.advance(14000);
+    await h.lose(1200);
+    await h.advance(800);
+    h.way = way;
+    // A full queue empties: the way back takes 300 ms longer at first and is normal after three seconds.
+    const back = h.now, struck = [];
+    Object.defineProperty(h, "slow", {get: () => Math.max(0, 300 * (1 - (h.now - back) / 3000))});
+    await h.comeBack();
+    for (let i = 0; i < 60; i++) { await h.advance(170); struck.push(h.now); h.hit(); }
+    await h.advance(4000);
+    const heard = h.heard("triangle", struck[0]);
+    assert.equal(heard.length, struck.length);
+    const off = heard.map((t, i) => Math.abs(t - struck[i] - 1600));
+    assert.ok(Math.max(...off) <= 10, guest + ", " + way + ": " + Math.max(...off) + " ms");
+  }
+});
+test("a way that stays longer after a loss is accepted once it has been measured often enough", async () => {
+  const h = await jam("bar", 150, true);
+  await h.advance(8000);
+  await h.lose();
+  h.slow = 120;
+  await h.comeBack();
+  await h.advance(1000);
+  const from = h.now;
+  h.hit();
+  await h.advance(20000);
+  const later = h.now;
+  h.hit();
+  await h.advance(4000);
+  // Sixty milliseconds: half of what the answers take longer. No one can tell that from a clock that moved.
+  assert.deepEqual(h.heard("triangle", from), [from + 1600, later + 1660]);
+});
+test("a partner whose device slept through a short loss is heard in time again at once", async () => {
+  for (const guest of [false, true]) for (const way of [10, 40]) {
+    const h = await jam("bar", 150, guest);
+    await h.advance(14000);
+    await h.lose(1200);
+    h.sleep(900);
+    await h.advance(800);
+    h.way = way;
+    await h.comeBack();
+    const struck = [];
+    for (let i = 0; i < 6; i++) { struck.push(h.now); h.hit(); await h.advance(150); }
+    await h.advance(4000);
+    assert.deepEqual(h.heard("triangle", struck[0]), struck.map(t => t + 1600));
+  }
+});
+test("a strike that is on its way while the path changes is no late one", async () => {
+  for (const [mode, delay] of [["live", 0], ["bar", 1600]]) {
+    const h = await jam(mode);
+    await h.advance(2000);
+    const struck = h.now;
+    await h.advance(30);
+    h.path(40);
+    await h.advance(20);
+    h.hit(struck);
+    await h.advance(4000);
+    const heard = h.heard("triangle", struck);
+    assert.equal(heard.length, 1, mode);
+    if (delay) assert.equal(heard[0], struck + delay);
+  }
+});
+test("strikes that wait for the clock are dropped by a pause, and the oldest beyond 32", async () => {
+  const h = await jam();
+  h.path(40);
+  const from = h.now;
+  h.hit();
+  await h.advance(20);
+  h.hide(true);
+  h.hide(false);
+  await h.advance(4000);
+  assert.deepEqual(h.heard("triangle", from), []);
+  h.keep = [];
+  h.path();
+  const struck = [];
+  for (let i = 0; i < 40; i++) { struck.push(h.now); h.hit(); await h.advance(10); }
+  const answers = h.keep;
+  h.keep = null;
+  for (const {answer} of answers) answer();
+  await h.advance(4000);
+  assert.deepEqual(h.heard("triangle", from), struck.slice(8).map(t => t + 1600));
+});
+test("a device whose own clock stood still while the page was hidden hears the partner in time", async () => {
+  for (const guest of [false, true]) {
+    const h = await jam("bar", 150, guest);
+    await h.advance(14000);
+    h.hide(true);
+    await h.advance(700);
+    h.sleep(-900);
+    h.hide(false);
+    const struck = [];
+    for (let i = 0; i < 6; i++) { await h.advance(150); struck.push(h.now); h.hit(); }
+    await h.advance(4000);
+    assert.deepEqual(h.heard("triangle", struck[0]), struck.map(t => t + 1600));
+  }
+});
+test("the metronome goes on without a hole or a double when the partner's clock has jumped", async () => {
+  for (const jump of [8000, -8000, 130]) {
+    const h = await jam("bar", 150, true);
+    h.ui("click").onclick();
+    await h.advance(12000);
+    const from = h.now;
+    await h.lose(700);
+    h.sleep(jump);
+    await h.advance(300);
+    await h.comeBack();
+    const back = h.now;
+    await h.advance(6000);
+    const clicks = h.heard("sine", from), gaps = clicks.slice(1).map((t, i) => t - clicks[i]);
+    assert.ok(Math.max(...gaps, h.now - clicks.at(-1)) <= 800 && Math.min(...gaps) >= 200, jump + ": " + gaps);
+    for (const t of clicks.filter(t => t > back + 1000)) assert.ok(((t - h.anchor - jump) % 400 + 400) % 400 <= 1, jump + ": " + t);
+  }
+});
+test("while a new path is measured the metronome goes on, own pads go out, and the page says so", async () => {
+  const h = await jam();
+  h.ui("click").onclick();
+  await h.advance(2000);
+  h.keep = [];
+  h.path();
+  const from = h.now;
+  assert.match(h.ui("timing").textContent, /Measuring the link. Your loop and your pads play on/);
+  await h.advance(1900);
+  assert.equal(h.ui("click").disabled, false);
+  await h.strike();
+  assert.equal(h.pads().length, 1);
+  const clicks = h.heard("sine", from);
+  assert.ok(clicks.length >= 4);
+  assert.deepEqual(clicks.slice(1).map((t, i) => t - clicks[i]), clicks.slice(1).map(() => 400));
+});
+test("a new path is asked three times at once, so that its clock is there after a moment", async () => {
+  const h = await jam();
+  await h.advance(16000);
+  h.path();
+  await h.advance(200);
+  assert.match(h.ui("timing").textContent, /Round trip/);
+  // Then it is asked no more often than any other.
+  const asked = h.sent.filter(p => p.type === "ping").length;
+  await h.advance(12000);
+  assert.ok(h.sent.filter(p => p.type === "ping").length - asked <= 10);
+});
+test("a new path says nothing about the microphone and changes nothing about it", async () => {
+  for (const on of [false, true]) {
+    const h = await jam();
+    await h.tapMic();
+    if (on) h.asked[0].grant();
+    await h.settle();
+    const said = h.status, handed = h.handed;
+    h.path(40);
+    await h.advance(2000);
+    assert.equal(h.status, said);
+    assert.equal(h.handed, handed);
+    assert.equal(h.sending, on);
+    assert.equal(h.asked.length, 1);
+    if (on) continue;
+    h.asked[0].grant();
+    await h.settle();
+    assert.equal(h.sending, true);
+  }
+});
+test("a new path that stays silent is called unavailable, and pads play here only", async () => {
+  const h = await jam();
+  h.ui("click").onclick();
+  h.path();
+  h.cut();
+  await h.advance(4000);
+  assert.match(h.ui("timing").textContent, /Pads play locally/);
+  assert.equal(h.ui("click").disabled, true);
+  const sent = h.pads().length, heard = h.heard().length;
+  await h.strike();
+  await h.advance(10);
+  assert.equal(h.pads().length, sent);
+  assert.equal(h.heard().length, heard + 1);
+});
+test("a path reported after the end of the connection does nothing", async () => {
+  const h = await jam();
+  h.ui("leave").onclick();
+  const said = h.status, count = h.sent.length;
+  h.path(40);
+  await h.advance(3000);
+  assert.equal(h.status, said);
+  assert.equal(h.sent.length, count);
 });
