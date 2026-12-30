@@ -570,8 +570,8 @@ Rows ST-001 to ST-130 were read on the #569 tree, which #601 contains: PINNED = 
 
 Counts: DOOR_ONLY 54, NOT_FOUND 4, PARTIAL 32, PINNED 13, PINNED_CORE 6.
 
-- ST-001 `PINNED` — entry=App/Views/SoundPanel.swift:266 engine picker, App/Instrument/InstrumentSurface.swift:272 path=ParameterWriter.swift:56 store.perform(.setParameter) tests=SynthKernelTests testEveryStoredEngineIndexPlaysItsEngine, SynthEngineTests testEveryEngineSoundsAndStaysFinite, InstrumentPathTests. World Rhythms is a separate sampler draft. Open Sound → Drums or Sampler → World Rhythms (App/Views/SoundPanel.swift:103). In WorldRhythmView, preview a cycle, add a new eight-pad kit or append notes to an existing sampler. WorldRhythmTests, WorldPercussionTests, WorldKitTests, WorldKitExpressionTests and WorldRhythmRenderTests cover parts of this path. Earlier CI, device and upload results exclude this draft.
-- ST-002 `PARTIAL` — entry=App/Views/SoundPanel.swift:247 preset menu path=.loadInstrumentPreset tests=BassLineTests, InstrumentTests; no own-preset save for built-in synth, no save/recall test
+- ST-001 `PINNED` — entry=App/Views/SoundPanel.swift:276 engine picker, App/Instrument/InstrumentSurface.swift:272 path=ParameterWriter.swift:56 store.perform(.setParameter) tests=SynthKernelTests testEveryStoredEngineIndexPlaysItsEngine, SynthEngineTests testEveryEngineSoundsAndStaysFinite, InstrumentPathTests. World Rhythms is a separate sampler draft. Open Sound → Drums or Sampler → World Rhythms (App/Views/SoundPanel.swift:103). In WorldRhythmView, preview a cycle, add a new eight-pad kit or append notes to an existing sampler. WorldRhythmTests, WorldPercussionTests, WorldKitTests, WorldKitExpressionTests and WorldRhythmRenderTests cover parts of this path. Earlier CI, device and upload results exclude this draft.
+- ST-002 `PARTIAL` — entry=App/Views/SoundPanel.swift:257 preset menu path=.loadInstrumentPreset tests=BassLineTests, InstrumentTests; no own-preset save for built-in synth, no save/recall test
 - ST-004 `PINNED` — entry=App/Views/IdeaView.swift:78 Bass rhythm path=IdeaEngine.swift:135 -> documents.attempt -> store.perform tests=IdeaEngineTests; audition untested
 - ST-007 `PINNED` — entry=App/Views/StandardEffectPanel.swift:36 KeyInputField path=.setInsertKeyInput tests=KeyInputTests (4, >10 dB duck), CompressorKeyKernelTests, SquishKeyKernelTests, InsertTests
 - ST-008 `PARTIAL` — entry=StandardEffectPanel.swift:89 Vary, :45 Randomize, :64 XY Pad tests=RandomizeEffectTests, EffectPresetGeneratorTests, EffectPadTests, EffectVariationTests undo of Vary and of a chosen preset untested; EffectPresetsTests (macOS-only EchoelHostTests) covers choose and Vary
@@ -627,11 +627,11 @@ Counts: DOOR_ONLY 54, NOT_FOUND 4, PARTIAL 32, PINNED 13, PINNED_CORE 6.
 - ST-097 `DOOR_ONLY` — door=App/Views/StudioView.swift:1824, App/Views/StudioView.swift:1834 Resolve import of the exported files not observed
 - ST-114 `PINNED_CORE` — path=EngineCore clock ring tests=ClockStopOverflowTests no mioXL or other DIN/USB device observed
 - ST-126 `DOOR_ONLY` — door=App/Field/FieldWindow.swift:385 A/V delay on the external display not measured
-- ST-131 `DOOR_ONLY` — door=App/Views/SoundPanel.swift:124, App/Views/PluginBrowser.swift:140, App/Views/PluginInterfaceView.swift:77, App/Views/PluginInterfaceView.swift:137 path from this door to store.perform and its tests not traced
+- ST-131 `DOOR_ONLY` — door=App/Views/SoundPanel.swift:127, App/Views/PluginBrowser.swift:140, App/Views/PluginInterfaceView.swift:78, App/Views/PluginInterfaceView.swift:143 path from this door to store.perform and its tests not traced
 - ST-132 `PARTIAL` — entry=App/Views/CompareRow.swift:88 A/B buttons (labelled by side) path=DeviceComparison.toggle tests=DeviceComparisonTests comparisons live for the session only; the buttons carry no fixed label text
 - ST-133 `NOT_FOUND` — door=App/Views/StudioView.swift:1658 lists the plugins; Buy and Restore Purchases sit inside if sale.isOn and never show while PluginUnlock.isOnSale is false not on sale
 - ST-134 `DOOR_ONLY` — door=App/Views/ArpeggiatorSection.swift:25, App/Views/ArpeggiatorSection.swift:34 path from this door to store.perform and its tests not traced
-- ST-135 `DOOR_ONLY` — door=App/Views/SoundPanel.swift:321, App/Views/SoundPanel.swift:330 path from this door to store.perform and its tests not traced
+- ST-135 `DOOR_ONLY` — door=App/Views/SoundPanel.swift:331, App/Views/SoundPanel.swift:340 path from this door to store.perform and its tests not traced
 - ST-136 `DOOR_ONLY` — door=App/Views/PlayKeysView.swift:128 Keyboard and Chords surfaces have no own door; path to store.perform and tests not traced
 - ST-137 `DOOR_ONLY` — door=App/Field/FieldGridView.swift:260 path from this door to store.perform and its tests not traced
 - ST-138 `DOOR_ONLY` — door=App/Views/StudioView.swift:737, App/Views/StudioView.swift:766 path from this door to store.perform and its tests not traced
@@ -651,17 +651,17 @@ Counts: DOOR_ONLY 54, NOT_FOUND 4, PARTIAL 32, PINNED 13, PINNED_CORE 6.
 - ST-152 `DOOR_ONLY` — door=App/Views/StudioView.swift:2077, App/Views/StudioView.swift:2090 path from this door to store.perform and its tests not traced
 - ST-153 `DOOR_ONLY` — door=App/Views/StudioView.swift:2141 path from this door to store.perform and its tests not traced
 - ST-154 `DOOR_ONLY` — door=App/Views/ClipMIDIShareButton.swift:16 path from this door to store.perform and its tests not traced
-- ST-155 `DOOR_ONLY` — door=App/Views/TakeLanesView.swift:94, App/Views/TakeLanesView.swift:93 path from this door to store.perform and its tests not traced
+- ST-155 `DOOR_ONLY` — door=App/Views/TakeLanesView.swift:95, App/Views/TakeLanesView.swift:94 path from this door to store.perform and its tests not traced
 - ST-156 `DOOR_ONLY` — door=App/Views/StudioView.swift:708 Loop toggle plus Record; path to store.perform and its tests not traced
 - ST-157 `DOOR_ONLY` — door=App/Views/RegionEditView.swift:172, App/Views/RegionEditView.swift:163 path from this door to store.perform and its tests not traced
 - ST-158 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:358 path from this door to store.perform and its tests not traced
 - ST-159 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:916, App/Views/ArrangeView.swift:989 path from this door to store.perform and its tests not traced
 - ST-160 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:269 path from this door to store.perform and its tests not traced
-- ST-161 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:1498, App/Views/ArrangeView.swift:1502 path from this door to store.perform and its tests not traced
-- ST-162 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:1896 path from this door to store.perform and its tests not traced
+- ST-161 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:1502, App/Views/ArrangeView.swift:1506 path from this door to store.perform and its tests not traced
+- ST-162 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:1909 path from this door to store.perform and its tests not traced
 - ST-163 `DOOR_ONLY` — door=App/Views/MediaBrowserView.swift:271, App/Views/MediaBrowserView.swift:93 path from this door to store.perform and its tests not traced
-- ST-164 `DOOR_ONLY` — door=App/Views/MediaBrowserView.swift:523, App/Views/SoundPanel.swift:188, App/Views/SoundPanel.swift:465 SamplerFileChoiceTests covers destination validation. PreviewPlayerTests covers offline playback. Actual Files access and the complete route require an Apple build and iPhone.
-- ST-165 `DOOR_ONLY` — door=App/Views/CameraTakeView.swift:90, App/Views/CameraTakeView.swift:116 path from this door to store.perform and its tests not traced
+- ST-164 `DOOR_ONLY` — door=App/Views/MediaBrowserView.swift:523, App/Views/SoundPanel.swift:198, App/Views/SoundPanel.swift:475 SamplerFileChoiceTests covers destination validation. PreviewPlayerTests covers offline playback. Actual Files access and the complete route require an Apple build and iPhone.
+- ST-165 `DOOR_ONLY` — door=App/Views/CameraTakeView.swift:95, App/Views/CameraTakeView.swift:121 path from this door to store.perform and its tests not traced
 - ST-166 `DOOR_ONLY` — door=App/Views/TrackListView.swift:358, App/Views/TrackListView.swift:359 path from this door to store.perform and its tests not traced
 - ST-167 `DOOR_ONLY` — door=App/Views/RegionColorView.swift:102, App/Views/RegionColorView.swift:109 path from this door to store.perform and its tests not traced
 - ST-168 `DOOR_ONLY` — door=App/Views/MixAnalysisView.swift:51 path from this door to store.perform and its tests not traced

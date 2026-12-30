@@ -267,7 +267,7 @@
       "entry_pin": {
         "verdict": "PINNED",
         "tree": "pr569",
-        "found": "entry=App/Views/SoundPanel.swift:266 engine picker, App/Instrument/InstrumentSurface.swift:272 path=ParameterWriter.swift:56 store.perform(.setParameter) tests=SynthKernelTests testEveryStoredEngineIndexPlaysItsEngine, SynthEngineTests testEveryEngineSoundsAndStaysFinite, InstrumentPathTests.",
+        "found": "entry=App/Views/SoundPanel.swift:276 engine picker, App/Instrument/InstrumentSurface.swift:272 path=ParameterWriter.swift:56 store.perform(.setParameter) tests=SynthKernelTests testEveryStoredEngineIndexPlaysItsEngine, SynthEngineTests testEveryEngineSoundsAndStaysFinite, InstrumentPathTests.",
         "remaining": "World Rhythms is a separate sampler draft. Open Sound → Drums or Sampler → World Rhythms (App/Views/SoundPanel.swift:103). In WorldRhythmView, preview a cycle, add a new eight-pad kit or append notes to an existing sampler. WorldRhythmTests, WorldPercussionTests, WorldKitTests, WorldKitExpressionTests and WorldRhythmRenderTests cover parts of this path. Earlier CI, device and upload results exclude this draft."
       },
       "dimensions": {
@@ -337,7 +337,7 @@
       "entry_pin": {
         "verdict": "PARTIAL",
         "tree": "pr601",
-        "found": "entry=App/Views/SoundPanel.swift:247 preset menu path=.loadInstrumentPreset tests=BassLineTests, InstrumentTests; no own-preset save for built-in synth, no save/recall test",
+        "found": "entry=App/Views/SoundPanel.swift:257 preset menu path=.loadInstrumentPreset tests=BassLineTests, InstrumentTests; no own-preset save for built-in synth, no save/recall test",
         "remaining": ""
       },
       "dimensions": {
@@ -6482,7 +6482,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/SoundPanel.swift:124, App/Views/PluginBrowser.swift:140, App/Views/PluginInterfaceView.swift:77, App/Views/PluginInterfaceView.swift:137",
+        "found": "door=App/Views/SoundPanel.swift:127, App/Views/PluginBrowser.swift:140, App/Views/PluginInterfaceView.swift:78, App/Views/PluginInterfaceView.swift:143",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-131",
@@ -6697,7 +6697,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/SoundPanel.swift:321, App/Views/SoundPanel.swift:330",
+        "found": "door=App/Views/SoundPanel.swift:331, App/Views/SoundPanel.swift:340",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-135",
@@ -7703,7 +7703,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/TakeLanesView.swift:94, App/Views/TakeLanesView.swift:93",
+        "found": "door=App/Views/TakeLanesView.swift:95, App/Views/TakeLanesView.swift:94",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-155",
@@ -7997,7 +7997,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "performanceControls",
-        "found": "door=App/Views/ArrangeView.swift:1498, App/Views/ArrangeView.swift:1502",
+        "found": "door=App/Views/ArrangeView.swift:1502, App/Views/ArrangeView.swift:1506",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-161",
@@ -8046,7 +8046,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "performanceControls",
-        "found": "door=App/Views/ArrangeView.swift:1896",
+        "found": "door=App/Views/ArrangeView.swift:1909",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-162",
@@ -8144,7 +8144,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/MediaBrowserView.swift:523, App/Views/SoundPanel.swift:188, App/Views/SoundPanel.swift:465",
+        "found": "door=App/Views/MediaBrowserView.swift:523, App/Views/SoundPanel.swift:198, App/Views/SoundPanel.swift:475",
         "remaining": "SamplerFileChoiceTests covers destination validation. PreviewPlayerTests covers offline playback. Actual Files access and the complete route require an Apple build and iPhone."
       },
       "id": "ST-164",
@@ -8210,7 +8210,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/CameraTakeView.swift:90, App/Views/CameraTakeView.swift:116",
+        "found": "door=App/Views/CameraTakeView.swift:95, App/Views/CameraTakeView.swift:121",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-165",
