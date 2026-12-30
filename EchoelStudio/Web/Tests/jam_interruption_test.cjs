@@ -365,6 +365,39 @@ test("a microphone that is on stays on through a loss, visibly, and is asked for
 });
 
 // Pads: what is struck here sounds here. What the partner struck keeps its beat or is dropped.
+for (const mode of ["bar", "live"]) {
+  test(mode + ": while the line is down pads play here only, and the next one after it is sent", async () => {
+    const h = await jam(mode);
+    await h.strike();
+    assert.equal(h.pads().length, 1);
+    await h.lose(2000);
+    assert.match(h.status, /pads play here only/i);
+    const before = h.heard().length;
+    for (let i = 0; i < 5; i++) { await h.strike(i); await h.advance(200); }
+    assert.equal(h.heard().length, before + 5);
+    assert.equal(h.pads().length, 1);
+    await h.comeBack();
+    await h.strike();
+    assert.equal(h.pads().length, 2);
+    assert.equal(h.pads()[1].at, h.now);
+    await h.lose();
+    await h.strike();
+    await h.comeBack();
+    await h.advance(2000);
+    await h.strike();
+    assert.equal(h.pads().length, 3);
+  });
+  test(mode + ": a partner who leaves takes the waiting notes along", async () => {
+    const h = await jam(mode);
+    h.hit();
+    await h.advance(20);
+    const heard = h.heard().length;
+    h.partnerLeaves();
+    await h.advance(4000);
+    assert.equal(h.heard().length, heard);
+    assert.match(h.status, /partner disconnected/);
+  });
+}
 test("one bar later: a strike that arrived keeps its place through a loss, once", async () => {
   // At 40 BPM a bar lasts six seconds, longer than a browser takes to call the line lost.
   const h = await jam("bar", 40), struck = h.now;

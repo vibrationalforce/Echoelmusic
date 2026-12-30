@@ -494,7 +494,7 @@
     s.lost = true;
     const on = onAir(s);
     if (s.asked?.wanted) dropRequest(s, true);
-    status("Link interrupted. Reconnecting…" + (on ? " Your microphone stays on." : ""));
+    status("Link interrupted. Reconnecting… Pads play here only." + (on ? " Your microphone stays on." : ""));
   }
 
   ui("mic").onclick = async () => {
@@ -571,7 +571,7 @@
       // A resume can resolve after returning to the same visible page or local session.
       if (request !== padGeneration || s !== session || !canShare()) return;
       pitch(key, context.currentTime);
-      if (s && clock(s)) send(s, {type: "pad", key, at: struck, id: ++s.nextPad});
+      if (s && !s.lost && clock(s)) send(s, {type: "pad", key, at: struck, id: ++s.nextPad});
     } catch (error) {
       if (request === padGeneration && s === session && canShare()) status(error.message);
     }
