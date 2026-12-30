@@ -9,7 +9,6 @@ import math
 import os
 from pathlib import Path
 import platform
-import shutil
 import subprocess
 import sys
 import tarfile
@@ -24,7 +23,7 @@ def command(*args, cwd=None):
     return subprocess.check_output(args, cwd=cwd, text=True).strip()
 
 
-def build(revision, folder, jobs):
+def build(revision, folder, jobs, frozen):
     # Export just the package parts. Neither revision supplies its own test cases, evaluator,
     # stored score or comparison script. SwiftPM never fetches a remote dependency here.
     paths = ["EchoelStudio/Core/" + part for part in ("Package.swift", "Sources", "Tests")]
@@ -36,23 +35,41 @@ def build(revision, folder, jobs):
     for name in FILES[:2]:
         target = suite / name
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(SUITE / name, target)
+        target.write_bytes(frozen[name])
     args = ["swift", "build", "--package-path", str(suite), "-j", str(jobs), "-c", "release"]
     subprocess.run(args, check=True, stdout=sys.stderr)
     return Path(command(*args, "--show-bin-path")) / "FrozenEvaluation"
+
+
+def system():
+    facts = {"os": platform.platform(), "architecture": platform.machine(), "swift": command("swift", "--version")}
+    if sys.platform == "darwin":
+        facts.update(hardware=command("sysctl", "-n", "hw.model"), osBuild=command("sw_vers", "-buildVersion"))
+    return facts
+
+
+def is_time(value):
+    """What a clock can have given: a finite number of milliseconds above zero."""
+    return type(value) in (int, float) and 0 < value <= sys.float_info.max
 
 
 def percentile95(samples):
     return sorted(samples)[math.ceil(0.95 * len(samples)) - 1] if samples else None
 
 
-def summary(runs, identifiers):
+def summary(runs, identifiers, mode):
     trials = [trial for run in runs for trial in run["trials"]]
+    given = [t["inferenceMilliseconds"] for t in trials if "inferenceMilliseconds" in t]
+    times = [value for value in given if is_time(value)]
+    # A replay runs no model, so it expects no time and reports none.
+    expected = len(trials) if mode == "model" else 0
     return {
         "availability": sorted({run["availability"] for run in runs}),
         "manualFallbackWorks": all(run["manualFallbackWorks"] for run in runs),
         "caseCounts": {i: dict(Counter(t["status"] for t in trials if t["id"] == i)) for i in identifiers},
-        "latencyP95Milliseconds": percentile95([t["inferenceMilliseconds"] for t in trials if "inferenceMilliseconds" in t]),
+        "latencySamples": {"expected": expected, "valid": len(times), "invalid": len(given) - len(times)},
+        # The time that is missing can be the slowest one: a partial sample has no p95.
+        "latencyP95Milliseconds": percentile95(times) if len(times) == expected else None,
     }
 
 
@@ -64,34 +81,35 @@ def compare(args):
     commits = {r: command("git", "rev-parse", "--verify", "--end-of-options",
                          getattr(args, r) + "^{commit}", cwd=SUITE) for r in ROLES}
     fixtures = args.cases.resolve() if args.cases else SUITE / "cases-v1.json"
+    # The bytes hashed here are the bytes both revisions run. A file edited meanwhile has no part in it.
+    frozen = {name: (fixtures if name == "cases-v1.json" else SUITE / name).read_bytes() for name in FILES}
     sha = hashlib.sha256()
     for name in FILES:
-        path = fixtures if name == "cases-v1.json" else SUITE / name
-        sha.update(name.encode() + b"\x00" + path.read_bytes() + b"\x00")
+        sha.update(name.encode() + b"\x00" + frozen[name] + b"\x00")
     if args.suite_sha256 and args.suite_sha256 != sha.hexdigest():
         raise ValueError("Evaluator or fixtures differ from the supplied independent pin.")
-    identifiers = [f["id"] for f in json.loads(fixtures.read_text())]
+    identifiers = [f["id"] for f in json.loads(frozen["cases-v1.json"])]
     if not identifiers or len(identifiers) != len(set(identifiers)):
         raise ValueError("Fixture IDs must be nonempty and unique.")
-    metadata = {"os": platform.platform(), "architecture": platform.machine(), "swift": command("swift", "--version"),
-                "modelVersion": args.model_version}
-    if sys.platform == "darwin":
-        metadata.update(hardware=command("sysctl", "-n", "hw.model"), osBuild=command("sw_vers", "-buildVersion"))
+    before = system()
     runs = {r: [] for r in ROLES}
     with tempfile.TemporaryDirectory(prefix="echoel-eval-") as temporary:
-        binaries = {r: build(commits[r], Path(temporary) / r, args.jobs) for r in ROLES}
+        cases = Path(temporary) / "cases-v1.json"
+        cases.write_bytes(frozen["cases-v1.json"])
+        binaries = {r: build(commits[r], Path(temporary) / r, args.jobs, frozen) for r in ROLES}
         for index in range(args.rounds):
             # Alternate who goes first. Each run uses fresh synthetic projects and sessions.
             for role in (ROLES if index % 2 == 0 else reversed(ROLES)):
-                run = json.loads(command(binaries[role], args.mode, fixtures, "1"))
+                run = json.loads(command(binaries[role], args.mode, cases, "1"))
                 if [t["id"] for t in run["trials"]] != identifiers:
                     raise ValueError("The execution did not return the frozen case list in order.")
                 runs[role].append(run)
                 (args.output / f"{role}-{index + 1}.json").write_text(json.dumps(run, indent=2) + "\n")
-    result = {r: summary(runs[r], identifiers) for r in ROLES}
+    result = {r: summary(runs[r], identifiers, args.mode) for r in ROLES}
     reasons = []
     report = {"suite": "echoelai-v1", "evaluatorSHA256": sha.hexdigest(), "revisions": commits, "mode": args.mode,
-              "rounds": args.rounds, "environment": metadata, "scores": result, "reasons": reasons}
+              "rounds": args.rounds, "environment": {**before, "modelVersion": args.model_version},
+              "scores": result, "reasons": reasons}
     prompts_match = all([(t["id"], t["prompt"]) for t in ref["trials"]] ==
                         [(t["id"], t["prompt"]) for t in cand["trials"]]
                         for ref, cand in zip(runs["reference"], runs["candidate"]))
@@ -107,14 +125,23 @@ def compare(args):
             reasons.append("Independent evaluator/fixture pin not supplied.")
         if any(result[r]["availability"] != ["available"] for r in ROLES):
             reasons.append("Inference unavailable on at least one revision.")
-        if not args.model_version:
+        if (args.model_version or "").strip().casefold() in ("", "unknown"):
             reasons.append("On-device model version not recorded.")
+        if system() != before:
+            reasons.append("The system or toolchain changed during the comparison.")
         if args.rounds < 3:
             reasons.append("Fewer than three interleaved rounds.")
         ref, cand = (result[r]["latencyP95Milliseconds"] for r in ROLES)
-        if ref is None or cand is None:
-            reasons.append("A real inference latency sample is missing.")
-        elif cand > ref * 1.25 + 100:
+        for r in ROLES:
+            samples = result[r]["latencySamples"]
+            if samples["valid"] != samples["expected"]:
+                reasons.append(f"{r.capitalize()} has {samples['valid']} of {samples['expected']} valid inference times. "
+                               "Its p95 stays unknown.")
+        rounds = [tuple(t.get("inferenceMilliseconds") for t in run["trials"]) for rs in runs.values() for run in rs]
+        rounds = [times for times in rounds if all(map(is_time, times))]
+        if len(set(rounds)) != len(rounds):
+            reasons.append("Two rounds have exactly the same times. A copied round is no further measurement.")
+        if None not in (ref, cand) and cand > ref * 1.25 + 100:
             reasons.append("Candidate p95 exceeds the fixed reference tolerance (25 percent plus 100 ms).")
         if any(t["status"] == "failed" and t["detail"].startswith("Inference error:")
                for rs in runs.values() for run in rs for t in run["trials"]):
