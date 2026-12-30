@@ -38,6 +38,12 @@ const JamSync = (() => {
         if (!send({type:"score",state:app.read()})) return;
         dirty = false;
       }
+      // The partner may accept a minute later. A sound that was replaced meanwhile does not go out,
+      // nor does the rest of it. The slot is free again when the partner's wait ends.
+      if (sending?.accepted && app.sound(sending.t) !== sending.media) {
+        sending.accepted = false;
+        say("You replaced the sound you offered. No more of it is sent.");
+      }
       // Do not let a flurry of note changes bypass pacing of the large WAV chunks.
       const delay = app.bulkDelay?.() ?? 12;
       if (sending?.accepted && dc.bufferedAmount < (delay > 12 ? 8192 : 32768) &&
@@ -77,7 +83,7 @@ const JamSync = (() => {
       if (!shared() || sending || !media || !crypto.subtle) return say("Audio transfer needs a secure connection and a free transfer slot.");
       const bytes = JamMedia.wav(media), lane = app.signature(t);
       if (lane === null) return say("Resolve conflicts before sending audio.");
-      const job = {bytes,at:0,accepted:false};
+      const job = {bytes,at:0,accepted:false,t,media};
       sending = job;
       try {
         job.id = await digest(bytes);

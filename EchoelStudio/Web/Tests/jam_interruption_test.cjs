@@ -604,3 +604,40 @@ test("an offer that no longer fits the notes does not cancel the own choice", as
   await mine();
   assert.match(sound(h), /Render · 0\.01 s/);
 });
+// Offers this player's own render of the lead and returns the partner's answer to it.
+async function offerMine(h, frames) {
+  await choose(h, frames)();
+  const known = h.sent.length, news = () => h.sent.slice(known).find(p => p.type === "offer");
+  h.ui("send-wav").onclick();
+  await until(news);
+  return type => h.score({type, id: news().id});
+}
+const pieces = h => h.sent.filter(p => p.type === "pcm").length;
+test("a sound that was replaced before the partner accepted it does not go out", async () => {
+  const h = await jam();
+  share(h);
+  const answer = await offerMine(h, 960);
+  h.ui("clear-wav").onclick();
+  answer("accept");
+  await h.advance(500);
+  assert.equal(pieces(h), 0);
+  assert.match(h.ui("score-note").textContent, /replaced the sound/);
+  // The partner's page gives up after a minute. Then the next sound can be offered.
+  answer("decline");
+  const next = await offerMine(h, 480);
+  next("accept");
+  await h.advance(500);
+  assert.equal(pieces(h), 1);
+});
+test("replacing a sound stops the rest of its transfer", async () => {
+  const h = await jam();
+  share(h);
+  const answer = await offerMine(h, 48000);
+  answer("accept");
+  await h.advance(60);
+  const gone = pieces(h);
+  assert.ok(gone > 0 && gone < 20);
+  h.ui("clear-wav").onclick();
+  await h.advance(5000);
+  assert.equal(pieces(h), gone);
+});
