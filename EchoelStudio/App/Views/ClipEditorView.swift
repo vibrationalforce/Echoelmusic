@@ -66,8 +66,8 @@ struct ClipEditorView: View {
         return editedClip(track) != nil
     }
 
-    /// The jam's host pressed Play and waits for the next bar line: Stop calls the start off.
-    private var countsIn: Bool { jam?.startIsPending == true }
+    /// A jam start waits for its bar line, the host's or a guest's: Stop calls it off.
+    private var countsIn: Bool { PlayStopKey.waits(engine: engine, jam: jam) }
 
     /// Use the same stalled-audio recovery and jam semantics as the transport.
     private func playOrStop() {

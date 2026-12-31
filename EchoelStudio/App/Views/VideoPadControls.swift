@@ -106,7 +106,8 @@ struct VideoPadControls: View {
     }
 
     private var transport: some View {
-        let stop = engine.isPlaying || jam?.startIsPending == true
+        let waits = PlayStopKey.waits(engine: engine, jam: jam)
+        let stop = engine.isPlaying || waits
         let label = engine.isStalled ? "Restart Audio" : stop ? "Stop" : "Play"
         let armed = recording.armedTrack
         let recordingPads = recording.isRecording && armed == track.id && !recording.isRecordingBioPan
@@ -115,7 +116,8 @@ struct VideoPadControls: View {
             Button(label) {
                 PlayStopKey.press(engine: engine, recording: recording, jam: jam)
             }
-            .buttonStyle(ToolButtonStyle(isRunning: stop))
+            .buttonStyle(ToolButtonStyle(isRunning: engine.isPlaying))
+            .accessibilityValue(waits ? "Starts on the next bar" : "")
             .disabled((!engine.isRunning && !engine.isStalled) || documents.isExporting)
             Button(recordingPads ? "End Take" : "Record") {
                 guard live, recording.armedTrack == nil || recording.armedTrack == track.id else { return }

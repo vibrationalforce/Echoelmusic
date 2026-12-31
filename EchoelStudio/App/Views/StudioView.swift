@@ -682,8 +682,8 @@ struct TransportBar: View {
         .accessibilityValue(writer.isWriting ? "Writing automation" : midi.isLearning ? "MIDI Learn on" : "")
     }
 
-    /// The jam's host pressed Play and waits for the next bar line: Stop calls the start off.
-    private var countsIn: Bool { jam?.startIsPending == true }
+    /// A jam start waits for its bar line, the host's or a guest's: Stop calls it off.
+    private var countsIn: Bool { PlayStopKey.waits(engine: engine, jam: jam) }
 
     /// Play, Record and Loop: the deck, one outline in every layout. With phones in a jam this
     /// phone hosts, Play waits for the jam's next bar line, so everyone starts together.
@@ -719,11 +719,11 @@ struct TransportBar: View {
         }
     }
 
-    /// Play's glyph: amber while audio must be restarted, green while the song plays or a jam's
-    /// start waits for its bar.
+    /// Play's glyph: amber while audio must be restarted, green while the song plays. A jam start
+    /// that waits for its bar is not heard yet, so its Stop stays plain.
     private var playSignal: BarCellStyle.Signal {
         if engine.isStalled { return .attention }
-        return engine.isPlaying || countsIn ? .running : .plain
+        return engine.isPlaying ? .running : .plain
     }
 
     /// The position and the tempo with Tap (and − + where there is room): the display, one outline
@@ -2445,17 +2445,24 @@ private struct LocateKeys: View {
 }
 
 /// What the transport's Play key does, in one place for the key and for VoiceOver's Magic Tap:
-/// restart audio that stalled, call off a jam start that waits for its bar line, stop (a running
+/// restart audio that stalled, call off a jam start that waits for its bar line (a guest then sits
+/// out until Play or the host's next start), stop (a running
 /// take ends with the song), or play, on the jam's next bar line where this phone hosts one.
 /// Nothing while audio could not start, when the key is dimmed.
 @MainActor
 enum PlayStopKey {
+    /// This device will start by itself on a bar line and nothing sounds yet.
+    static func waits(engine: AudioEngine, jam: JamSession?) -> Bool {
+        guard let jam, !engine.isPlaying else { return false }
+        return jam.startIsPending || jam.followPhase == .starting
+    }
+
     static func press(engine: AudioEngine, recording: RecordController, jam: JamSession?) {
         switch ShortcutMap.TransportPress.action(stalled: engine.isStalled, running: engine.isRunning,
-                                                 pending: jam?.startIsPending == true, playing: engine.isPlaying) {
+                                                 pending: waits(engine: engine, jam: jam), playing: engine.isPlaying) {
         case .restart: engine.restartAudio()
         case .unavailable: return
-        case .cancelPending: jam?.cancelPendingStart()
+        case .cancelPending: JamRegistry.shared.stoppedByHand(engine)
         case .stop: Task { await recording.stopTransport() }
         case .start:
             if jam?.playOnTheNextBar() != true { engine.play() }

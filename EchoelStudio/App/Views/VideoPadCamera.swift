@@ -30,7 +30,7 @@ struct VideoPadCameraButton: View {
 
     private var blocked: Bool {
         recording.isRecording || recording.isCommitting || engine.isInputOpen || engine.isPlaying
-            || engine.runningCountIn != nil || jam?.startIsPending == true
+            || engine.runningCountIn != nil || PlayStopKey.waits(engine: engine, jam: jam)
             || engine.streamReserved || streaming?.isOn == true
     }
 

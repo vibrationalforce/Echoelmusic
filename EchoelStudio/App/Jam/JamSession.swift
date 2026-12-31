@@ -456,7 +456,7 @@ final class JamSession {
     }
 
     /// Stop while the host counts in: the start is called off, here and on every phone.
-    func cancelPendingStart() {
+    private func cancelPendingStart() {
         guard startIsPending else { return }
         countInTask?.cancel()
         countInTask = nil
@@ -590,6 +590,13 @@ final class JamSession {
     private func begin(_ start: JamStart) {
         startTask = nil
         guard let engine, follower.phase == .starting else { return }
+        // Something else started the song meanwhile (Record, a launch): that start stands and is
+        // brought into step, without a jump back to the bar.
+        guard !engine.isPlaying else {
+            follower.started(true)
+            publishPhase()
+            return
+        }
         // The output may have disappeared while waiting for the announced bar.
         guard !engine.externalTransportHeld else {
             follower.started(false)
