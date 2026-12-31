@@ -329,6 +329,37 @@ final class InsertCrossoverTests: XCTestCase {
         }
     }
 
+    /// A chain that changes its order while another edit of it still crosses, or together with one, turned
+    /// over at once: a step in the middle of the song (audit F21).
+    func testAnOrderThatChangesBesideAnotherEditPlaysWithoutAStep() throws {
+        let song = try tone()
+        let change = 14_464, length = 30_000
+        let dry = play(song, [Edit(at: 0, inserts: [])], length: length)
+        let a = 0.5, b = 2.0
+        for block in [64, 100, 256] {
+            for wait in [0, 64, 1_000, 4_000] {
+                for edit in ["arrives", "leaves", "moves"] {
+                    let first = LevelInsert(Float(a)), clip = LevelInsert(Float(b), ceiling: 0.3), new = LevelInsert(0.8)
+                    let before: [LevelInsert] = edit == "leaves" ? [first, clip, new] : edit == "moves" ? [new, first, clip] : [first, clip]
+                    let between: [LevelInsert] = edit == "leaves" ? [first, clip] : edit == "moves" ? [first, clip, new] : [first, clip, new]
+                    let after: [LevelInsert] = edit == "leaves" ? [clip, first] : [new, clip, first]
+                    let edits = [Edit(at: 0, inserts: before)]
+                        + (wait > 0 ? [Edit(at: change, inserts: between)] : []) + [Edit(at: change + wait, inserts: after)]
+                    let live = play(song, edits, length: length, block: { block })
+                    let what = "\(edit), order \(wait) later, block \(block)"
+                    let calm = Swift.max(steepest(live, 8_000..<change), steepest(live, (length - 4_000)..<length))
+                    XCTAssertLessThan(steepest(live, 8_000..<length), 1.6 * calm, what)
+                    for index in 8_000..<length where index < change || index >= length - 4_000 {
+                        let expected = through(index < change ? before : after, dry[index])
+                        guard abs(live[index] - expected) > 1e-5 else { continue }
+                        XCTFail("\(what): frame \(index) plays \(live[index]), not \(expected)")
+                        break
+                    }
+                }
+            }
+        }
+    }
+
     /// An insert that hears another track and follows a lane does both to the end: replaced by the
     /// same one loaded anew, as by an undo, until that one has come in, and taken off or bypassed
     /// while it fades. Without its key a vocoder would let the voice through, a ducked bass jump up.
@@ -395,9 +426,8 @@ final class InsertCrossoverTests: XCTestCase {
             }
             for _ in 0..<numbers.next(0...3) { chain.append((new(), true)) }
             var edits = [Edit(at: 0, inserts: chain.map(\.insert))], at = 8_000, told: [String] = []
-            var settled = true
             while at < length - 8_000 {
-                switch numbers.next(0...4) {
+                switch numbers.next(0...5) {
                 case 0 where chain.count < 5:
                     let place = numbers.next(0...chain.count)
                     chain.insert((new(), true), at: place)
@@ -414,16 +444,20 @@ final class InsertCrossoverTests: XCTestCase {
                     let place = numbers.next(0...(chain.count - 1))
                     chain[place] = (new(), true)
                     told.append("\(at) replaced at \(place)")
-                case 4 where chain.count > 1 && settled:
+                case 4 where chain.count > 1:
                     let place = numbers.next(0...(chain.count - 1)), to = numbers.next(0...(chain.count - 1))
                     chain.insert(chain.remove(at: place), at: to)
                     told.append("\(at) moved from \(place) to \(to)")
+                case 5 where chain.count > 1:
+                    // As an undo of several steps: the order and the inserts at once.
+                    chain.append(chain.removeFirst())
+                    chain[0] = (new(), true)
+                    told.append("\(at) first to the end, the new first replaced")
                 default: continue
                 }
                 edits.append(Edit(at: at, inserts: chain.filter(\.isOn).map(\.insert)))
-                // The next edit comes once this one is heard, or before; a chain that changes its order
-                // before switches at once, as it always did.
-                settled = numbers.next(0...2) > 0
+                // The next edit comes once this one is heard, or before.
+                let settled = numbers.next(0...2) > 0
                 at += settled ? numbers.next(5_500...9_000) : numbers.next(64...4_000)
             }
             let what = "round \(round): " + told.joined(separator: ", ")

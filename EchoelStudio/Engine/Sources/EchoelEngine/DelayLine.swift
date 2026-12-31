@@ -200,6 +200,9 @@ enum PathStep: Sendable {
     case unit(any HostedProcessor)
     /// The inserts of a chain that changed their order, in the one or the other.
     case order([any HostedProcessor])
+    /// A whole chain as it is heard while edits of it still cross: each insert, and each running switch
+    /// at what it still plays (`PathSwitch.heardStep`).
+    case heard([ChainStep])
 
     var line: DelayLine? {
         if case .line(let line) = self { return line }
@@ -212,6 +215,13 @@ enum PathStep: Sendable {
         case .line(let line): line.process(left: left, right: right, frames: frames)
         case .unit(let unit): unit.process(frames: frames, left: left, right: right)
         case .order(let units): for unit in units { unit.process(frames: frames, left: left, right: right) }
+        case .heard(let program):
+            for step in program {
+                switch step {
+                case .unit(let unit): unit.process(frames: frames, left: left, right: right)
+                case .slot(let slot): slot.heardStep?.process(left: left, right: right, frames: frames)
+                }
+            }
         }
     }
 
@@ -231,6 +241,19 @@ enum PathStep: Sendable {
 enum ChainStep: Sendable {
     case unit(any HostedProcessor)
     case slot(PathSwitch)
+
+    /// Main thread: every insert this step may play, before its crossover and after it.
+    var units: [ObjectIdentifier] {
+        switch self {
+        case .unit(let unit): return [ObjectIdentifier(unit)]
+        case .slot(let slot):
+            switch slot.new {
+            case .unit(let unit)?: return slot.possibleOld + [ObjectIdentifier(unit)]
+            case .order(let units)?: return slot.possibleOld + units.map { ObjectIdentifier($0) }
+            case .line?, .heard?, nil: return slot.possibleOld
+            }
+        }
+    }
 }
 
 /// One place whose wait changes while a live core plays (SIM76-D1): the line it played (or none,
@@ -299,7 +322,11 @@ final class PathSwitch: @unchecked Sendable {
         }
         self.anchor = anchor
         var possible: [ObjectIdentifier] = before?.possibleOld ?? []
-        if case .unit(let unit)? = settledOld { possible.append(ObjectIdentifier(unit)) }
+        switch settledOld {
+        case .unit(let unit)?: possible.append(ObjectIdentifier(unit))
+        case .heard(let program)?: possible += program.flatMap(\.units)
+        case .line?, .order?, nil: break
+        }
         possibleOld = possible
     }
 
@@ -325,6 +352,10 @@ final class PathSwitch: @unchecked Sendable {
     /// Render thread: still crossing.
     var isLive: Bool { isArmed && !isSame && !settled.load(ordering: .relaxed) }
 
+    /// Render thread: what is heard at this place when the snapshot after takes over — the old path while
+    /// the crossover held, which is the only time a snapshot is taken up in one, else the new one.
+    var heardStep: PathStep? { isLive ? old : new }
+
     /// Render thread, while its snapshot is taken up: the path it leaves is what was heard at the
     /// place — the predecessor's old path when the crossover still holds (its new line was never
     /// heard, so that edit is dropped unheard), else what the snapshot before played. The new line
@@ -341,7 +372,7 @@ final class PathSwitch: @unchecked Sendable {
         isSame = PathStep.same(old, new)
         guard !isSame else { return -1 }
         switch new {
-        case nil, .order?:
+        case nil, .order?, .heard?:
             return 0
         case .unit(let unit)?:
             return unit.hasPlayed ? warmUpAgain : warmUp
@@ -361,15 +392,42 @@ final class PathSwitch: @unchecked Sendable {
     /// Render thread: an insert this switch still plays as its old path (one that leaves or is
     /// replaced) keeps time with the song while it crosses, as the chain's inserts do.
     func followOld(_ transport: HostTransport, key: SongKey) {
-        guard isLive, case .unit(let unit)? = old else { return }
-        unit.follow(transport)
-        unit.follow(key: key)
+        guard isLive else { return }
+        Self.eachUnit(of: old) { unit in
+            unit.follow(transport)
+            unit.follow(key: key)
+        }
+    }
+
+    /// Render thread: every insert a step plays now. Allocates nothing: `body` never escapes.
+    private static func eachUnit(of step: PathStep?, _ body: (any HostedProcessor) -> Void) {
+        switch step {
+        case nil, .line?: break
+        case .unit(let unit)?: body(unit)
+        case .order(let units)?: for unit in units { body(unit) }
+        case .heard(let program)?:
+            for step in program {
+                switch step {
+                case .unit(let unit): body(unit)
+                case .slot(let slot): eachUnit(of: slot.heardStep, body)
+                }
+            }
+        }
     }
 
     /// Render thread: `unit` moves with its lane. If this switch brings it in, the one it replaces,
     /// the same insert of the song loaded before, moves with it: it is still heard.
     func moveOld(beside unit: any ParameterScheduling, address: UInt64, value: Float, offset: Int, ramp: Int) {
-        guard isLive, case .unit(let arriving)? = new, arriving === unit, case .unit(let playing)? = old,
+        guard isLive else { return }
+        if case .heard? = old, case .order(let after)? = new {
+            guard let arriving = after.first(where: { $0 === unit }), let insert = arriving.insert else { return }
+            Self.eachUnit(of: old) { playing in
+                guard playing.insert == insert, playing !== arriving else { return }
+                playing.schedule(address: address, value: value, offset: offset, ramp: ramp)
+            }
+            return
+        }
+        guard case .unit(let arriving)? = new, arriving === unit, case .unit(let playing)? = old,
               let insert = playing.insert, insert == arriving.insert else { return }
         playing.schedule(address: address, value: value, offset: offset, ramp: ramp)
     }
@@ -386,8 +444,8 @@ final class PathSwitch: @unchecked Sendable {
             new?.process(left: left, right: right, frames: frames)
             return
         }
-        if case .order(let before)? = old, case .order(let after)? = new {
-            turn(from: before, to: after, left: left, right: right, frames: frames, window: window, curve: curve)
+        if case .order? = new {
+            turn(left: left, right: right, frames: frames, window: window, curve: curve)
             return
         }
         scratchLeft.update(from: left, count: frames)
@@ -437,11 +495,10 @@ final class PathSwitch: @unchecked Sendable {
     /// the old one falls to silence until the glide's middle, where the chunk ends
     /// (`Crossover.middle`), and the new one rises from it. What goes into each insert falls and
     /// rises too, or an echo would play the edge again later.
-    private func turn(from before: [any HostedProcessor], to after: [any HostedProcessor],
-                      left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>, frames: Int,
+    private func turn(left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>, frames: Int,
                       window: Crossover.Window, curve: UnsafePointer<Float>) {
         let turned = window.holdEnd == 0 && window.start >= Crossover.rampFrames / 2
-        for unit in turned ? after : before {
+        Self.eachUnit(of: turned ? new : old) { unit in
             Self.shape(left, right, frames: frames, window: window, curve: curve, rises: turned)
             unit.process(frames: frames, left: left, right: right)
         }
@@ -751,8 +808,10 @@ struct CompensationLines: Sendable {
     /// everything else plays as it always did. A slot still crossing from the program before is
     /// carried on with its unit, a leaving one at its place; one whose edit is undone gets a
     /// successor that cancels it. A chain that changes its order and its inserts at once or while one
-    /// still crosses, or a run of edits that could run an insert twice, plays as it is: it switches
-    /// at once, as before. Main thread.
+    /// still crosses, or a run of edits that could run an insert twice, turns over whole: what is heard
+    /// falls to silence and the new chain rises from it (`PathSwitch.turn`), so no insert plays in both.
+    /// One that arrives this way has not settled yet, and one with a latency is silent for it.
+    /// Main thread.
     static func program(from old: [any HostedProcessor], to new: [any HostedProcessor], carrying carried: [ChainStep]?,
                         previousSwitches: [PathSwitch], all: inout [PathSwitch], fresh: inout [PathSwitch]) -> [ChainStep]? {
         let plays = { (unit: any HostedProcessor) -> Bool in !unit.isBypassed }
@@ -797,6 +856,19 @@ struct CompensationLines: Sendable {
             }
             return program
         }
+        let whole = { () -> [ChainStep]? in
+            let heard: [ChainStep] = running.isEmpty ? old.map { .unit($0) } : carried ?? old.map { .unit($0) }
+            return [.slot(PathSwitch(step: .order(new), settledOld: .heard(heard), predecessor: -1))]
+        }
+        func bring(_ program: [ChainStep]?) -> [ChainStep]? {
+            for case .slot(let slot) in program ?? [] {
+                all.append(slot)
+                fresh.append(slot)
+            }
+            return program
+        }
+        // An order that still turns over plays as a whole, and so does the edit after it.
+        if running.contains(where: { if case .order? = $0.new { true } else { false } }) { return bring(whole()) }
         // The inserts both chains play keep their order, or the chain turns over: from the first
         // that changed its place to the last.
         let common = new.filter { isOld($0) }
@@ -804,7 +876,7 @@ struct CompensationLines: Sendable {
         guard common.count == commonBefore.count, zip(common, commonBefore).allSatisfy({ $0 === $1 }) else {
             guard running.isEmpty, common.count == new.count, new.count == old.count,
                   let first = new.indices.first(where: { new[$0] !== old[$0] }),
-                  let last = new.indices.last(where: { new[$0] !== old[$0] }) else { return nil }
+                  let last = new.indices.last(where: { new[$0] !== old[$0] }) else { return bring(whole()) }
             let slot = PathSwitch(step: .order(Array(new[first...last])), settledOld: .order(Array(old[first...last])),
                                   predecessor: -1)
             all.append(slot)
@@ -910,17 +982,17 @@ struct CompensationLines: Sendable {
         guard made else { return nil }
         // Each insert runs once per chunk: in the chain, as a slot's new path, or as an old path a
         // slot may play (counted wide: every one it might inherit). Where a quick run of edits
-        // could run one twice, the chain switches at once instead, as it always did.
+        // could run one twice, the chain turns over whole instead.
         var seen = Set<ObjectIdentifier>()
         for step in program {
             switch step {
             case .unit(let unit):
-                guard seen.insert(ObjectIdentifier(unit)).inserted else { return nil }
+                guard seen.insert(ObjectIdentifier(unit)).inserted else { return bring(whole()) }
             case .slot(let slot):
                 var mine = Set(slot.possibleOld)
                 if case .unit(let unit)? = slot.new { mine.insert(ObjectIdentifier(unit)) }
                 for identity in mine {
-                    guard seen.insert(identity).inserted else { return nil }
+                    guard seen.insert(identity).inserted else { return bring(whole()) }
                 }
             }
         }
