@@ -2791,13 +2791,16 @@ final class DocumentController {
 
     /// Copies a video into the song and places all of it at `start` on `track`, or on a new video
     /// track when `track` is not one — one undo step. The video is measured, never decoded.
-    func importVideo(_ source: URL, onto track: TrackID?, at start: Tick) async {
-        _ = await importVideoFile(source, placement: (track, start))
+    func importVideo(_ source: URL, onto track: TrackID?, at start: Tick, for generation: Int? = nil) async {
+        _ = await importVideoFile(source, placement: (track, start), for: generation)
     }
 
     /// Adds the source to the song's media bin. A placement is optional so a storyboard can
     /// reuse different portions of the same take without also playing the complete original.
-    func importVideoFile(_ source: URL, placement: (track: TrackID?, start: Tick)?) async -> MediaFile? {
+    /// `generation`: the `documentGeneration` of the song the video was chosen or filmed for; nothing
+    /// goes into a song opened since.
+    func importVideoFile(_ source: URL, placement: (track: TrackID?, start: Tick)?, for generation: Int? = nil) async -> MediaFile? {
+        guard generation == nil || generation == store.documentGeneration else { return nil }
         starterKeepsItsOwnPackage()
         if isImporting {
             lastError = "Another file is still importing. Try again when it is in."

@@ -95,6 +95,15 @@ enum StudioSheet: Identifiable, Hashable {
     case loopPoints(ClipID)
 
     var id: Self { self }
+
+    /// A picker whose file goes into the open song. It names a place in that song, so it closes when
+    /// another one opens, and a film the photo library still hands over then goes nowhere.
+    var picksForTheSong: Bool {
+        switch self {
+        case .importAudio, .importVideoFromPhotos, .importVideoFromFiles, .importMIDI, .importClip: true
+        default: false
+        }
+    }
 }
 
 /// The one owner of what is presented, so any view can ask for a sheet without a second
@@ -107,6 +116,18 @@ final class StudioRouter {
     /// instead of taking the slot from it — a pending song-tool preview, an editor in use, a
     /// file picker (audit 2026-10-23).
     @ObservationIgnored private var waitingShare: URL?
+
+    /// Another song opened (`StudioSheet.picksForTheSong`).
+    func songChanged() {
+        if sheet?.picksForTheSong == true { sheet = nil }
+    }
+
+    /// Whether `picker` may still hand over its file; closes it.
+    func takesPick(_ picker: StudioSheet) -> Bool {
+        guard sheet == picker else { return false }
+        sheet = nil
+        return true
+    }
 
     /// The share sheet for `url`, now or as soon as the open sheet closes.
     func share(_ url: URL) {

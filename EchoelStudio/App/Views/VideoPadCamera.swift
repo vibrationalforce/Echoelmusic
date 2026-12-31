@@ -9,7 +9,8 @@ import UniformTypeIdentifiers
 /// The system movie camera is only for a pad source with microphone sound.
 /// A performance take still has its own silent camera and audio-clock alignment.
 struct VideoPadCameraButton: View {
-    let accept: @MainActor (URL) async -> Void
+    /// Adds the film to the song with this `documentGeneration`; true once it is in.
+    let accept: @MainActor (URL, Int) async -> Bool
 
     @Environment(AudioEngine.self) private var engine
     @Environment(RecordController.self) private var recording
@@ -70,7 +71,9 @@ struct VideoPadCameraButton: View {
         }
     }
 
-    private static let stopped = "Capture stopped. Return to the song and try again."
+    private static let kept = "It is in the Files app under Echoelmusic, Kept Films, and Files here adds it."
+    private static let stopped = "Capture stopped. Return to the song and try again. A film you had already accepted is not lost: " + kept
+    private static let notAdded = "The film was not added to the song. " + kept
 
     private func interrupt() {
         movie = nil
@@ -87,7 +90,7 @@ struct VideoPadCameraButton: View {
         let captured = movie
         movie = nil
         guard !blocked else {
-            if captured != nil { problem = Self.stopped }
+            if captured != nil { problem = Self.notAdded }
             return
         }
         let session = AVAudioSession.sharedInstance()
@@ -95,30 +98,42 @@ struct VideoPadCameraButton: View {
             engine.restartAudio()
         }
         guard let captured else { return }
-        guard song == store.documentGeneration else {
-            problem = Self.stopped
+        let filmedFor = song
+        guard filmedFor == store.documentGeneration else {
+            problem = Self.notAdded
             return
         }
         importing = Task { @MainActor in
-            defer { captured.discard(); importing = nil }
-            guard !Task.isCancelled else { return }
-            guard !blocked, song == store.documentGeneration else {
-                problem = Self.stopped
+            defer { importing = nil }
+            guard !Task.isCancelled, !blocked, await accept(captured.url, filmedFor) else {
+                problem = Self.notAdded
                 return
             }
-            await accept(captured.url)
+            captured.discard()
         }
     }
 }
 
-/// A retained copy survives the picker dismissing. Destruction also covers a
-/// cancelled presentation or a stale result that never reaches the importer.
+/// A film the musician accepted in the camera. The copy survives the picker dismissing. Only a film
+/// that is in the song is deleted (`discard`); one let go in any other way, a failed import, another
+/// song, a call, a closed page, moves to Kept Films.
 private final class PadCameraMovie: Sendable {
     let url: URL
 
     private init?(_ source: URL) {
-        guard source.isFileURL, let kept = VideoLibraryPicker.keep(source) else { return nil }
-        url = kept
+        guard source.isFileURL else { return nil }
+        // No room for a copy: the camera's own file is moved, which needs none.
+        guard let copy = VideoLibraryPicker.keep(source) else {
+            Self.keep(source)
+            return nil
+        }
+        url = copy
+    }
+
+    private static func keep(_ film: URL) {
+        guard FileManager.default.fileExists(atPath: film.path),
+              let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+        _ = try? KeptFilms.keep(film, in: documents)
     }
 
     static func checkedCopy(of source: URL) async -> PadCameraMovie? {
@@ -130,7 +145,7 @@ private final class PadCameraMovie: Sendable {
     }
 
     func discard() { try? FileManager.default.removeItem(at: url) }
-    deinit { discard() }
+    deinit { Self.keep(url) }
 }
 
 private struct PadCameraCover: View {
@@ -256,7 +271,7 @@ private struct PadMoviePicker: UIViewControllerRepresentable {
                     await PadCameraMovie.checkedCopy(of: source)
                 }.value
                 guard !Task.isCancelled else { return }
-                self?.owner.finish(movie, movie == nil ? "Could not keep a video with sound. Check storage and microphone access." : nil)
+                self?.owner.finish(movie, movie == nil ? "This film has no sound or no picture to add, or there is no room for it. It is in the Files app under Echoelmusic, Kept Films." : nil)
             }
         }
     }

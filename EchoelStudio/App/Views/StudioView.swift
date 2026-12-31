@@ -197,6 +197,7 @@ struct StudioView: View {
             engine.forgetCue()
             if documents.sessionStart != nil && !arrangeOnly { windowSurface = .session }
             engine.setLoopRegion(nil)
+            router.songChanged()
         }
         .onChange(of: documents.mediaRevision) { engine.setSamples(documents.samples) }
         .onChange(of: engine.isPlaying) { _, playing in
@@ -337,23 +338,28 @@ struct StudioView: View {
         case .loopPoints(let clip): LoopPointsView(clipID: clip)
         case let .importAudio(track, start):
             AudioFilePicker(pick: { url in
-                router.sheet = nil
+                guard router.takesPick(sheet) else { return }
                 Task { await documents.importAudio(url, placingOn: track, at: start) }
             }, cancel: { router.sheet = nil })
             .ignoresSafeArea()
         case let .importVideoFromPhotos(track, start):
             VideoLibraryPicker(pick: { url in
-                router.sheet = nil
+                guard router.takesPick(sheet) else {
+                    try? FileManager.default.removeItem(at: url)
+                    return
+                }
+                let song = store.documentGeneration
                 Task {
-                    await documents.importVideo(url, onto: track, at: start)
+                    await documents.importVideo(url, onto: track, at: start, for: song)
                     try? FileManager.default.removeItem(at: url)
                 }
             }, cancel: { router.sheet = nil })
             .ignoresSafeArea()
         case let .importVideoFromFiles(track, start):
             AudioFilePicker(pick: { url in
-                router.sheet = nil
-                Task { await documents.importVideo(url, onto: track, at: start) }
+                guard router.takesPick(sheet) else { return }
+                let song = store.documentGeneration
+                Task { await documents.importVideo(url, onto: track, at: start, for: song) }
             }, cancel: { router.sheet = nil }, types: [.movie])
             .ignoresSafeArea()
         case .cameraTake(let track): CameraTakeView(track: track)
@@ -369,13 +375,13 @@ struct StudioView: View {
         case .importEarlierTake: EarlierTakeImportView()
         case .importMIDI:
             AudioFilePicker(pick: { url in
-                router.sheet = nil
+                guard router.takesPick(sheet) else { return }
                 documents.importMIDI(url)
             }, cancel: { router.sheet = nil }, types: [.midi])
             .ignoresSafeArea()
         case let .importClip(track, scene):
             AudioFilePicker(pick: { url in
-                router.sheet = nil
+                guard router.takesPick(sheet) else { return }
                 Task { await documents.importAudioClip(url, onto: track, scene: scene) }
             }, cancel: { router.sheet = nil })
             .ignoresSafeArea()

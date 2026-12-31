@@ -109,14 +109,13 @@ struct VideoSamplerView: View {
                     picker = nil
                     Task {
                         defer { try? FileManager.default.removeItem(at: url) }
-                        guard request.generation == store.documentGeneration else { return }
-                        await addSource(url)
+                        await addSource(url, for: request.generation)
                     }
                 }, cancel: { if picker?.id == request.id { picker = nil } })
             case .files:
                 FilmMediaPicker { url in
-                    guard picker?.id == request.id, request.generation == store.documentGeneration else { return }
-                    await addSource(url)
+                    guard picker?.id == request.id else { return }
+                    await addSource(url, for: request.generation)
                 }
             }
         }
@@ -151,7 +150,7 @@ struct VideoSamplerView: View {
         VStack(alignment: .leading, spacing: Theme.Space.m) {
             Text("Use the first 30 seconds of a movie with sound. The original stays in this song.")
                 .font(Theme.Font.body)
-            VideoPadCameraButton { url in await addSource(url) }
+            VideoPadCameraButton { url, song in await addSource(url, for: song) }
             HStack(spacing: Theme.Space.m) {
                 Button("Photos", systemImage: "photo.on.rectangle") { open(.photos) }
                 Button("Files", systemImage: "folder") { open(.files) }
@@ -261,17 +260,19 @@ struct VideoSamplerView: View {
         picker = PickerRequest(choice: choice, generation: store.documentGeneration)
     }
 
-    private func addSource(_ url: URL) async {
-        let generation = store.documentGeneration
+    /// Adds the movie to the song it was chosen for (`generation`), never to one opened since.
+    @discardableResult
+    private func addSource(_ url: URL, for generation: Int) async -> Bool {
         // A film that was just made waits for the import before it; returning would delete it.
         while busy, !performing, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
-        guard !Task.isCancelled, generation == store.documentGeneration else { return }
-        guard !performing else { report("Stop before adding a movie."); return }
-        let source = await documents.importVideoFile(url, placement: nil)
-        guard generation == store.documentGeneration else { return }
-        guard let source else { report(documents.lastError ?? "Could not import this movie."); return }
+        guard !Task.isCancelled, generation == store.documentGeneration else { return false }
+        guard !performing else { report("Stop before adding a movie."); return false }
+        let source = await documents.importVideoFile(url, placement: nil, for: generation)
+        guard generation == store.documentGeneration else { return source != nil }
+        guard let source else { report(documents.lastError ?? "Could not import this movie."); return false }
         video = source.id
         report("Selected " + source.name)
+        return true
     }
 
     private func install(_ file: MediaFile) {
