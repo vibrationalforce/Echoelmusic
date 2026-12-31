@@ -139,10 +139,15 @@ public enum NoteEditing {
     /// drag of its edge is (`resized`); nil when it cannot change that way — the clip ends there,
     /// or it is already one step short. With the magnet off a step is a sixteenth.
     public static func resized(_ note: Note, bySteps steps: Int, grid: NoteGrid, in clip: Clip) -> Note? {
-        let edited = resized(note, toEnd: note.start + note.length + Tick(steps) * grid.step, grid: grid.counted, in: clip)
-        if steps > 0, edited.length > note.length { return edited }
-        if steps < 0, edited.length < note.length { return edited }
-        return nil
+        let end = note.start + note.length
+        func changed(toEnd end: Tick) -> Note? {
+            let edited = resized(note, toEnd: end, grid: grid.counted, in: clip)
+            return (steps > 0 ? edited.length > note.length : edited.length < note.length) ? edited : nil
+        }
+        guard steps != 0 else { return nil }
+        if let edited = changed(toEnd: end + Tick(steps) * grid.step) { return edited }
+        // Behind a change to longer beats a step of the first bar falls short of the next line.
+        return changed(toEnd: steps > 0 ? grid.counted.line(atOrAfter: end + 1) : grid.counted.line(atOrBefore: end - 1))
     }
 
     /// Whether a drag that starts `startX` points into the clip takes the note's right edge

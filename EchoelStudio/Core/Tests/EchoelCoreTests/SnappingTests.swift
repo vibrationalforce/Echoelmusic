@@ -257,6 +257,18 @@ final class SnappingTests: XCTestCase {
         XCTAssertEqual(NoteEditing.resized(notes[0], bySteps: 1, grid: bars, in: long)?.length, 5_760)
     }
 
+    func testANoteGetsShorterByOneBeatAfterAChangeToLongerBeats() {
+        let meter = MeterMap(signature: TimeSignature(6, 8), changes: [TimeSignatureChange(tick: 2_880, signature: .common)])
+        let grid = NoteGrid(.beat, meter: meter), clip = Clip(name: "Line", length: 11_520)
+        let half = Note(pitch: 60, start: 2_880, length: 1_920)
+        XCTAssertEqual(NoteEditing.resized(half, bySteps: -1, grid: grid, in: clip)?.length, 960)
+        XCTAssertNil(NoteEditing.resized(Note(pitch: 60, start: 2_880, length: 960), bySteps: -1, grid: grid, in: clip))
+        let five = MeterMap(signature: TimeSignature(2, 4), changes: [TimeSignatureChange(tick: 1_920, signature: TimeSignature(5, 4))])
+        let bar = Note(pitch: 60, start: 1_920, length: 4_800)
+        XCTAssertEqual(NoteEditing.resized(bar, bySteps: 1, grid: NoteGrid(.bar, meter: five), in: clip)?.length, 9_600)
+        XCTAssertNil(NoteEditing.resized(bar, bySteps: 0, grid: grid, in: clip))
+    }
+
     func testATripletGridStartsAgainAtEveryBarOfThree() throws {
         let grid = NoteGrid(.quarterTriplet, meter: MeterMap(signature: TimeSignature(3, 4)))
         let two = Clip(name: "Two", length: 5_760)
