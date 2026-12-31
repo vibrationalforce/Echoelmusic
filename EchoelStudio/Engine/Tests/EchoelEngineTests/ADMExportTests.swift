@@ -209,6 +209,25 @@ final class ADMExportTests: XCTestCase {
         }
     }
 
+    /// The renderers and the file read the same way round.
+    func testAMovingObjectTurnsBehindTheListenerInTheMixAndInTheFile() throws {
+        var s = try song()
+        try Command.setSpatialPosition(track: s.loop, position: .init(azimuth: 170, elevation: 10, distance: 1)).apply(to: &s.project)
+        for command in s.project.spatialCommands(track: s.loop, position: .init(azimuth: -170, elevation: 10, distance: 1), at: 1_920) {
+            try command.apply(to: &s.project)
+        }
+        let track = try XCTUnwrap(s.project.track(s.loop))
+        let path = try XCTUnwrap(SpatialObjectPath(track: track, automation: s.project.automation(for:)))
+        for tick in stride(from: 0.0, through: 1_920, by: 7) {
+            XCTAssertEqual(path.value(at: tick), s.project.spatialPosition(of: track, at: tick))
+            XCTAssertGreaterThanOrEqual(abs(path.value(at: tick).azimuth), 170)
+        }
+        let plan = try XCTUnwrap(ADMExport.plan(for: s.project, samples: s.samples))
+        let object = ADMExport.layout(plan, title: "Song", frameCount: 48_000, sampleRate: 48_000).objects[2]
+        XCTAssertTrue(object.blocks.allSatisfy { abs($0.azimuth) >= 170 })
+    }
+
+
     /// A reading of the body never reaches the namespace that cannot name its source.
     func testABodyRouteDoesNotMoveTheObjectSentLive() throws {
         var s = try song()

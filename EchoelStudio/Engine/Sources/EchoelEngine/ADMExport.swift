@@ -99,7 +99,8 @@ public enum ADMExport {
                 for axis in SpatialAxis.allCases {
                     lanes[axis] = plan.song.automation(for: .init(.track(part.track), axis.key))
                 }
-                let blocks = ADMBWF.blocks(position: object.position, lanes: lanes, tempoMap: tempoMap, duration: duration)
+                let blocks = ADMBWF.blocks(position: object.position, lanes: lanes, turnsShortWay: object.turnsShortWay == true,
+                                           tempoMap: tempoMap, duration: duration)
                 return ADMBWF.Object(name: part.name, blocks: blocks, number: object.number)
             }
             let target = ParameterAddress.pan(part.track)

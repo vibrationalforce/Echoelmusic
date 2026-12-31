@@ -12,10 +12,12 @@ public struct Project: Codable, Equatable, Sendable {
     /// 7: an editable note can carry its MIDI 2.0 pitch curve in note-relative ticks.
     /// 8: MIDI events beyond the playback end are retained, never silently dropped by an older build.
     /// 9: a note's pitch curve can state its own range in semitones; an older build would play it 24 times too narrow.
+    /// A moving object can turn the short way behind the listener; an older build would take it past the front.
     public static let currentFormatVersion = 9
     /// Songs without spatial objects remain editable on format-5 builds.
     public static let baselineFormatVersion = 5
     private static func version(for tracks: [Track]) -> Int {
+        if tracks.contains(where: { $0.spatialObject?.turnsShortWay != nil }) { return 9 }
         if tracks.contains(where: { $0.clips.contains { $0.hasRangedBends || $0.retainedTail?.hasRangedBends == true } }) { return 9 }
         if tracks.contains(where: { $0.clips.contains { $0.retainedTail != nil } }) { return 8 }
         if tracks.contains(where: { $0.clips.contains(where: \.hasPitchBends) }) { return 7 }

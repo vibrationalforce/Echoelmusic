@@ -22,7 +22,7 @@ that would be larger fails, and the song on disk stays as it was.
 ## Versioning
 
 - `formatVersion` (integer) is required. This document describes **5–9**. The current reader opens formats 1 through 9.
-  Format 9 preserves the range a pitch curve states for itself; format 8 preserves hidden MIDI beyond a clip playback end; format 7 preserves pitch curves on individual notes. A song with authored spatial objects otherwise uses format 6. Other songs use format 5.
+  Format 9 preserves the range a pitch curve states for itself and the turn of a moving object; format 8 preserves hidden MIDI beyond a clip playback end; format 7 preserves pitch curves on individual notes. A song with authored spatial objects otherwise uses format 6. Other songs use format 5.
 - A file with a **newer** number is refused rather than opened with parts missing; a number below
   1 is refused as damaged.
 - Saving selects the version required by the song. Undo or removal restores the lowest version that can preserve the remaining song.
@@ -203,7 +203,9 @@ and normalized `distance` in 0…1). The number stays with the track UUID across
 The three optional automation lanes use the existing track address and point format with
 keys `object.azimuth`, `object.elevation` and `object.distance`. ADM-OSC and the exported
 ADM BWF use the same authored coordinates. An ADM BWF object ID uses the hexadecimal value
-0x1001 plus the assigned number. Absent an authored position, the stereo pan supplies the
+0x1001 plus the assigned number. With the optional `turnsShortWay` (format 9), the azimuth between two
+points turns the shorter way, also over ±180 degrees behind the listener; without it the numbers are
+followed through 0. Absent an authored position, the stereo pan supplies the
 azimuth with zero elevation and unit distance as in earlier songs. Songs with an authored object require at least format 6, so earlier native readers
 refuse them before editing. Removing the last object, including through Undo, restores format 5.
 

@@ -952,7 +952,8 @@ extension Command {
                 guard position.isValid, let number = project.spatialNumbers[id], (1...0xeffe).contains(number) else {
                     throw CommandError.invalidValue(parameter: "position", reason: "outside the ADM polar coordinate range")
                 }
-                project.tracks[index].spatialObject = SpatialObject(number: number, position: position)
+                project.tracks[index].spatialObject = SpatialObject(number: number, position: position,
+                                                                    turnsShortWay: track.spatialObject?.turnsShortWay)
             } else {
                 project.tracks[index].spatialObject = nil
                 project.automation.removeAll { $0.target.owner == .track(id) && SpatialAxis(key: $0.target.key) != nil }
@@ -1065,6 +1066,16 @@ extension Command {
                                                 reason: "names no parameter that can be automated (the tempo has its own track)")
             }
             try AutomationLane.validate(points, range: descriptor.range)
+            if target.key == SpatialAxis.azimuth.key, case .track(let id) = target.owner,
+               let track = project.tracks.firstIndex(where: { $0.id == id }), project.tracks[track].spatialObject != nil {
+                // A step of more than half a circle that comes in now turns the short way; one that an
+                // earlier build made keeps its way.
+                if !AutomationLane.turnsPastHalf(points) {
+                    project.tracks[track].spatialObject?.turnsShortWay = nil
+                } else if !AutomationLane.turnsPastHalf(project.automation(for: target)?.points ?? []) {
+                    project.tracks[track].spatialObject?.turnsShortWay = true
+                }
+            }
             if let index = project.automation.firstIndex(where: { $0.target == target }) {
                 if points.isEmpty {
                     project.automation.remove(at: index)

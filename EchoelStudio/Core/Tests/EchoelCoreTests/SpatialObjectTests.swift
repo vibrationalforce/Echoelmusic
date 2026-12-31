@@ -64,6 +64,72 @@ final class SpatialObjectTests: XCTestCase {
         XCTAssertTrue(calibration.setNeutral(at: 4.1))
     }
 
+    /// From behind on the left to behind on the right in one second.
+    private func behind() throws -> (Project, Track) {
+        let id = TrackID()
+        var song = Project(tempo: 120)
+        try Command.addTrack(id: id, name: "Round", kind: .audio, index: nil).apply(to: &song)
+        try Command.setSpatialPosition(track: id, position: .init(azimuth: 170, elevation: 0, distance: 1)).apply(to: &song)
+        XCTAssertEqual(song.formatVersion, 6, "an object at rest needs nothing new")
+        for command in song.spatialCommands(track: id, position: .init(azimuth: -170, elevation: 0, distance: 1), at: 1_920) {
+            try command.apply(to: &song)
+        }
+        return (song, try XCTUnwrap(song.track(id)))
+    }
+
+    func testAnObjectMovingFromLeftToRightBehindTheListenerStaysBehind() throws {
+        let (song, track) = try behind()
+        XCTAssertEqual(song.formatVersion, 9)
+        XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(song)), song)
+        for tick in stride(from: 0.0, through: 1_920, by: 60) {
+            let place = song.spatialPosition(of: track, at: tick)
+            XCTAssertGreaterThanOrEqual(abs(place.azimuth), 170, "tick \(tick)")
+            XCTAssertTrue(place.isValid)
+            XCTAssertEqual(ADMObject.tracks(in: song, atPosition: tick) { _ in 1 }.first?.azimuth ?? 0, Float(place.azimuth), accuracy: 0.001)
+        }
+        XCTAssertEqual(song.spatialPosition(of: track, at: 480).azimuth, 175, accuracy: 0.001)
+        XCTAssertEqual(song.spatialPosition(of: track, at: 1_440).azimuth, -175, accuracy: 0.001)
+
+        // In the file, no block runs through the numbers between the two sides.
+        let lane = try XCTUnwrap(song.automation(for: .init(.track(track.id), SpatialAxis.azimuth.key)))
+        let blocks = ADMBWF.blocks(position: try XCTUnwrap(track.spatialObject).position, lanes: [.azimuth: lane], turnsShortWay: true,
+                                   tempoMap: song.tempoMap, duration: 100_000)
+        XCTAssertEqual(blocks.map(\.duration).reduce(0, +), 100_000)
+        XCTAssertTrue(blocks.allSatisfy { abs($0.azimuth) >= 170 })
+        for (one, next) in zip(blocks, blocks.dropFirst()) where abs(one.azimuth - next.azimuth) > 180 { XCTAssertTrue(next.jumps) }
+        XCTAssertEqual(blocks.dropFirst().filter(\.jumps).count, 1)
+    }
+
+    /// A song moved by an earlier build sounds as it did, and saves as it did.
+    func testAnObjectMovedBeforeKeepsItsWay() throws {
+        var (song, track) = try behind()
+        song.tracks[0].spatialObject?.turnsShortWay = nil
+        track = song.tracks[0]
+        XCTAssertEqual(song.formatVersion, 6)
+        XCTAssertEqual(song.spatialPosition(of: track, at: 960).azimuth, 0, accuracy: 0.001)
+        for command in song.spatialCommands(track: track.id, position: .init(azimuth: -90, elevation: 0, distance: 1), at: 2_880) {
+            try command.apply(to: &song)
+        }
+        XCTAssertEqual(song.spatialPosition(of: song.tracks[0], at: 960).azimuth, 0, accuracy: 0.001)
+        XCTAssertEqual(song.formatVersion, 6)
+    }
+
+    /// The other way round is one point more; without points nothing of the new way is stored.
+    func testAPointInFrontSendsItPastTheFrontAndClearingForgetsTheTurn() throws {
+        var (song, track) = try behind()
+        try Command.setSpatialPosition(track: track.id, position: .init(azimuth: 20, elevation: 0, distance: 1)).apply(to: &song)
+        XCTAssertEqual(song.tracks[0].spatialObject?.turnsShortWay, true, "a new resting place keeps the way it moves")
+        for command in song.spatialCommands(track: track.id, position: .init(azimuth: 0, elevation: 0, distance: 1), at: 960) {
+            try command.apply(to: &song)
+        }
+        XCTAssertEqual(song.spatialPosition(of: song.tracks[0], at: 480).azimuth, 85, accuracy: 0.001)
+        XCTAssertEqual(song.formatVersion, 6, "no step past half a circle, nothing an older build would miss")
+        try Command.setAutomation(.init(.track(track.id), SpatialAxis.azimuth.key), points: []).apply(to: &song)
+        XCTAssertEqual(song.formatVersion, 6)
+        track = song.tracks[0]
+        XCTAssertEqual(song.spatialPosition(of: track, at: 960).azimuth, 20)
+    }
+
     func testOffGridTurnIsPreservedInADMBlocksAndBadCoordinatesAreRejected() throws {
         let track = TrackID()
         var project = Project(tempo: 120)

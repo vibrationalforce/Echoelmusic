@@ -67,6 +67,27 @@ public struct AutomationLane: Codable, Equatable, Sendable {
         return a.value + (b.value - a.value) * AutomationPoint.shape(t, curve: a.curve)
     }
 
+    /// The value of a lane of degrees, −180 … 180: between two points it turns the shorter way,
+    /// over ±180 when that is behind the listener. Two points half a circle apart keep the
+    /// direction their numbers give.
+    public func turn(atPosition position: Double) -> Double? {
+        guard let first = points.first, let last = points.last else { return nil }
+        guard position.isFinite, position > Double(first.tick) else { return first.value }
+        if position >= Double(last.tick) { return last.value }
+        let low = pointIndex(before: position)
+        let a = points[low], b = points[low + 1]
+        var way = b.value - a.value
+        if way > 180 { way -= 360 } else if way < -180 { way += 360 }
+        let t = (position - Double(a.tick)) / Double(b.tick - a.tick)
+        let value = a.value + way * AutomationPoint.shape(t, curve: a.curve)
+        return value > 180 ? value - 360 : value < -180 ? value + 360 : value
+    }
+
+    /// Whether two neighbouring points lie more than half a circle apart by their numbers.
+    static func turnsPastHalf(_ points: [AutomationPoint]) -> Bool {
+        zip(points, points.dropFirst()).contains { abs($1.value - $0.value) > 180 }
+    }
+
     /// The value at a fractional tick for a parameter whose values are choices (a waveform):
     /// each point holds until the next one, since nothing lies between two choices. A line
     /// there would switch at the middle of a segment and pass through choices nobody made.

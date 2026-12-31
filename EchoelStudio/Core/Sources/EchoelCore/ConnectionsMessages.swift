@@ -166,16 +166,13 @@ public struct ADMObject: Equatable, Sendable {
         return project.tracks.enumerated().map { offset, track in
             let number = numbers[track.id] ?? offset + 1
             let gain = level(track.id)
-            guard var pose = track.spatialObject?.position else {
+            guard let object = track.spatialObject else {
                 let pan = project.songClockPan(lanes[.pan(track.id)]?.value(atPosition: position) ?? track.mixer.pan,
                                                of: track.id, at: position)
                 return ADMObject.track(index: number, pan: pan, level: gain)
             }
-            for axis in SpatialAxis.allCases {
-                if let value = lanes[.init(.track(track.id), axis.key)]?.value(atPosition: position) {
-                    pose[keyPath: axis.field] = value
-                }
-            }
+            func lane(_ axis: SpatialAxis) -> AutomationLane? { lanes[.init(.track(track.id), axis.key)] }
+            let pose = object.position(at: position, azimuth: lane(.azimuth), elevation: lane(.elevation), distance: lane(.distance))
             return ADMObject(index: number, azimuth: Float(pose.azimuth), elevation: Float(pose.elevation),
                              distance: Float(pose.distance), gain: Float(gain))
         }
