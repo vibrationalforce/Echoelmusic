@@ -79,6 +79,54 @@ final class SongFileRobustnessTests: XCTestCase {
         }
     }
 
+    /// A light patched to a channel no universe has: refused, first or second in the rig, and by the
+    /// command too. The sum of address and footprint used to overflow and stop the app.
+    func testALightAtAnImpossibleChannelIsRefused() throws {
+        var project = try song()
+        let first = PatchedFixture(name: "Front", profile: .rgb, universe: 1, address: 1)
+        let second = PatchedFixture(name: "Back", profile: .movingHead, universe: 1, address: 100)
+        for fixture in [first, second] { try Command.addFixture(fixture).apply(to: &project) }
+        let text = try XCTUnwrap(String(data: ProjectCodec.encode(project), encoding: .utf8))
+        for place in ["\"address\" : 1,", "\"address\" : 100,"] {
+            for wrong in [Int.max, Int.min, 0, 513] {
+                XCTAssertTrue(text.contains(place))
+                let damaged = text.replacingOccurrences(of: place, with: "\"address\" : \(wrong),")
+                XCTAssertThrowsError(try ProjectCodec.decode(Data(damaged.utf8)), "\(place) \(wrong)")
+            }
+        }
+        for wrong in [Int.max, Int.min, 0, 513] {
+            let fixture = PatchedFixture(name: "Lost", profile: .movingHead, universe: 1, address: wrong)
+            XCTAssertThrowsError(try Command.addFixture(fixture).apply(to: &project))
+            XCTAssertNotNil(project.lighting.conflictMessage(for: fixture))
+        }
+    }
+
+    /// Whatever a command accepts at the very end of the longest song, the song opens again.
+    func testCutsAndTakesPastTheLongestSongStillOpen() throws {
+        let end = MusicalTime.maximumTick
+        var project = try song()
+        let lead = try XCTUnwrap(project.tracks.first), clip = try XCTUnwrap(lead.clips.first)
+        let late = PlacementID()
+        try Command.placeClip(track: lead.id, id: late, clip: clip.id, start: end - 480).apply(to: &project)
+        XCTAssertThrowsError(try Command.splitPlacement(track: lead.id, late, at: end + 240, head: ClipID(), tail: ClipID(),
+                                                        placement: PlacementID()).apply(to: &project))
+        let audio = TrackID(), region = RegionID(), media = try XCTUnwrap(project.media.first)
+        try Command.addTrack(id: audio, name: "Audio", kind: .audio, index: nil).apply(to: &project)
+        try Command.placeAudio(track: audio, id: region, media: media.id, start: end - 480).apply(to: &project)
+        XCTAssertThrowsError(try Command.splitRegion(track: audio, region, at: end + 240, newID: RegionID()).apply(to: &project))
+        try Command.splitRegion(track: audio, region, at: end - 240, newID: RegionID()).apply(to: &project)
+
+        // Two takes over each other, then the clip both play grows past the end of the longest song.
+        let other = PlacementID()
+        try Command.placeClip(track: lead.id, id: other, clip: clip.id, start: 9_600).apply(to: &project)
+        let over = PlacementID()
+        try Command.placeClip(track: lead.id, id: over, clip: clip.id, start: 9_840).apply(to: &project)
+        try Command.foldTake(track: lead.id, take: over.rawValue, group: TakeGroupID()).apply(to: &project)
+        try Command.setClipLength(clip.id, length: end).apply(to: &project)
+        XCTAssertNoThrow(try project.validate())
+        XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(project)), project)
+    }
+
     /// Not a song at all, or a song in the wrong shape: thrown, every one.
     func testMalformedJSONIsRefused() {
         let samples: [String] = [

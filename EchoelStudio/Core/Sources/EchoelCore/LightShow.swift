@@ -258,7 +258,10 @@ public struct Lighting: Codable, Equatable, Sendable {
         if !PatchedFixture.universeRange.contains(candidate.universe) {
             return "Universe \(candidate.universe) is outside 1…\(PatchedFixture.universeRange.upperBound)."
         }
-        if candidate.address < 1 || candidate.address + candidate.footprint - 1 > PatchedFixture.channelRange.upperBound {
+        guard PatchedFixture.channelRange.contains(candidate.address) else {
+            return "\(candidate.name) cannot start at channel \(candidate.address); a universe has channels 1–512."
+        }
+        if candidate.address + candidate.footprint - 1 > PatchedFixture.channelRange.upperBound {
             return "\(candidate.name) needs channels \(candidate.address)–\(candidate.address + candidate.footprint - 1); a universe ends at 512."
         }
         guard let other = conflict(for: candidate) else { return nil }
@@ -299,7 +302,7 @@ public struct Lighting: Codable, Equatable, Sendable {
         guard PatchedFixture.universeRange.contains(fixture.universe) else {
             throw Project.invalid("universe", "must be within \(PatchedFixture.universeRange)")
         }
-        guard fixture.address >= 1, fixture.address + fixture.footprint - 1 <= PatchedFixture.channelRange.upperBound else {
+        guard PatchedFixture.channelRange.contains(fixture.address), fixture.address + fixture.footprint - 1 <= PatchedFixture.channelRange.upperBound else {
             throw Project.invalid("address", "the fixture's channels must lie within 1…512")
         }
     }
@@ -342,6 +345,9 @@ public struct Lighting: Codable, Equatable, Sendable {
         for fixture in fixtures {
             guard fixtureIDs.insert(fixture.id).inserted else { throw CommandError.duplicateID(fixture.id.description) }
             try Self.validate(fixture: fixture)
+        }
+        // Only now: a conflict adds address and footprint of every fixture, which each must allow first.
+        for fixture in fixtures {
             if let other = conflict(for: fixture) {
                 throw Project.invalid("fixtures", "\(fixture.name) and \(other.name) share channels in universe \(fixture.universe)")
             }
