@@ -39,7 +39,7 @@ final class StoredNamesTests: XCTestCase {
     private let samplerKeys = ["sampler.root", "sampler.attack", "sampler.release", "sampler.level", "sampler.mode"]
 
     func testFactoryNumbersAndTheNamesAHostStores() {
-        XCTAssertEqual(EffectFactorySlot.allCases.map(\.rawValue), [0, 1])
+        XCTAssertEqual(EffectFactorySlot.allCases.map(\.rawValue), [0, 1, 2, 3])
         let names = [
             "equalizer": "Low Cut",
             "compressor": "Gentle Peaks",
@@ -80,9 +80,51 @@ final class StoredNamesTests: XCTestCase {
             "liveEQ": "Bass Lift",
             "deepmasterLive": "Live Headroom",
         ]
+        let pairs = [
+            "equalizer": ["Lead Clarity", "Warm Drum Bus"],
+            "compressor": ["Intimate Lead", "Parallel Breaks"],
+            "delay": ["Single Slap", "Dub 3/16 at 150"],
+            "reverb": ["Vocal Plate", "Drum Booth"],
+            "chorus": ["Lead Double", "Glass Choir"],
+            "phaser": ["Slow Rhodes", "Acid Carousel"],
+            "flanger": ["Wide Tape Flange", "Hollow Breaks"],
+            "limiter": ["Vocal Peak Catch", "Drum Bus Guard"],
+            "saturation": ["Soft Vocal Edge", "Parallel Bass Grit"],
+            "tremolo": ["Slow Auto Pan", "Pulse 16ths at 150"],
+            "bitcrusher": ["Sampler Dust", "Broken Hats"],
+            "tape": ["Steady Reel", "Worn Backing Vox"],
+            "stereoWidth": ["Mono Check", "Open Doubles"],
+            "ringModulator": ["Uneven Pulse", "Bronze Snare"],
+            "frequencyShifter": ["Slow Beat", "Falling Metal"],
+            "pitchCorrection": ["Chromatic Touch", "Chromatic Snap"],
+            "harmonizer": ["Octave Shadow", "Wide Octave Pair"],
+            "granular": ["Vocal Halo", "Dub Fragments"],
+            "formantFilter": ["Velvet Ooh", "Talking Lead"],
+            "transientDesigner": ["Tight Snare", "Soft Plucks"],
+            "midSide": ["Club Low End", "Air Around Lead"],
+            "multibandCompressor": ["Steady Sub", "Vocal Stack"],
+            "dynamicEQ": ["Close Mic Repair", "Kick Resonance"],
+            "multibandClipper": ["Rounded Kick", "Snare Grain"],
+            "deEsser": ["Soft Sh Sounds", "Bright S Control"],
+            "duck": ["Kick Pocket", "Eighth Note Swell"],
+            "envelopeFollower": ["Kick Trigger", "Vocal Phrase"],
+            "harmonics": ["Vocal Body", "Bass Translation"],
+            "whirltool": ["Acid Steps", "Tape Vault"],
+            "tubeStage": ["Velvet Lead", "Drum Parallel"],
+            "multibandLimiter": ["Sub Peak Catch", "Cymbal Tamer"],
+            "granularFreeze": ["Cloud Bed", "Crystal Flecks"],
+            "busCompressor": ["Mix Cohesion", "Drum Weight"],
+            "tubeEQ": ["Kick Foundation", "Silk Presence"],
+            "valveCompressor": ["Silk Lead", "Parallel Bass"],
+            "consoleChannel": ["Close Vocal", "Breakbeat Desk"],
+            "liveEQ": ["Stage Vocal", "Make Room for Voice"],
+            "deepmasterLive": ["Club Floor", "Acoustic Stage"],
+        ]
         for effect in StandardEffect.allCases where effect != .squish && effect != .deepmaster {
             XCTAssertEqual(EffectFactorySlot.initial.name(for: effect), "Initial")
             XCTAssertEqual(EffectFactorySlot.variation.name(for: effect), names[effect.rawValue])
+            let added = [EffectFactorySlot.studioA.name(for: effect), EffectFactorySlot.studioB.name(for: effect)]
+            XCTAssertEqual(added, pairs[effect.rawValue], effect.title)
         }
     }
 

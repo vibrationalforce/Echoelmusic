@@ -131,14 +131,18 @@ public struct VocalStrip: Equatable, Sendable {
     /// In the chain's order; never empty.
     public let faders: [Fader]
 
+    // Every template has one of these two skeletons. Search through any extra colour,
+    // chorus or delay inserts. Expanding every preset here would rebuild the sound bank
+    // on every refresh of the effects page. The dry shape also handles a removed reverb.
+    private static let patterns = [VocalChain.clean.stages, VocalChain.spoken.stages]
+
     /// The strip for a chain of inserts, or nil when it carries no vocal chain. When more than one
     /// chain's effect kinds are present, the one with the most faders wins (a chain with its room
     /// over one without).
     public init?(inserts: [Insert]) {
         let kinds = inserts.map { StandardEffect(component: $0.plugin) }
         var best: [Fader] = []
-        for chain in VocalChain.allCases {
-            let stages = chain.stages
+        for stages in Self.patterns {
             guard let matched = Self.places(of: stages.map(\.effect), in: kinds) else { continue }
             var faders: [Fader] = []
             for (stage, place) in zip(stages, matched) {

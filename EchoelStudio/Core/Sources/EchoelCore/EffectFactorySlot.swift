@@ -1,11 +1,13 @@
 /// Numbers and display names a host can remember when it saves a factory preset.
 public enum EffectFactorySlot: Int, CaseIterable, Sendable {
-    case initial, variation
+    case initial, variation, studioA, studioB
 
     public func name(for effect: StandardEffect) -> String {
         switch self {
         case .initial: "Initial"
         case .variation: effect.factoryVariation?.name ?? "Variation"
+        case .studioA: effect.studioSounds?.a.name ?? "Studio A"
+        case .studioB: effect.studioSounds?.b.name ?? "Studio B"
         }
     }
 }
