@@ -111,6 +111,11 @@ public enum LoopRecording {
         }
 
         var hasChanges: Bool { changes.count > 1 }
+
+        /// What a safety copy of the take writes down and reads back (`MIDITakeJournal`).
+        var entries: [(generation: UInt64, time: TimeConversion)] { changes }
+        init(entries: [(generation: UInt64, time: TimeConversion)]) { changes = entries }
+        init() {}
     }
 
     /// The loop a take ran over, in samples of the take's time, and where it wrapped.
@@ -599,10 +604,10 @@ public enum LoopRecording {
 
     /// The commands that put `passes` on `track` as clips named "Take n", n from `firstNumber`,
     /// oldest first, each folded with the takes before it. In one `perform`, one undo step.
-    public static func midiCommands(_ passes: [MIDIPass], track: TrackID, firstNumber: Int) -> [Command] {
+    public static func midiCommands(_ passes: [MIDIPass], track: TrackID, firstNumber: Int, firstClip: ClipID = ClipID()) -> [Command] {
         var commands: [Command] = []
         for (i, pass) in passes.enumerated() {
-            let clip = ClipID(), placement = PlacementID()
+            let clip = i == 0 ? firstClip : ClipID(), placement = PlacementID()
             commands += [.createClip(track: track, id: clip, name: "Take \(firstNumber + i)", length: pass.length),
                          .addNotes(clip, pass.notes),
                          .setControls(clip, pass.controls),
@@ -615,15 +620,15 @@ public enum LoopRecording {
     /// One transaction even when Undo or deletion removed the armed instrument during the take.
     /// Never reuse a deleted ID or attach a take to an unrelated track at its old index. Every
     /// pass is kept, as for audio.
-    public static func midiCommands(_ passes: [MIDIPass], track: TrackID, in project: Project) -> [Command] {
+    public static func midiCommands(_ passes: [MIDIPass], track: TrackID, in project: Project, firstClip: ClipID = ClipID()) -> [Command] {
         guard !passes.isEmpty else { return [] }
         if let held = project.track(track), held.kind == .instrument {
             let number = Names.number(after: "Take", taken: held.clips.map(\.name))
-            return midiCommands(passes, track: track, firstNumber: number)
+            return midiCommands(passes, track: track, firstNumber: number, firstClip: firstClip)
         }
         let destination = TrackID()
         let name = Names.unique(TakeRecovery.trackName, taken: project.tracks.map(\.name))
         return [.addTrack(id: destination, name: name, kind: .instrument, index: nil)]
-            + midiCommands(passes, track: destination, firstNumber: 1)
+            + midiCommands(passes, track: destination, firstNumber: 1, firstClip: firstClip)
     }
 }

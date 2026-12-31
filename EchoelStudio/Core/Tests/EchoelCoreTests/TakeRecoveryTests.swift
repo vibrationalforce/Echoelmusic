@@ -80,6 +80,46 @@ final class TakeRecoveryTests: XCTestCase {
 }
 
 extension TakeRecoveryTests {
+    /// Take A was lost in a crash. While it is read, take B is recorded, lands and is saved: that save
+    /// is newer than A's file. A still comes back, once, and not again after an Undo.
+    func testATakeRecordedDuringTheScanDoesNotHideTheLostOne() throws {
+        let a = MediaID(), b = MediaID(), broken = MediaID()
+        func path(_ id: MediaID) -> String { "Media/\(id).caf" }
+        func file(_ id: MediaID, _ time: Double) -> TakeRecovery.FolderFile {
+            .init(name: "\(id).caf", modified: Date(timeIntervalSince1970: time))
+        }
+        func take(_ id: MediaID) -> TakeRecovery.Take { .init(id: id, path: path(id), frameCount: 48_000, sampleRate: 48_000) }
+        var song = Project()
+        var written = [a: 20.0, broken: 21.0]
+        func files() -> [TakeRecovery.FolderFile] { written.map { file($0.key, $0.value) } }
+        let saved = Date(timeIntervalSince1970: 10)
+        var found = TakeRecovery.Found(TakeRecovery.orphans(in: song, files: files(), documentModified: saved).map(\.path))
+        XCTAssertEqual(found.paths, [path(a), path(broken)])
+
+        // B is on its way when the scan ends: nothing goes on the song, and nothing is forgotten.
+        written[b] = 30
+        found.finished([take(a)])
+        XCTAssertEqual(found.ready(whileOthersLand: true), [])
+        XCTAssertEqual(found.paths, [path(a)], "a file no take can be read from is not waited for")
+
+        // B lands, and the song is written at 40. The save keeps A newer, so even an end of the app
+        // right here loses nothing: the next start finds it.
+        for command in try XCTUnwrap(TakeRecovery.commands(for: song, takes: [take(b)])) { try command.apply(to: &song) }
+        for kept in found.paths { XCTAssertEqual(kept, path(a)); written[a] = 41 }
+        let next = TakeRecovery.orphans(in: song, files: files(), documentModified: Date(timeIntervalSince1970: 40))
+        XCTAssertEqual(next.map(\.id), [a])
+
+        // Without a restart it goes on the song as soon as B has landed.
+        let ready = found.ready(whileOthersLand: false)
+        XCTAssertEqual(ready, [take(a)])
+        for command in try XCTUnwrap(TakeRecovery.commands(for: song, takes: ready)) { try command.apply(to: &song) }
+        found.restored()
+        XCTAssertEqual(Set(song.media.map(\.id)), [a, b])
+        XCTAssertEqual(found.ready(whileOthersLand: false), [], "never twice")
+        XCTAssertEqual(found.paths, [], "let go by Undo now, the next save makes it older, and it stays gone")
+        XCTAssertNil(TakeRecovery.commands(for: song, takes: ready))
+    }
+
     func testOffGridRecoveredFilesNeverPlayOverThePreviousTail() async throws {
         let takes = [48_024, 1, 25, 2_000, 1].enumerated().map { index, frames in
             TakeRecovery.Take(id: MediaID(), path: "Media/\(index).caf", frameCount: frames, sampleRate: 48_000)

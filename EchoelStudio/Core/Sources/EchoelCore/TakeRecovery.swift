@@ -66,6 +66,30 @@ public enum TakeRecovery {
             .map { (id: $0.id, path: $0.path) }
     }
 
+    /// Takes found in the folder and not yet back on the song. Reading them takes a moment, and one
+    /// recorded meanwhile lands first: they wait for it, and every save until then keeps their files
+    /// newer than the document. Otherwise that save would make them look let go on purpose.
+    public struct Found: Equatable, Sendable {
+        /// The files the song still has to be told about, in its folder.
+        public private(set) var paths: [String] = []
+        private var read: [Take] = []
+
+        public init() {}
+        public init(_ paths: [String]) { self.paths = paths }
+
+        /// The scan is over: a file no take could be read from is not waited for.
+        public mutating func finished(_ takes: [Take]) {
+            read = takes.filter { paths.contains($0.path) }
+            paths = read.map(\.path)
+        }
+
+        /// The takes that can go on the song now; none while another is on its way there.
+        public func ready(whileOthersLand landing: Bool) -> [Take] { landing ? [] : read }
+
+        /// They are on the song, so what happens to them from here on is the musician's choice.
+        public mutating func restored() { self = Found() }
+    }
+
     /// The commands that put `takes` back into the song: one new audio track named `trackName`
     /// ("Recovered Takes 2" while another track carries that name), each take as a media file and
     /// a region on it, back to back from the song's start. Takes without a usable length are left

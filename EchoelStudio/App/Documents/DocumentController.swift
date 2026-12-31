@@ -165,6 +165,12 @@ final class DocumentController {
     /// or given up (`takeAbandoned`). One per take: a take that ends while the next one starts
     /// must not free the package from under the other (review 006, round 1).
     private var takesInFlight = TakesInFlight()
+    @ObservationIgnored private var lostTakes = TakeRecovery.Found()
+    /// MIDI takes and their copies in the Media folder (`MIDITakeJournal`): the one being played, those
+    /// the next written song makes superfluous, and those found that no song names.
+    @ObservationIgnored private var runningMIDITake: ClipID?
+    @ObservationIgnored private var landedMIDITakes: Set<ClipID> = []
+    @ObservationIgnored private var lostMIDITakes: [(clip: ClipID, take: MIDITakeJournal.Take)] = []
     /// Who waits for the last take in flight to land (`takesSettled`).
     @ObservationIgnored private var takeWaiters: [CheckedContinuation<Void, Never>] = []
     /// The name the package follows: a renamed song moves its package to match, once nothing
@@ -709,6 +715,7 @@ final class DocumentController {
             logOpenedSong(project)
             loadMedia(of: project)
             recoverLostTakes(in: url, of: project, fromPrevious: found.fromPrevious)
+            recoverLostMIDITakes(in: url)
             return url
         } catch {
             log.error("open failed — \(error.localizedDescription, privacy: .private)")
@@ -716,49 +723,168 @@ final class DocumentController {
         }
     }
 
-    /// Takes the app ended on before the song named them (`TakeRecovery`): found off the main
-    /// thread after the song opens, and put back on a new audio track through the door, as one
-    /// Undo step, said in the status line. Not while a take is being recorded or committed, whose
-    /// file is in the folder for a moment before the song names it.
+    /// Takes the app ended on before the song named them (`TakeRecovery`): found when the song
+    /// opens, read off the main thread, and put back on a new audio track through the door, as one
+    /// Undo step, said in the status line (`restoreLostTakes`).
     private func recoverLostTakes(in package: URL, of project: Project, fromPrevious: Bool) {
-        guard takesInFlight.isEmpty else { return }
         let song = songsOpened
         // Snapshot the date before another edit can rotate the save used for recovery.
         let source = fromPrevious ? ProjectLibrary.previousDocumentName : ProjectLibrary.documentName
         let saved = (try? package.appendingPathComponent(source).resourceValues(forKeys: [.contentModificationDateKey]))?
             .contentModificationDate
+        // The names before anything else can be recorded or saved: from here on they are looked after.
+        let folder = package.appendingPathComponent(MediaFile.directory, isDirectory: true)
+        let urls = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey],
+                                                                 options: [.skipsHiddenFiles])) ?? []
+        let listed = urls.map { url in
+            TakeRecovery.FolderFile(name: url.lastPathComponent,
+                                    modified: (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?
+                                        .contentModificationDate ?? .distantPast)
+        }
+        // A take being recorded or committed is in the folder for a moment before the song names it.
+        let orphans = TakeRecovery.orphans(in: project, files: listed, documentModified: saved)
+            .filter { !takesInFlight.ids.contains($0.id) }
+        guard !orphans.isEmpty else { return }
+        lostTakes = TakeRecovery.Found(orphans.map(\.path))
         Task { [weak self] in
             let takes = await Task.detached(priority: .utility) { () -> [TakeRecovery.Take] in
-                let files = FileManager.default
-                let folder = package.appendingPathComponent(MediaFile.directory, isDirectory: true)
-                guard let urls = try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey],
-                                                                options: [.skipsHiddenFiles]) else { return [] }
-                let listed = urls.map { url in
-                    TakeRecovery.FolderFile(name: url.lastPathComponent,
-                                            modified: (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?
-                                                .contentModificationDate ?? .distantPast)
-                }
-                return TakeRecovery.orphans(in: project, files: listed, documentModified: saved).compactMap { lost in
+                orphans.compactMap { lost in
                     let probe = MediaFile(id: lost.id, name: TakeRecovery.takeName, path: lost.path, frameCount: 1, sampleRate: 1)
                     guard let url = probe.url(in: package), let header = try? AudioFileImport.header(of: url) else { return nil }
                     return TakeRecovery.Take(id: lost.id, path: lost.path, frameCount: header.frameCount, sampleRate: header.sampleRate)
                 }
             }.value
-            guard let self, self.songsOpened == song, self.takesInFlight.isEmpty, !takes.isEmpty,
-                  let commands = TakeRecovery.commands(for: self.store.project, takes: takes) else { return }
-            let standing = self.lastError
-            let previousCount = self.store.project.media.count
-            guard self.perform(commands, title: "Recover Takes") else { return }
-            self.takeIsNewerThanTheSong()
-            let recovered = self.store.project.media.count - previousCount
-            self.log.info("recovered \(recovered, privacy: .public) take(s)")
-            DiagnosticLog.app.note("document: recovered takes", [("takes", Double(recovered))])
-            let line = recovered == 1
-                ? "A take that was not saved in the song was found and put on the track \(TakeRecovery.trackName)."
-                : "\(recovered) takes that were not saved in the song were found and put on the track \(TakeRecovery.trackName)."
-            self.lastError = standing.map { "\($0) \(line)" } ?? line
-            self.loadMedia(of: self.store.project)
+            guard let self, self.songsOpened == song else { return }
+            self.lostTakes.finished(takes)
+            self.restoreLostTakes()
         }
+    }
+
+    /// MIDI takes the app ended on: read off the main thread, then put back like the audio ones.
+    private func recoverLostMIDITakes(in package: URL) {
+        let song = songsOpened
+        let folder = package.appendingPathComponent(MediaFile.directory, isDirectory: true)
+        let names = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).sorted()
+        let clips = names.compactMap(MIDITakeJournal.clip(ofFile:)).filter { $0 != runningMIDITake && !landedMIDITakes.contains($0) }
+        guard !clips.isEmpty else { return }
+        Task { [weak self] in
+            let takes = await Task.detached(priority: .utility) {
+                clips.compactMap { clip in
+                    MIDITakeJournal.read(folder.appendingPathComponent(MIDITakeJournal.fileName(for: clip))).map { (clip: clip, take: $0) }
+                }
+            }.value
+            guard let self, self.songsOpened == song else { return }
+            self.lostMIDITakes = takes
+            self.restoreLostTakes()
+        }
+    }
+
+    private func restoreLostMIDITakes() {
+        guard !lostMIDITakes.isEmpty, takesInFlight.isEmpty, runningMIDITake == nil else { return }
+        let takes = lostMIDITakes
+        lostMIDITakes = []
+        var recovered = 0
+        for (clip, take) in takes {
+            let commands = take.commands(in: store.project, clip: clip)
+            // Refused by the song, the file stays for the next opening.
+            guard commands.isEmpty || perform(commands, title: "Recover MIDI Take") else { continue }
+            landedMIDITakes.insert(clip)
+            if !commands.isEmpty { recovered += 1 }
+        }
+        guard recovered > 0 else {
+            clearLandedMIDITakes()
+            return
+        }
+        DiagnosticLog.app.note("document: recovered takes", [("midi", Double(recovered))])
+        let line = recovered == 1 ? "A MIDI take that was not saved in the song was found and put back."
+            : "\(recovered) MIDI takes that were not saved in the song were found and put back."
+        lastError = lastError.map { "\($0) \(line)" } ?? line
+        writeTakeIfAway()
+    }
+
+    /// A MIDI take starts. Its copy goes into the song's Media folder; nil when none can be made, and
+    /// the take then lives in memory as it always did.
+    func beginMIDITake(_ clip: ClipID, head: MIDITakeJournal.Head) -> MIDITakeJournal.Writer? {
+        runningMIDITake = clip
+        guard oversizeRecovery == nil else { return nil }
+        followMovedPackage()
+        writeStarterForTake()
+        guard let package = currentURL else { return nil }
+        let folder = package.appendingPathComponent(MediaFile.directory, isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            if isUnwritten || awaitsFirstWriteAtFreeName { starterMadeFolder = true }
+            return try MIDITakeJournal.Writer(url: folder.appendingPathComponent(MIDITakeJournal.fileName(for: clip)), head: head)
+        } catch {
+            midiTakeHasNoCopy()
+            return nil
+        }
+    }
+
+    func midiTakeHasNoCopy() {
+        lastError = "This MIDI take is recording, but has no safety copy until you stop. Check the free space."
+    }
+
+    enum MIDITakeOutcome { case onTheSong, nothingPlayed, notOnTheSong }
+
+    /// The take is over. Its copy goes with the next written song, whether that still holds the take or
+    /// an Undo let it go; one that never reached the song stays, and comes back at the next opening.
+    func midiTakeEnded(_ clip: ClipID, _ outcome: MIDITakeOutcome) {
+        if runningMIDITake == clip { runningMIDITake = nil }
+        switch outcome {
+        case .onTheSong:
+            landedMIDITakes.insert(clip)
+            if store.project == savedProject { clearLandedMIDITakes() }   // written already
+        case .nothingPlayed: removeMIDITakeCopy(clip)
+        case .notOnTheSong: break
+        }
+        restoreLostTakes()
+    }
+
+    private func clearLandedMIDITakes() {
+        for clip in landedMIDITakes { removeMIDITakeCopy(clip) }
+        landedMIDITakes = []
+    }
+
+    private func removeMIDITakeCopy(_ clip: ClipID) {
+        guard let package = currentURL else { return }
+        try? FileManager.default.removeItem(at: package.appendingPathComponent(MediaFile.directory)
+            .appendingPathComponent(MIDITakeJournal.fileName(for: clip)))
+    }
+
+    /// The starter of a launch stays off the disk until its first edit, and a folder without a document
+    /// is no song: a first take the app ended on was never looked for. Recording is that first edit.
+    private func writeStarterForTake() {
+        guard isUnwritten else { return }
+        savedProject = nil
+        saveNow()
+    }
+
+    /// Puts what `recoverLostTakes` read on the song, unless a take is on its way there: then as
+    /// soon as that one has landed.
+    private func restoreLostTakes() {
+        restoreLostMIDITakes()
+        let takes = lostTakes.ready(whileOthersLand: !takesInFlight.isEmpty)
+        guard !takes.isEmpty else { return }
+        guard let commands = TakeRecovery.commands(for: store.project, takes: takes) else {
+            // The song names them all by now.
+            lostTakes.restored()
+            return
+        }
+        let standing = lastError
+        let previousCount = store.project.media.count
+        guard perform(commands, title: "Recover Takes") else { return }
+        lostTakes.restored()
+        takeIsNewerThanTheSong()
+        let recovered = store.project.media.count - previousCount
+        log.info("recovered \(recovered, privacy: .public) take(s)")
+        DiagnosticLog.app.note("document: recovered takes", [("takes", Double(recovered))])
+        let line = recovered == 1
+            ? "A take that was not saved in the song was found and put on the track \(TakeRecovery.trackName)."
+            : "\(recovered) takes that were not saved in the song were found and put on the track \(TakeRecovery.trackName)."
+        lastError = standing.map { "\($0) \(line)" } ?? line
+        loadMedia(of: store.project)
+        writeTakeIfAway()
     }
 
     /// A take's or a bake's file is newer than the written song, and `TakeRecovery` goes by that date. An Undo
@@ -908,6 +1034,7 @@ final class DocumentController {
         guard currentURL != nil, store.project != savedProject else {
             // Undo back to the written state leaves nothing unsaved.
             saveError = nil
+            clearLandedMIDITakes()
             return true
         }
         if oversizeRecovery != nil { return ensureRecoveryCopy() }
@@ -934,6 +1061,7 @@ final class DocumentController {
             }
             savedProject = project
             isUnwritten = false
+            clearLandedMIDITakes()
             // Only its own line: a write says nothing about an export or an import, and clearing
             // `lastError` here took "Exported without …" away two seconds after the export's own
             // plugin capture changed the song (review 2026-10-22).
@@ -2092,6 +2220,9 @@ final class DocumentController {
     /// Another song is open: the loudness line and the launch note spoke of the one before it.
     private func anotherSongOpened() {
         songsOpened &+= 1
+        lostTakes = TakeRecovery.Found()
+        lostMIDITakes = []
+        landedMIDITakes = []
         oversizeRecovery = nil
         recoveryPerformances.removeAll()
         sessionStart = nil
@@ -3422,7 +3553,9 @@ final class DocumentController {
         // A package renamed in Files while both apps stay in front is followed here too, or the
         // take would make the old name again beside it (review 2026-10-23).
         followMovedPackage()
-        guard ensureRecoveryCopy(), let package = currentURL else { return nil }
+        guard ensureRecoveryCopy() else { return nil }
+        writeStarterForTake()
+        guard let package = currentURL else { return nil }
         let id = MediaID()
         let path = "\(MediaFile.directory)/\(id).\(fileExtension)"
         guard let url = MediaFile(id: id, name: "Take", path: path, frameCount: 1, sampleRate: 1).url(in: package) else {
@@ -3477,8 +3610,8 @@ final class DocumentController {
     /// or the next start would not look for them (`TakeRecovery.orphans`) if the app ends before
     /// they are on the song.
     private func keepTakesInFlightNewer(in package: URL) {
-        for id in takesInFlight.ids {
-            let file = package.appendingPathComponent("\(MediaFile.directory)/\(id).caf")
+        for path in takesInFlight.ids.map({ "\(MediaFile.directory)/\($0).caf" }) + lostTakes.paths {
+            let file = package.appendingPathComponent(path)
             try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: file.path)
         }
     }
@@ -3513,6 +3646,7 @@ final class DocumentController {
         writeTakeIfAway()
         if !takesInFlight.needTime { endLandingBackgroundTime() }
         guard takesInFlight.isEmpty else { return }
+        restoreLostTakes()
         settleLeftBehind()
         let waiting = takeWaiters
         takeWaiters = []

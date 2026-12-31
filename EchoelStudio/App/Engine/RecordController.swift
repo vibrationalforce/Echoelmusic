@@ -90,6 +90,42 @@ final class RecordController {
     /// was there before alone (`ProjectStore.takeBegan`). Audio takes say so with their file.
     @ObservationIgnored private var takeWithoutFile: MediaID?
 
+    /// The running MIDI take's copy on the disk (`MIDITakeJournal`): its first clip, which names the
+    /// file, and what writes it.
+    @ObservationIgnored private var midiSafety: (clip: ClipID, writing: Task<Void, Never>?)?
+
+    /// From here to Stop, everything played reaches the disk within `MIDITakeJournal.interval`. The
+    /// MIDI thread only appends to its list as before; copying and writing are done away from it.
+    private func beginMIDISafety(for input: MIDISource, from start: LoopRecording.Moment, latency: Int64, rest: Tick?) {
+        guard let rate = engine.sampleRate else { return }
+        let head = MIDITakeJournal.Head(track: input.id, start: start, latency: latency, rest: rest, sampleRate: rate,
+                                        loop: engine.midiCaptureLoop, videoPads: input.expressivePads,
+                                        hostedInstrument: input.hostedInstrument, builtInSynth: input.builtInSynth,
+                                        tempo: engine.playedTempoMap(of: store.project), meter: engine.playedMeterMap(of: store.project))
+        let clip = ClipID()
+        guard let writer = documents.beginMIDITake(clip, head: head) else {
+            midiSafety = (clip, nil)
+            return
+        }
+        midiSafety = (clip, Task { [weak self] in
+            var sent = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(MIDITakeJournal.interval))
+                guard !Task.isCancelled, let self else { break }
+                let events = self.engine.live.captured(from: sent).map(\.event)
+                sent += events.count
+                let progress = self.engine.midiProgress()
+                do {
+                    try await writer.append(events, wraps: progress.wraps, history: progress.history, upTo: progress.now)
+                } catch {
+                    if !Task.isCancelled { self.documents.midiTakeHasNoCopy() }
+                    break
+                }
+            }
+            await writer.close()
+        })
+    }
+
     private func beginTakeWithoutFile() {
         let id = MediaID()
         takeWithoutFile = id
@@ -245,13 +281,13 @@ final class RecordController {
                 || WorldKit.isExpressive(track: source, in: store.project)
             let input = MIDISource(id: track, expressivePads: pads, hostedInstrument: source.instrument.device == .plugin,
                                    builtInSynth: source.instrument.device == .synth)
-            takePhase = .midi(track: input, start: start, latency: engine.outputLatencySamples,
-                              rest: engine.isPlaying ? nil : engine.restingTick,
-                              document: store.documentGeneration)
+            let latency = engine.outputLatencySamples, rest = engine.isPlaying ? nil : engine.restingTick
+            takePhase = .midi(track: input, start: start, latency: latency, rest: rest, document: store.documentGeneration)
             beginTakeWithoutFile()
             beginLoopStatus()
             // Notes played during a count-in land on its downbeat: the playhead waits there.
             if !engine.isPlaying { engine.playForRecording() }
+            beginMIDISafety(for: input, from: start, latency: latency, rest: rest)
             return
         }
         if let secondAudioTrack, !canArmTogether(secondAudioTrack) { return }
@@ -504,12 +540,22 @@ final class RecordController {
         takePhase = .none
         defer { endTakeWithoutFile() }
         isLoopRecording = false
+        let safety = midiSafety
+        midiSafety = nil
+        safety?.writing?.cancel()
         let events = engine.live.stopCapture()
         let loop = engine.endLoopCapture()
+        var outcome = DocumentController.MIDITakeOutcome.notOnTheSong
+        defer { if let safety { documents.midiTakeEnded(safety.clip, outcome) } }
         // The graph is stopped during a rate change. Its count-in may still be waiting for
         // the first downbeat, in which case even keys touched during the clicks are discarded.
-        guard !engine.countsIn, document == store.documentGeneration else { return }
-        commitMIDI(events.events, original: events.performance, from: start, loop: loop, latency: latency, rest: rest, onto: track)
+        guard !engine.countsIn else {
+            outcome = .nothingPlayed
+            return
+        }
+        guard document == store.documentGeneration else { return }
+        outcome = commitMIDI(events.events, original: events.performance, from: start, loop: loop, latency: latency, rest: rest,
+                             onto: track, firstClip: safety?.clip ?? ClipID())
     }
 
     /// The notes of a MIDI take as one new clip on `track`, placed on the bar it began in —
@@ -518,25 +564,21 @@ final class RecordController {
     /// with the ones before it so the newest sounds — the whole loop record still one undo step,
     /// as one take always was (Loop record, `LoopRecording`).
     private func commitMIDI(_ captured: [LiveRouter.Captured], original: LiveRouter.OriginalRecordings?, from start: LoopRecording.Moment,
-                            loop: AudioEngine.MIDICaptureEnd, latency: Int64, rest: Tick?, onto held: MIDISource) {
-        guard let rate = engine.sampleRate else { return }
+                            loop: AudioEngine.MIDICaptureEnd, latency: Int64, rest: Tick?, onto held: MIDISource,
+                            firstClip: ClipID) -> DocumentController.MIDITakeOutcome {
+        guard let rate = engine.sampleRate else { return .notOnTheSong }
         let time = TimeConversion(tempoMap: engine.playedTempoMap(of: store.project), sampleRate: rate)
-        let events = captured.map {
-            LoopRecording.Event(moment: $0.moment,
-                                status: $0.status, data1: $0.data1, data2: $0.data2, owner: $0.owner,
-                                noteControl: $0.noteControl, source: $0.source)
-        }
+        let events = captured.map(\.event)
         // The bars of the meter the take was played in (a jam host's while following one).
         let meter = engine.playedMeterMap(of: store.project)
         let passes = LoopRecording.midiPasses(events, from: start, to: loop.end, wraps: loop.wraps, loop: loop.loop,
                                               latency: latency, time: time, meter: meter, videoPads: held.expressivePads,
                                               hostedInstrument: held.hostedInstrument,
                                               builtInSynth: held.builtInSynth, history: loop.history, rest: rest)
-        guard !passes.isEmpty else { return }
-        let commands = LoopRecording.midiCommands(passes, track: held.id, in: store.project)
+        guard !passes.isEmpty else { return .nothingPlayed }
+        let commands = LoopRecording.midiCommands(passes, track: held.id, in: store.project, firstClip: firstClip)
         let title = passes.count > 1 ? "Loop Record MIDI" : "Record MIDI"
-        guard documents.attempt(commands, title: title) else { return }
-        // Notes have no file of their own to be found again by.
+        guard documents.attempt(commands, title: title) else { return .notOnTheSong }
         documents.writeTakeIfAway()
         // One continuous original spans every pass. Associate it with the first retained clip.
         if let original {
@@ -545,6 +587,7 @@ final class RecordController {
                 break
             }
         }
+        return .onTheSong
     }
 
     @ObservationIgnored private let stopGate = TransportStopGate()

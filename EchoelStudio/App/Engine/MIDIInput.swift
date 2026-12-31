@@ -65,6 +65,10 @@ final class LiveRouter: Sendable {
         var owner: UInt64 = 0
         var noteControl: LoopRecording.NoteControl?
         var source: UInt8 = 0
+
+        var event: LoopRecording.Event {
+            .init(moment: moment, status: status, data1: data1, data2: data2, owner: owner, noteControl: noteControl, source: source)
+        }
     }
 
     /// Nil while nothing records. The MIDI thread appends; never the render thread.
@@ -174,6 +178,15 @@ final class LiveRouter: Sendable {
         target.withLock { _ in
             capture.withLock { $0 = [] }
             performance.withLock { $0 = keepingMPE ? OriginalTake(preferredSource: originalThru.source) : nil }
+        }
+    }
+
+    /// Main thread: what the running take has kept from `index` on, for its safety copy. Only the
+    /// new part is copied under the lock the MIDI thread takes.
+    func captured(from index: Int) -> [Captured] {
+        capture.withLock { events in
+            guard let events, index < events.count else { return [] }
+            return Array(events[index...])
         }
     }
 

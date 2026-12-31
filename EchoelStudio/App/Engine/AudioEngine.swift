@@ -140,6 +140,8 @@ final class AudioEngine {
     /// The loop a MIDI take began over (`beginLoopCapture`): its passes are cut on it even when the
     /// loop rests before the take ends — a chased timecode that starts running, say.
     @ObservationIgnored private var midiCapture: LoopRecording.Capture?
+    /// The loop's wraps of the running MIDI take that `midiProgress` has read already.
+    @ObservationIgnored private var midiWraps: [Int64] = []
     /// Which reading of the engine's meters shows each track, as of the last snapshot.
     @ObservationIgnored private var meterIndices: [TrackID: Int] = [:]
     /// The master meter's recent readings, so a picture or a light can read it as the speaker
@@ -1704,10 +1706,22 @@ final class AudioEngine {
     /// take began on both of its clocks (Loop record).
     func beginLoopCapture() -> LoopRecording.Moment {
         midiCapture = captureAtStart(audio: false)
+        midiWraps = []
         applyLoop()
         core?.setReportsLoopWraps(true)
         core?.beginMIDITiming()
         return currentMoment
+    }
+
+    /// The loop the running MIDI take began over.
+    var midiCaptureLoop: Range<Tick>? { midiCapture?.loop }
+
+    /// Where the running MIDI take is, for its safety copy: the wraps since the last call, the tempo
+    /// maps so far, and now.
+    func midiProgress() -> (wraps: [Int64], history: LoopRecording.TempoHistory?, now: LoopRecording.Moment) {
+        let wraps = core?.takeLoopWraps() ?? []
+        midiWraps += wraps
+        return (wraps, core?.midiTiming, currentMoment)
     }
 
     /// What a MIDI take ended with, the tempo maps it ran through included.
@@ -1720,7 +1734,8 @@ final class AudioEngine {
     func endLoopCapture() -> MIDICaptureEnd {
         let end = currentMoment
         let history = core?.endMIDITiming()
-        let wraps = core?.takeLoopWraps() ?? []
+        let wraps = midiWraps + (core?.takeLoopWraps() ?? [])
+        midiWraps = []
         core?.setReportsLoopWraps(false)
         let loop = midiCapture?.loop
         midiCapture = nil

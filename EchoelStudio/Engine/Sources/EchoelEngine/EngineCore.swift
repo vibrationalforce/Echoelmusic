@@ -695,6 +695,9 @@ public final class EngineCore: @unchecked Sendable {
         midiTimes = history
     }
 
+    /// Main thread: the tempo maps the running take went through so far.
+    public var midiTiming: LoopRecording.TempoHistory? { midiTimes }
+
     public func endMIDITiming() -> LoopRecording.TempoHistory? {
         defer { midiTimes = nil }
         return midiTimes
