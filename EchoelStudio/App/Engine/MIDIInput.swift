@@ -53,10 +53,12 @@ final class LiveRouter: Sendable {
 
         /// The name a key is held under. On a finger's channel of an announced zone the key has none
         /// of its own, whatever `native` a MIDI 2.0 message gives it: the finger names the voice. A
-        /// key struck before the zone came or went keeps the name it was struck with.
+        /// key struck before the zone came or went keeps the name it was struck with. Video pads read
+        /// the messages themselves, under the names these carry.
         func keyName(source: UInt8, channel: UInt8, key: UInt8, native: UInt64) -> UInt64 {
             guard native != 0, keys.held(source: source, channel: channel, key: key, owner: native) == nil else { return native }
-            return fingers.owner(source: source, channel: channel) != 0 || keys.held(source: source, channel: channel, key: key) != nil ? 0 : native
+            let isFingers = videoPads == nil && fingers.owner(source: source, channel: channel) != 0
+            return isFingers || keys.held(source: source, channel: channel, key: key) != nil ? 0 : native
         }
 
         /// Whether `channel` holds a key on the built-in synth, on whatever track is live now.
