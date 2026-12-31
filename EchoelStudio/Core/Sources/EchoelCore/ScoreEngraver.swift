@@ -29,7 +29,7 @@ struct ScoreEngraver {
     init(_ score: Score, project: Project, width: Double) {
         self.score = score
         self.width = width
-        markers = project.markers.sorted { $0.tick < $1.tick }
+        markers = project.allMarkers.sorted { $0.tick < $1.tick }
         tempi = MIDIFile.tempoSteps(of: project).compactMap { step in step.written.map { (step.tick, $0) } }
         meter = project.meterMap
     }

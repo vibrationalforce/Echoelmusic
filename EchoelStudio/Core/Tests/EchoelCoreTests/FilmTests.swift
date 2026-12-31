@@ -114,6 +114,52 @@ final class FilmTests: XCTestCase {
         XCTAssertEqual(store.project, after)
     }
 
+    /// 780 lands on bar 17 after 1253 already stands on its bar line: both stand, and what follows keeps its clock.
+    func testAnEarlierHitLeavesALaterOneOnItsLine() throws {
+        var project = Project(tempo: 120)
+        let hit = FilmPoint(frame: 780, name: "Door"), later = FilmPoint(frame: 1_253, name: "Fall")
+        project.film = Film(points: [hit, later])
+        for command in try XCTUnwrap(project.landingCommands(for: later)) { try command.apply(to: &project) }
+        let line = try XCTUnwrap(project.tick(of: later)), after = project.tempoMap.seconds(at: line + 40 * bar)
+        for command in try XCTUnwrap(project.landingCommands(for: hit)) { try command.apply(to: &project) }
+        let map = project.tempoMap
+        XCTAssertEqual(try XCTUnwrap(project.tick(of: hit)) % bar, 0)
+        XCTAssertEqual(project.tick(of: later), line)
+        XCTAssertEqual(line % bar, 0)
+        XCTAssertEqual(map.seconds(at: line), 1_253.0 / 25, accuracy: 1e-6)
+        XCTAssertEqual(map.seconds(at: line + 40 * bar), after, accuracy: 1e-6)
+
+        // Moved by a frame and landed again, the first one still leaves the second alone.
+        let nudged = FilmPoint(frame: 781, name: "Door")
+        try Command.setFilm(Film(points: [nudged, later])).apply(to: &project)
+        for command in try XCTUnwrap(project.landingCommands(for: nudged)) { try command.apply(to: &project) }
+        XCTAssertEqual(project.tempoMap.seconds(at: line), 1_253.0 / 25, accuracy: 1e-6)
+        XCTAssertEqual(project.tick(of: later), line)
+    }
+
+    func testDropFrameKeepsAStartItHasNoLabelFor() {
+        let ntsc = FilmRate(30_000, 1_001), double = FilmRate(60_000, 1_001)
+        for (rate, label, kept) in [(ntsc, "09:59:00:00", "09:59:00;02"), (ntsc, "10:01:00:01", "10:01:00;02"), (double, "00:59:00:03", "00:59:00;04"),
+                                    (ntsc, "10:10:00:00", "10:10:00;00"), (ntsc, "09:59:00:05", "09:59:00;05")] {
+            let film = Film(rate: rate, start: rate.frame(ofTimecode: label, dropFrame: false))
+            XCTAssertEqual(film.counted(at: rate, dropFrame: true).timecode(ofFrame: 0), kept)
+        }
+    }
+
+    /// Every export with a place for a named position names the points too.
+    func testTheScoreAndTheStemProjectNameThePoints() throws {
+        let clip = Clip(name: "Line", length: 8 * bar, notes: [Note(pitch: 60, start: 0, length: 8 * bar)])
+        var project = Project(tempo: 120, tracks: [Track(name: "Line", kind: .instrument, clips: [clip], placements: [Placement(clip: clip.id, start: 0)])],
+                              markers: [Marker(tick: 0, name: "Theme")])
+        project.film = Film(points: [FilmPoint(frame: 100, name: "Door")])
+        let score = try Score(project)
+        XCTAssertTrue(try String(decoding: MusicXMLExport.data(for: score, of: project), as: UTF8.self).contains(">Door</rehearsal>"))
+        XCTAssertTrue(try ScorePages(score, of: project, layout: .a4).pages.flatMap(\.labels).contains { $0.text == "Door" })
+        XCTAssertTrue(try REAPERStemProject.text(for: project, stemFiles: [], frameCount: 48_000, sampleRate: 48_000).contains("MARKER 2 4.0 \"Door\" 0"))
+        project.film?.points[0].frame = 5_000
+        XCTAssertEqual(MusicXMLExport.leftOut(of: try Score(project), in: project), ["One marker after the last note is not written."])
+    }
+
     func testAMarkerLocksToTheFrameItStandsOn() throws {
         var project = Project(tempo: 120)
         try Command.addMarker(at: 5 * bar, name: "Door").apply(to: &project)

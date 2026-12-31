@@ -28,7 +28,7 @@ public enum REAPERStemProject {
             }
         }
         if tempo.hasRamps {
-            ticks.formUnion(project.markers.lazy.map(\.tick).filter { tempo.isRamp(at: $0) })
+            ticks.formUnion(project.allMarkers.lazy.map(\.tick).filter { tempo.isRamp(at: $0) })
             for (_, events) in guides {
                 ticks.formUnion(events.lazy.map(\.tick).filter { tempo.isRamp(at: $0) })
             }
@@ -52,7 +52,7 @@ public enum REAPERStemProject {
             output += "    PT \(seconds) \(bpm) 1\(signature)\n"
         }
         output += "  >\n"
-        for (index, marker) in project.markers.enumerated() {
+        for (index, marker) in project.allMarkers.enumerated() {
             output += "  MARKER \(index + 1) \(tempo.seconds(at: marker.tick)) \(quoted(marker.name)) 0\n"
         }
         for stem in stemFiles {

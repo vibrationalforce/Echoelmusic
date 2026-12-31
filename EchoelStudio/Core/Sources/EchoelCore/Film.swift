@@ -36,7 +36,7 @@ public struct FilmRate: Codable, Equatable, Hashable, Sendable {
     }
 
     /// Labels left out at the start of nine minutes in ten: 2 at 29.97, 4 at 59.94.
-    private var dropped: Int { nominal / 15 }
+    fileprivate var dropped: Int { nominal / 15 }
 
     /// The label of the frame `count` frames after 00:00:00:00, wrapping at 24 hours; drop-frame
     /// (SMPTE 12M) parts the frames with a semicolon.
@@ -160,7 +160,10 @@ public struct Film: Codable, Equatable, Hashable, Sendable {
         let drops = drops && new.hasDropFrame
         var label = rate.timecode(start, dropFrame: dropFrame).split { ":;".contains($0) }.map(String.init)
         if let last = label.last, let frame = Int(last) { label[label.count - 1] = String(Swift.min(frame, new.nominal - 1)) }
-        let begin = new.frame(ofTimecode: label.joined(separator: ":"), dropFrame: drops) ?? new.frame(ofTimecode: "01:00:00:00", dropFrame: drops)
+        // A label drop-frame leaves out becomes the first one of its minute.
+        let first = label.dropLast() + ["\(new.dropped)"]
+        let begin = [label, Array(first), ["01", "00", "00", "00"]].lazy
+            .compactMap { new.frame(ofTimecode: $0.joined(separator: ":"), dropFrame: drops) }.first
         var moved: [FilmPoint] = []
         for var point in points {
             guard let frame = new.frame(nearest: rate.seconds(atFrame: point.frame)), frame > (moved.last?.frame ?? -1) else { continue }
@@ -231,17 +234,13 @@ extension Project {
         guard let film, let at = tick(of: point) else { return nil }
         let map = tempoMap, meter = meterMap
         let target = film.rate.seconds(atFrame: point.frame)
-        func landed(_ other: FilmPoint) -> Tick? {
-            guard other.frame < point.frame, let tick = tick(of: other, map: map), tick > 0, meter.tick(ofBar: meter.bar(at: tick)) == tick,
-                  abs(map.seconds(at: tick) - film.rate.seconds(atFrame: other.frame)) < 1e-6 else { return nil }
-            return tick
-        }
+        let before = film.points.filter { $0.frame < point.frame }.compactMap { landedTick(of: $0, map: map, meter: meter) }
         let bar = meter.bar(at: at)
         let earlier = (bar: bar, tick: meter.tick(ofBar: bar)), later = (bar: bar + 1, tick: meter.tick(ofBar: bar + 1))
         for line in at - earlier.tick <= later.tick - at ? [earlier, later] : [later, earlier]
         where line.tick > 0 && line.tick <= MusicalTime.maximumTick {
             let change = tempoChanges.last { $0.tick < line.tick }
-            let from = Swift.max(change?.tick ?? 0, film.points.compactMap(landed).last { $0 < line.tick } ?? 0)
+            let from = Swift.max(change?.tick ?? 0, before.last { $0 < line.tick } ?? 0)
             let next = tempoChanges.first { $0.tick > from }
             let ramps = [next, change?.tick == from ? change : nil].contains { $0.map { $0.curve != TempoCurve.step } ?? false }
             if ramps { continue }
@@ -253,24 +252,54 @@ extension Project {
         return nil
     }
 
-    /// The commands that land a bar line on `point`, one undo step: the tempo, and every video part
-    /// and subtitle back to its moment of the clock.
-    public func landingCommands(for point: FilmPoint) -> [Command]? {
-        landing(of: point).map { keepingPicture($0.from == 0 ? .setTempo(bpm: $0.bpm) : .setTempoChange(at: $0.from, bpm: $0.bpm)) }
+    /// The bar line `point` stands on exactly, nil when it stands on none.
+    private func landedTick(of point: FilmPoint, map: TempoMap, meter: MeterMap) -> Tick? {
+        guard let film, let tick = tick(of: point, map: map), tick > 0, meter.tick(ofBar: meter.bar(at: tick)) == tick,
+              abs(map.seconds(at: tick) - film.rate.seconds(atFrame: point.frame)) < 1e-6 else { return nil }
+        return tick
     }
 
-    /// `change`, a new tempo, and with it the commands that hold video parts and subtitles on the
+    /// The commands that land a bar line on `point`, one undo step: the tempo, a tempo after it that
+    /// keeps a later point on the bar line it already stands on, and every video part and subtitle
+    /// back to its moment of the clock.
+    public func landingCommands(for point: FilmPoint) -> [Command]? {
+        landing(of: point).map { landing in
+            keepingPicture([landing.from == 0 ? .setTempo(bpm: landing.bpm) : .setTempoChange(at: landing.from, bpm: landing.bpm)]
+                + holdingLaterPoints(after: point, on: landing.tick))
+        }
+    }
+
+    /// The tempo from `line` on, where `point` lands, that brings the song back to its old clock by
+    /// the next tempo change or the next point on a bar line. Empty when no later point stands on
+    /// one, or no tempo of the app's range does it: then the later points move off their lines.
+    private func holdingLaterPoints(after point: FilmPoint, on line: Tick) -> [Command] {
+        let map = tempoMap, meter = meterMap
+        guard let film, let landed = film.points.lazy.filter({ $0.frame > point.frame })
+            .compactMap({ landedTick(of: $0, map: map, meter: meter) }).first(where: { $0 > line }) else { return [] }
+        let here = tempoChanges.last { $0.tick <= line }, next = tempoChanges.first { $0.tick > line }
+        guard ![here, next].contains(where: { $0.map { $0.curve != TempoCurve.step } ?? false }) else { return [] }
+        let back = Swift.min(landed, next?.tick ?? landed)
+        let seconds = map.seconds(at: back) - film.rate.seconds(atFrame: point.frame)
+        guard seconds > 0 else { return [] }
+        let bpm = 60 * Double(back - line) / Double(MusicalTime.ticksPerQuarter) / seconds
+        guard bpm.isFinite, Tempo.range.contains(bpm) else { return [] }
+        return [.setTempoChange(at: line, bpm: bpm)] + (next?.tick == back ? [] : [.setTempoChange(at: back, bpm: map.bpm(at: back))])
+    }
+
+    /// `changes`, new tempi, and with them the commands that hold video parts and subtitles on the
     /// clock they showed at. Parts that touched still touch. Notes, audio and automation follow the
     /// tempo as they always do.
-    public func keepingPicture(_ change: Command) -> [Command] {
+    public func keepingPicture(_ changes: [Command]) -> [Command] {
         var after = self
-        guard (try? change.apply(to: &after)) != nil else { return [change] }
+        for change in changes {
+            guard (try? change.apply(to: &after)) != nil else { return changes }
+        }
         let was = tempoMap, now = after.tempoMap
         func moved(_ tick: Tick) -> Tick {
             let position = now.position(atSeconds: was.seconds(at: tick)).rounded()
             return position.isFinite ? Swift.min(Swift.max(0, MusicalTime.integer(position)), MusicalTime.maximumTick) : tick
         }
-        var commands = [change]
+        var commands = changes
         for track in tracks where track.kind == .video {
             var previous: (stop: Tick, ends: Double, frame: Double)?
             for region in track.regions.sorted(by: { $0.start < $1.start }) {

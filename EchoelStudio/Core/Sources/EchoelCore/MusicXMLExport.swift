@@ -89,7 +89,7 @@ public enum MusicXMLExport {
         say(tracks.filter { $0.spatialObject.map { $0.position.distance != 1 } ?? false }.count,
             "The distance of one part is not written.", "The distance of % parts is not written.")
         if let end = score.bars.last?.end {
-            say(project.markers.filter { $0.tick >= end }.count, "One marker after the last note is not written.", "% markers after the last note are not written.")
+            say(project.allMarkers.filter { $0.tick >= end }.count, "One marker after the last note is not written.", "% markers after the last note are not written.")
         }
         if version == .v3, project.context.swing > 0 { lines.append("MusicXML 3.0 has no swing: the file plays straight.") }
         return lines
@@ -189,7 +189,7 @@ public enum MusicXMLExport {
             guard tick >= 0, tick < end else { return }
             result[Int(meter.bar(at: tick)), default: []].append(make(tick - meter.barStart(at: tick)))
         }
-        for marker in project.markers {
+        for marker in project.allMarkers {
             add(marker.tick) { offset in
                 XML("direction", [("placement", "above")], [XML("direction-type", [], [XML("rehearsal", text: marker.name)])] + at(offset))
             }
