@@ -46,12 +46,14 @@ public final class PitchTracker: @unchecked Sendable {
     private var summed = 0
     private var sinceAnalysis = 0
 
-    public init(sampleRate: Double) {
+    /// The limits stay as they are on the render thread; a reading of a file may look higher
+    /// (`NoteTranscriber`), where a whistle would otherwise read as a lower multiple of its period.
+    public init(sampleRate: Double, minimumHertz: Double = PitchTracker.minimumHertz, maximumHertz: Double = PitchTracker.maximumHertz) {
         self.sampleRate = sampleRate > 0 && sampleRate.isFinite ? sampleRate : 48_000
         factor = Swift.max(1, Int((self.sampleRate / 24_000).rounded()))
         rate = self.sampleRate / Double(factor)
-        tauMax = Int(rate / Self.minimumHertz)
-        tauMin = Swift.max(2, Int(rate / Self.maximumHertz))
+        tauMax = Int(rate / Swift.max(minimumHertz, 20))
+        tauMin = Swift.max(2, Int(rate / Swift.max(maximumHertz, 100)))
         window = 2 * tauMax
         hop = 128 * factor
         ring = .allocate(capacity: window)
@@ -140,9 +142,10 @@ public final class PitchTracker: @unchecked Sendable {
             }
             tau += 1
         }
-        guard estimate > 0 else { return 0 }
+        // Still falling at the longest lag: the pitch lies below what the window holds, not on its edge.
+        guard estimate > 0, estimate < tauMax else { return 0 }
         var refined = Double(estimate)
-        if estimate > tauMin, estimate < tauMax {
+        if estimate > tauMin {
             let before = difference[estimate - 1], at = difference[estimate], after = difference[estimate + 1]
             let curve = before + after - 2 * at
             if abs(curve) > 1e-12 { refined += 0.5 * (before - after) / curve }
