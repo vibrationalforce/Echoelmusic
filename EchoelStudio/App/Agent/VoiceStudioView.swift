@@ -16,6 +16,7 @@ struct VoiceStudioView: View {
     @Environment(RecordController.self) private var recording
     @Environment(StreamingController.self) private var streaming
     @Environment(DocumentController.self) private var documents
+    @Environment(JamSession.self) private var jam: JamSession?
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var session = VoiceSession()
@@ -353,16 +354,19 @@ struct VoiceStudioView: View {
     }
 
     private var live: some View {
-        Section("In the studio") {
-            Button(engine.isPlaying ? "Pause song" : "Play song", systemImage: engine.isPlaying ? "pause.fill" : "play.fill") {
+        let waits = PlayStopKey.waits(engine: engine, jam: jam)
+        return Section("In the studio") {
+            Button(engine.isPlaying ? "Pause song" : waits ? "Stop" : "Play song",
+                   systemImage: engine.isPlaying ? "pause.fill" : waits ? "stop.fill" : "play.fill") {
                 stopListening()
-                if engine.isPlaying {
+                if engine.isPlaying || PlayStopKey.waits(engine: engine, jam: jam) {
                     JamRegistry.shared.stoppedByHand(engine)
-                    engine.pause()
-                } else {
+                    if engine.isPlaying { engine.pause() }
+                } else if jam?.playOnTheNextBar() != true {
                     engine.play()
                 }
             }
+            .accessibilityValue(waits ? "Starts on the next bar" : "")
             .disabled(blocked || busy || engine.followsExternalClock || engine.timecodeRuns)
             Button("Undo" + (store.undoTitle.map { " · " + $0 } ?? "")) {
                 invalidate()
