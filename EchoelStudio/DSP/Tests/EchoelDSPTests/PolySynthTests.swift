@@ -623,4 +623,19 @@ final class PolySynthTests: XCTestCase {
             XCTAssertLessThanOrEqual(around, steady * 1.05, "\(engine): the change moves no faster than the tone")
         }
     }
+
+    /// A bend that comes with the strike is where the note starts, not where it slides to.
+    func testANoteStartsOnTheBendThatComesWithItsStrike() {
+        func first(bend: Float, key: UInt8) -> [Float] {
+            var synth = sineSynth()
+            synth.noteOn(pitch: key, velocity: 100, owner: 7)
+            if bend != 0 { synth.applyNoteExpression(.bend(semitones: bend), pitch: key, owner: 7) }
+            return render(&synth, frames: 960)
+        }
+        let crossings = { (samples: [Float]) in zip(samples, samples.dropFirst()).filter { $0 < 0 && $1 >= 0 }.count }
+        let bent = first(bend: 12, key: 60), played = first(bend: 0, key: 72)
+        XCTAssertGreaterThan(played.map(abs).max() ?? 0, 0.001)
+        XCTAssertEqual(crossings(bent), crossings(played))
+        XCTAssertNotEqual(crossings(bent), crossings(first(bend: 0, key: 60)))
+    }
 }

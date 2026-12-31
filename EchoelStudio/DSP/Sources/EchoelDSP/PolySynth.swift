@@ -103,6 +103,8 @@ public struct SynthVoice: Sendable {
     fileprivate var noteOwner: UInt64 = 0
     private var noteBend: Float = 1
     fileprivate var noteBendTarget: Float = 1
+    /// Nothing has sounded since the strike: a bend that comes now is where the note starts.
+    private var startsAtBend = false
     fileprivate var notePressureGain: Float = 1
     fileprivate var noteBrightnessOctaves: Float = 0
     private let noteBendPole: Float
@@ -266,6 +268,7 @@ public struct SynthVoice: Sendable {
         noteOwner = owner
         noteBend = 1
         noteBendTarget = 1
+        startsAtBend = true
         notePressureGain = 1
         noteBrightnessOctaves = 0
     }
@@ -346,6 +349,10 @@ public struct SynthVoice: Sendable {
                     isGliding = false
                 }
                 increment = exp2f(glideOctaves)
+            }
+            if startsAtBend {
+                noteBend = noteBendTarget
+                startsAtBend = false
             }
             if noteBend != noteBendTarget {
                 let next = noteBendTarget + (noteBend - noteBendTarget) * noteBendPole
