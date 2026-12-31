@@ -326,7 +326,7 @@ struct ConvertToMIDIView: View {
             var remarks: [String] = []
             let uncertain = heard.notes.filter(\.isUncertain).count
             if uncertain > 0 {
-                remarks.append("\(uncertain) \(uncertain == 1 ? "note is" : "notes are") marked Uncertain: more than one tone may have sounded there. Listen before you add \(uncertain == 1 ? "it" : "them").")
+                remarks.append("\(uncertain) \(uncertain == 1 ? "note is" : "notes are") marked Uncertain: more than one tone may have sounded there, or the pitch never came to rest. Listen before you add \(uncertain == 1 ? "it" : "them").")
             }
             if heard.voicedShare < 0.5 { remarks.append("Much of this region has no single clear pitch.") }
             if heard.tooShort > 0 {

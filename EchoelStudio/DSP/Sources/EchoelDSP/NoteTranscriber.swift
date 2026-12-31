@@ -70,8 +70,9 @@ public struct Transcription: Equatable, Sendable {
 /// vibrato leaves it again and again: pieces that swing to and fro are joined to one note, unless
 /// the pitch rests on two steps, which is a trill (`joiningVibrato`). A slide between two notes is
 /// time of those notes, not a hole and not a run (`sharingGlides`). Frames without a clear pitch (a consonant, a breath, a
-/// chord) are a gap: a short one is bridged, a longer one ends the note. Notes shorter than
-/// `minimumLength` are dropped. Pure arithmetic: the same samples always give the same notes.
+/// chord) are a gap: a short one is bridged, a longer one ends the note. A tone shorter than
+/// `minimumLength`, or one a faster line leaves less than that of, is dropped and counted. Pure
+/// arithmetic: the same samples always give the same notes.
 ///
 /// Offline only — it allocates. Polyphonic material is not separated; on a chord YIN finds one
 /// pitch at best, and `voicedShare` says how little of the recording had one.
@@ -107,9 +108,15 @@ public enum NoteTranscriber {
     /// How long half a swing lasts, in seconds: about 3.5 to 14 swings a second.
     static let vibratoHalf = 0.035...0.14
     /// The least share of its time a vibrato spends in the middle half of its way.
-    static let vibratoMiddle = 0.2
+    static let vibratoMiddle = 0.27
     /// A short piece whose pitch moves on by this many semitones is on its way, not a note.
     static let glideSemitones = 0.7
+    /// So is a piece up to this long, in seconds, that moves on without a rest at this many
+    /// semitones a second: a part of a long slide.
+    static let longestGlide = 0.5
+    static let glideSpeed = 3.0
+    /// A pitch that stays within this many semitones for `changeFrames` frames rests.
+    static let restSemitones = 0.35
     /// A fundamental this far below its strongest partial, in dB, is not in the recording.
     static let fundamentalFloor = -40.0
 
@@ -259,7 +266,7 @@ public enum NoteTranscriber {
                 pitches[frame].map { TranscribedNote.PitchPoint(time: Swift.max(0, (Double(frame) + 0.5) * seconds - start),
                                                                 hertz: factor * 440 * Foundation.pow(2, ($0 - 69) / 12)) }
             }
-            let unclear = multiple == nil || Double(contour.count) < 0.5 * Double(piece.end - piece.start)
+            let unclear = piece.isMoving || multiple == nil || Double(contour.count) < 0.5 * Double(piece.end - piece.start)
             notes.append(TranscribedNote(start: start, length: end - start, hertz: hertz,
                                          velocity: velocity(forDecibels: piece.loudest), isUncertain: unclear, contour: contour))
         }
@@ -314,6 +321,16 @@ public enum NoteTranscriber {
                 let inner = (segments[index + 1].start..<segments[last - 1].end).compactMap { pitches[$0] }.sorted()
                 let low = inner[inner.count / 20], high = inner[inner.count - 1 - inner.count / 20]
                 let middle = inner.filter { Swift.abs($0 - (low + high) / 2) < (high - low) / 4 }.count
+                // A note held before or after the swinging one, away from its middle, stays a note.
+                func isApart(_ piece: Segment) -> Bool {
+                    rests(piece) && Swift.abs(piece.median - (low + high) / 2) > (high - low) / 4
+                }
+                if isApart(segments[index]) {
+                    result.append(segments[index])
+                    index += 1
+                    continue
+                }
+                if last - index > 2, isApart(segments[last]) { last -= 1 }
                 if Double(middle) >= vibratoMiddle * Double(inner.count) {
                     var whole = Segment(start: segments[index].start)
                     for frame in segments[index].start..<segments[last].end {
@@ -334,7 +351,7 @@ public enum NoteTranscriber {
         for segment in result {
             if let first = joined.last, first.end == segment.start,
                Double(first.end - first.start) * seconds <= 1.25 * vibratoHalf.upperBound,
-               segment.end - segment.start > 2 * (first.end - first.start),
+               segment.end - segment.start > 2 * (first.end - first.start), !rests(first),
                Swift.abs(first.median - segment.median) <= vibratoStep / 2 {
                 let edge = segment.frames.count / 20
                 if first.median >= segment.frames[edge] - 0.1, first.median <= segment.frames[segment.frames.count - 1 - edge] + 0.1 {
@@ -358,18 +375,38 @@ public enum NoteTranscriber {
         var waiting: [Segment] = []
         var tooShort = 0
         let rate = Double(edges.hop) / seconds
-        func isolated(_ piece: Segment) {
-            // A tone of its own, not a scrape: a pitch for at least 30 ms that rests.
-            if !glides(piece, seconds: seconds), Double(piece.frames.count) * seconds >= 0.02 { tooShort += 1 }
+        /// A tone of its own, not a scrape and not the way from one note to the next.
+        func isTone(_ piece: Segment, beside notes: [Segment] = []) -> Bool {
+            guard Double(piece.frames.count) * seconds >= 0.02 else { return false }
+            if notes.isEmpty { return !glides(piece, seconds: seconds) }
+            guard let still = piece.stillest(changeFrames), rests(still, in: piece, count: changeFrames) else { return false }
+            return notes.allSatisfy { Swift.abs($0.median - still.pitch) > changeSemitones }
         }
         func dropWaiting() {
             guard let first = waiting.first, let last = waiting.last else { return }
             if let note = kept.last, note.end == first.start {
+                tooShort += waiting.filter { isTone($0, beside: [note]) }.count
                 kept[kept.count - 1].end = last.end
+            } else if let note = settled(waiting) {
+                kept.append(note)
             } else {
-                waiting.forEach(isolated)
+                tooShort += waiting.filter { isTone($0) }.count
             }
             waiting.removeAll()
+        }
+        /// Pieces between two silences that no note beside them can take: one short note, at the
+        /// pitch it comes to rest on. Nil when they are too short, or several tones.
+        func settled(_ pieces: [Segment]) -> Segment? {
+            guard let first = pieces.first, let last = pieces.last, pieces.filter({ isTone($0) }).count <= 1,
+                  (edges.end(of: last) - edges.start(of: first)) / rate >= minimumLength - 0.000_5 else { return nil }
+            var whole = Segment(start: first.start)
+            for piece in pieces { for entry in piece.voiced { whole.add(entry.midi, frame: entry.frame, level: entry.level) } }
+            whole.end = last.end
+            guard whole.voiced.count >= minimumVoicedFrames, 2 * whole.voiced.count >= whole.end - whole.start,
+                  let still = whole.stillest(Swift.max(changeFrames, whole.voiced.count / 3)) else { return nil }
+            whole.rest = still.pitch
+            whole.isMoving = !rests(still, in: whole, count: Swift.max(changeFrames, whole.voiced.count / 3))
+            return whole
         }
         for piece in pieces {
             if let last = waiting.last, last.end != piece.start { dropWaiting() }
@@ -381,6 +418,7 @@ public enum NoteTranscriber {
             var note = piece
             if let first = waiting.first {
                 if let before = kept.last, before.end == first.start {
+                    tooShort += waiting.filter { isTone($0, beside: [before, note]) }.count
                     let middle = (before.median + note.median) / 2, rises = note.median > before.median
                     let border = (first.start..<note.start).first { frame in
                         pitches[frame].map { rises ? $0 >= middle : $0 <= middle } ?? false
@@ -388,6 +426,7 @@ public enum NoteTranscriber {
                     kept[kept.count - 1].end = border
                     note.start = border
                 } else {
+                    tooShort += waiting.filter { isTone($0, beside: [note]) }.count
                     note.start = first.start
                 }
                 waiting.removeAll()
@@ -398,19 +437,45 @@ public enum NoteTranscriber {
         return (kept, tooShort)
     }
 
-    /// Whether a short piece only passes through: its pitch moves on by `glideSemitones` from end to end.
+    /// Whether a piece only passes through: its pitch moves on by `glideSemitones` from end to end,
+    /// and in a longer one both halves move the same way as fast as the whole.
     private static func glides(_ piece: Segment, seconds: Double) -> Bool {
-        let count = Double(piece.voiced.count)
-        guard count >= 3, Double(piece.end - piece.start) * seconds <= vibratoHalf.upperBound else { return false }
-        let middleFrame = piece.voiced.reduce(0) { $0 + Double($1.frame) } / count
-        let middlePitch = piece.voiced.reduce(0) { $0 + $1.midi } / count
+        let length = Double(piece.end - piece.start) * seconds
+        guard piece.voiced.count >= 3, length <= longestGlide else { return false }
+        let whole = slope(piece.voiced[...])
+        guard Swift.abs(whole) * Double(piece.voiced.count) >= glideSemitones else { return false }
+        if length <= vibratoHalf.upperBound { return true }
+        let half = piece.voiced.count / 2
+        return Swift.abs(whole) / seconds >= glideSpeed
+            && [slope(piece.voiced[..<half]), slope(piece.voiced[half...])].allSatisfy { $0 * whole > 0 && Swift.abs($0) >= Swift.abs(whole) / 2 }
+    }
+
+    /// Whether the stillest `count` readings of a piece are a rest, not a stretch of its slide.
+    private static func rests(_ still: (pitch: Double, range: Double), in piece: Segment, count: Int) -> Bool {
+        guard still.range <= restSemitones else { return false }
+        let way = Swift.abs(slope(piece.voiced[...]))
+        return way * Double(piece.voiced.count) < glideSemitones || still.range < way * Double(count - 1) / 2
+    }
+
+    /// Semitones a frame, the straight line closest to the readings.
+    private static func slope(_ voiced: ArraySlice<(frame: Int, midi: Double, level: Double)>) -> Double {
+        let count = Double(voiced.count)
+        guard count >= 2 else { return 0 }
+        let middleFrame = voiced.reduce(0) { $0 + Double($1.frame) } / count
+        let middlePitch = voiced.reduce(0) { $0 + $1.midi } / count
         var across = 0.0, along = 0.0
-        for entry in piece.voiced {
+        for entry in voiced {
             let frame = Double(entry.frame) - middleFrame
             across += frame * (entry.midi - middlePitch)
             along += frame * frame
         }
-        return along > 0 && Swift.abs(across / along) * count >= glideSemitones
+        return along > 0 ? across / along : 0
+    }
+
+    /// Whether the middle half of the readings lies on one pitch: a note, not half a swing.
+    private static func rests(_ piece: Segment) -> Bool {
+        let count = piece.frames.count
+        return count >= changeFrames && piece.frames[count * 3 / 4] - piece.frames[count / 4] < 0.1
     }
 
     /// What sounds in the middle of the note, as a multiple of the `hertz` read: 1 when the
@@ -449,6 +514,10 @@ public enum NoteTranscriber {
         var loudest = -200.0
         /// Pitches with the frame each came from, for a split.
         var voiced: [(frame: Int, midi: Double, level: Double)] = []
+        /// The pitch a short note comes to rest on, in place of its median.
+        var rest: Double?
+        /// Its pitch never rests.
+        var isMoving = false
 
         init(start: Int) {
             self.start = start
@@ -464,7 +533,17 @@ public enum NoteTranscriber {
             end = Swift.max(end, frame + 1)
         }
 
+        /// The `count` readings in a row that move least: their middle pitch and how far they move.
+        func stillest(_ count: Int) -> (pitch: Double, range: Double)? {
+            guard count > 0, voiced.count >= count else { return nil }
+            return (0...(voiced.count - count)).map { first -> (pitch: Double, range: Double) in
+                let window = voiced[first..<(first + count)].map(\.midi).sorted()
+                return (window[count / 2], window[count - 1] - window[0])
+            }.min { $0.range < $1.range }
+        }
+
         var median: Double {
+            if let rest { return rest }
             guard !frames.isEmpty else { return 0 }
             let middle = frames.count / 2
             return frames.count % 2 == 1 ? frames[middle] : (frames[middle - 1] + frames[middle]) / 2

@@ -161,6 +161,59 @@ final class NoteTranscriberTests: XCTestCase {
         XCTAssertEqual(try heard(line(0.8) { 60 + Double(Int($0 / 0.1)) }).notes.map(midi), Array(60...67))
     }
 
+    func testShortNotesSungFromBelowAreKept() throws {
+        let melody = [60.0, 62, 64, 65].map { pitch in
+            line(0.13) { pitch - Swift.max(0, 1 - $0 / 0.05) } + silence(0.12)
+        }.reduce([], +)
+        let result = try heard(melody)
+        XCTAssertEqual(result.notes.map(midi), [60, 62, 64, 65])
+        for (index, note) in result.notes.enumerated() {
+            XCTAssertEqual(note.start, 0.1 + 0.25 * Double(index), accuracy: 0.015)
+            XCTAssertEqual(note.length, 0.13, accuracy: 0.02)
+        }
+        let rising = try heard(line(0.12) { 60 + $0 / 0.12 })
+        XCTAssertEqual(rising.notes.count, 1)
+        XCTAssertEqual(rising.notes.first?.isUncertain, true, "its pitch never rests")
+    }
+
+    /// What is too short to be a note beside another one is counted too, a slide is not.
+    func testANoteLostInsideALineIsCounted() throws {
+        let end = try heard(line(0.45) { $0 < 0.4 ? 60 : 64 })
+        XCTAssertEqual(end.notes.map(midi), [60])
+        XCTAssertEqual(end.tooShort, 1)
+        let between = try heard(line(0.85) { $0 < 0.4 ? 60 : $0 < 0.445 ? 65 : 62 })
+        XCTAssertEqual(between.notes.map(midi), [60, 62])
+        XCTAssertEqual(between.tooShort, 1)
+        let run = [60.0, 62, 64, 65, 67, 65, 64, 62]
+        let fast = try heard(line(0.5) { run[Swift.min(Int($0 / 0.0625), 7)] })
+        XCTAssertGreaterThanOrEqual(fast.notes.count + fast.tooShort, 7, "\(fast.notes.map(midi)), \(fast.tooShort) counted")
+        for wide in [try heard(line(1.5) { 69 + Foundation.sin(2 * Double.pi * 5.5 * $0) }), try heard(line(0.8) { 60 - 3 * Swift.max(0, 1 - $0 / 0.2) })] {
+            XCTAssertEqual(wide.tooShort, 0)
+        }
+    }
+
+    func testASemitoneSungToAndFroIsNotAVibrato() throws {
+        let slow = try heard(line(1) { time in
+            let step = Int(time / 0.125), into = time - Double(step) * 0.125
+            let now = 60.0 + Double(step % 2), before = step == 0 ? 60 : 60.0 + Double((step - 1) % 2)
+            return before + (now - before) * Swift.min(1, into / 0.06)
+        })
+        XCTAssertEqual(slow.notes.map(midi), [60, 61, 60, 61, 60, 61, 60, 61])
+        let pickup = try heard(line(1) { $0 < 0.15 ? 60 : 61 + 0.6 * Foundation.sin(2 * Double.pi * 5.5 * ($0 - 0.15)) })
+        XCTAssertEqual(pickup.notes.map(midi), [60, 61])
+    }
+
+    func testALongSlideIsNoRunOfNotes() throws {
+        for slide in [0.6, 0.8, 1.2, 2] {
+            let result = try heard(line(0.8 + slide) { 60 + 7 * Swift.min(Swift.max(($0 - 0.4) / slide, 0), 1) })
+            XCTAssertEqual(result.notes.map(midi), [60, 67], "\(slide) s")
+        }
+        let sinking = try heard(line(2) { 64 - 0.5 * $0 })
+        XCTAssertEqual(sinking.notes.count, 1, "a voice that sinks by a semitone in two seconds holds one note")
+        let scale = try heard(line(1.6) { 60 + Double(Int($0 / 0.2)) })
+        XCTAssertEqual(scale.notes.map(midi), Array(60...67))
+    }
+
     /// 50 and 59 ms are no note, 60, 61 and 80 ms are one, wherever they fall in the hops.
     func testTheShortestNoteIsSixtyMilliseconds() throws {
         for ramp in [0, 0.005] {
