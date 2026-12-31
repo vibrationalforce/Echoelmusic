@@ -3,11 +3,11 @@
   "audit_date": "2026-12-31",
   "source": {
     "commit": "acb2fb9bc21abaa2029485c94a1aae71ce22157e",
-    "feature_matrix_blob": "7690744d3b4c0074de521b697b72790ddb6d7afd",
+    "feature_matrix_blob": "8a4b2fe2998fa0d6febf654e803afb8bda1e257e",
     "auv3_plist_blob": "71a54dfef83b567f00532d0d1df958fa158745b5",
     "feature_snapshot": "2026-12-22"
   },
-  "note": "Recording, jam, plugin and film code moved by a few lines. No plug-in format changed.",
+  "note": "Audited against the internal candidate that also carries the written score, Echoel Acid, voice activation, the voxel look and the subtitle search.",
   "formats": [
     {
       "id": "AUv3",
