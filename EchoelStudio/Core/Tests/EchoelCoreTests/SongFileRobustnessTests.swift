@@ -127,6 +127,97 @@ final class SongFileRobustnessTests: XCTestCase {
         XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(project)), project)
     }
 
+    /// A recorded take that ends on the last tick a song can hold, its start one bar earlier
+    /// (VoiceOver's action, and the drag): the end stays, the song opens, undo and redo are exact.
+    @MainActor func testATakeAtTheLastTickGrowsAtItsStart() throws {
+        let end = MusicalTime.maximumTick, bar: Tick = 3_840
+        for sharedClip in [false, true] {
+            var project = Project(name: "End")
+            let lead = TrackID(), first = ClipID(), second = ClipID(), under = PlacementID(), take = PlacementID()
+            var commands: [Command] = [
+                .addTrack(id: lead, name: "Lead", kind: .instrument, index: nil),
+                .createClip(track: lead, id: first, name: "Take 1", length: bar),
+                .createClip(track: lead, id: second, name: "Take 2", length: bar),
+                .addNotes(second, [Note(pitch: 60, velocity: 90, start: 0, length: 240)]),
+                .placeClip(track: lead, id: under, clip: first, start: end - bar - 960),
+                .placeClip(track: lead, id: take, clip: second, start: end - bar),
+                .foldTake(track: lead, take: take.rawValue, group: TakeGroupID()),
+            ]
+            if sharedClip { commands.append(.placeClip(track: lead, id: PlacementID(), clip: second, start: 0)) }
+            for command in commands { try command.apply(to: &project) }
+            let track = try XCTUnwrap(project.track(lead))
+            let placement = try XCTUnwrap(track.placements.first { $0.id == take })
+            let edit = try XCTUnwrap(Arranging.trimmed(placement, edge: .start, byTicks: -bar, in: track, project: project, snap: .bar))
+            let store = ProjectStore(project: project)
+            try store.perform(edit, title: "Trim")
+            let after = store.project, lane = try XCTUnwrap(after.track(lead))
+            let moved = try XCTUnwrap(lane.placements.first { $0.id == take })
+            XCTAssertEqual(Arranging.end(of: moved, in: lane), end, "the right edge stays")
+            XCTAssertLessThan(moved.start, end - bar)
+            XCTAssertTrue(lane.takeGroups.flatMap(\.comp).allSatisfy { $0.end <= end })
+            XCTAssertNoThrow(try after.validate())
+            XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(after)), after, "the main document itself opens")
+            store.undo()
+            XCTAssertEqual(store.project, project)
+            store.redo()
+            XCTAssertEqual(store.project, after)
+        }
+    }
+
+    /// A take moved to a start no song has is refused, not a stopped app.
+    func testATakeMovedOutsideEveryNumberIsRefused() throws {
+        var project = try song()
+        let track = TrackID(), one = RegionID(), two = RegionID(), media = try XCTUnwrap(project.media.first)
+        try Command.addTrack(id: track, name: "Audio", kind: .audio, index: nil).apply(to: &project)
+        try Command.placeAudio(track: track, id: one, media: media.id, start: 0).apply(to: &project)
+        try Command.placeAudio(track: track, id: two, media: media.id, start: 1).apply(to: &project)
+        try Command.foldTake(track: track, take: two.rawValue, group: TakeGroupID()).apply(to: &project)
+        let before = project
+        for start in [Tick.max, Tick.min, -1, MusicalTime.maximumTick + 1] {
+            XCTAssertThrowsError(try Command.moveRegion(track: track, two, start: start).apply(to: &project))
+            XCTAssertEqual(project, before)
+        }
+    }
+
+    /// A comp holds 4,096 stretches. Joining a take that is not heard with a free part that is adds one:
+    /// at the limit that is refused before anything changes, one below it is done and opens again.
+    func testConsolidateNeverOverfillsAComp() throws {
+        for count in [TakeGroup.maximumSegments - 1, TakeGroup.maximumSegments] {
+            var project = Project(name: "Comp")
+            let track = TrackID(), a = RegionID(), b = RegionID(), c = RegionID()
+            let media = MediaFile(name: "A", path: "Media/a.wav", frameCount: 48_000 * 600, sampleRate: 48_000)
+            let other = MediaFile(name: "B", path: "Media/b.wav", frameCount: 48_000 * 600, sampleRate: 48_000)
+            let half = 48_000 * 300
+            for command: Command in [
+                .addTrack(id: track, name: "Audio", kind: .audio, index: nil), .addMedia(media), .addMedia(other),
+                .placeAudio(track: track, id: a, media: media.id, start: 0),
+                .trimRegion(track: track, a, offset: 0, length: half),
+                .placeAudio(track: track, id: b, media: other.id, start: 0),
+                .trimRegion(track: track, b, offset: 0, length: half),
+                .foldTake(track: track, take: b.rawValue, group: TakeGroupID()),
+            ] { try command.apply(to: &project) }
+            let t = try XCTUnwrap(project.trackIndex(track))
+            let seam = try XCTUnwrap(project.tracks[t].regions.first { $0.id == a }.flatMap { Arranging.end(of: $0, in: project) })
+            try Command.placeAudio(track: track, id: c, media: media.id, start: seam).apply(to: &project)
+            try Command.trimRegion(track: track, c, offset: half, length: 48_000).apply(to: &project)
+            project.tracks[t].takeGroups[0].comp = (0..<count).map {
+                CompSegment(start: Tick($0) * 100, end: Tick($0) * 100 + 50, take: b.rawValue)
+            }
+            XCTAssertNoThrow(try project.validate())
+            let before = project
+            let join = Command.consolidateRegions(track: track, [a, c])
+            if count < TakeGroup.maximumSegments {
+                try join.apply(to: &project)
+                XCTAssertEqual(project.tracks[t].takeGroups[0].comp.count, count + 1)
+            } else {
+                XCTAssertThrowsError(try join.apply(to: &project))
+                XCTAssertEqual(project, before)
+            }
+            XCTAssertNoThrow(try project.validate())
+            XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(project)), project)
+        }
+    }
+
     /// Not a song at all, or a song in the wrong shape: thrown, every one.
     func testMalformedJSONIsRefused() {
         let samples: [String] = [

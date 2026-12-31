@@ -444,6 +444,10 @@ extension Track {
             groups[i].comp.removeAll { ids.contains($0.take) }
         }
         groups.choose(kept, in: g, over: stretches)
+        // One stretch more than a comp may have, and the saved song does not open.
+        guard groups.allSatisfy({ $0.comp.count <= TakeGroup.maximumSegments }) else {
+            throw Project.invalid("takes", "the take folder already has \(TakeGroup.maximumSegments) stretches. Unfold the takes first.")
+        }
         return groups.filter { !$0.takes.isEmpty }
     }
 }
@@ -584,7 +588,8 @@ extension Project {
             return one(id.rawValue, on: track)
         case let .moveRegion(track, id, start):
             // In ticks it lasts longer where the song is faster. Its choice moves along (`moveComp`).
-            guard let t = trackIndex(track), let span = one(id.rawValue, on: track)?.spans[t]?[id.rawValue] else { return nil }
+            guard (0...MusicalTime.maximumTick).contains(start),
+                  let t = trackIndex(track), let span = one(id.rawValue, on: track)?.spans[t]?[id.rawValue] else { return nil }
             return TakeEdges(spans: [t: [id.rawValue: start..<(start + (span.upperBound - span.lowerBound))]], byTempo: true)
         default:
             return nil
