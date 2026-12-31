@@ -3461,7 +3461,8 @@ final class DocumentController {
                 return (baked.frameCount, baked.right == nil ? 1 : 2, played)
             }
         }.value
-        guard song == songsOpened, case .success(let baked) = result else {
+        // Stopped while the finished sound was written: Stop says nothing changes, so nothing does.
+        guard song == songsOpened, !cancellation.isCancelled, case .success(let baked) = result else {
             try? FileManager.default.removeItem(at: url)
             takeAbandoned(target)
             if song == songsOpened, case .failure(let error) = result, !(error is CancellationError) {
