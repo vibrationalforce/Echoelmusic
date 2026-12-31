@@ -114,7 +114,13 @@ public enum AudioToMIDI {
         return Swift.min(Swift.max(Int(value.rounded()), Note.pitchRange.lowerBound), Note.pitchRange.upperBound)
     }
 
-    /// The clip for `heard` in `region` of `project`: its notes, in ticks from the region's start,
+    /// The tick the clip stands on. Swing moves a clip's notes, not the audio: a region that starts
+    /// off an eighth line starts on an earlier written one, and the clip with it.
+    static func origin(of region: AudioRegion, in project: Project) -> Tick {
+        Swift.max(0, MusicalTime.integer(Swing(project.context.swing).written(at: Double(region.start)).rounded(.down)))
+    }
+
+    /// The clip for `heard` in `region` of `project`: its notes, in ticks from `origin(of:in:)`,
     /// and its length — the region's span on the timeline. Notes outside the region, without a
     /// pitch or with a non-finite number are dropped; each note ends where the next begins at the
     /// latest, so the clip stays one voice. Nil when the song no longer has the region's file.
@@ -129,14 +135,14 @@ public enum AudioToMIDI {
         guard let file = project.mediaFile(region.media), file.sampleRate > 0, file.sampleRate.isFinite,
               let endPosition = project.position(of: region, atFileFrames: Double(region.length)),
               endPosition.isFinite else { return nil }
-        let regionEnd = MusicalTime.integer(endPosition.rounded())
-        let length = Swift.max(1, regionEnd - region.start)
         let meter = project.meterMap, tempo = project.tempoMap
         let swing = Swing(project.context.swing)
+        let origin = origin(of: region, in: project)
+        let length = Swift.max(1, MusicalTime.integer(swing.written(at: endPosition).rounded()) - origin)
         func tick(_ seconds: Double) -> Tick? {
             guard let position = project.position(of: region, atFileFrames: seconds * file.sampleRate),
                   position.isFinite else { return nil }
-            return MusicalTime.integer(swing.written(at: position).rounded()) - region.start
+            return MusicalTime.integer(swing.written(at: position).rounded()) - origin
         }
         /// How much higher the region sounds than its file, `seconds` into it, as a factor.
         let transposed = Foundation.pow(2, region.playedTransposeCents / 1_200)
@@ -150,7 +156,7 @@ public enum AudioToMIDI {
         let cents = project.context.centsTable()
         func snapped(_ offset: Tick) -> Tick {
             guard options.snap != .off else { return offset }
-            return options.snap.nearest(region.start + offset, meter: meter) - region.start
+            return options.snap.nearest(origin + offset, meter: meter) - origin
         }
         let regionSeconds = Double(region.length) / file.sampleRate
         var notes: [Made] = []
@@ -166,7 +172,7 @@ public enum AudioToMIDI {
             var stop = snapped(to)
             if stop <= start {
                 // A note shorter than the grid keeps one step of it.
-                let step = options.snap.step(at: region.start + start, meter: meter) ?? 0
+                let step = options.snap.step(at: origin + start, meter: meter) ?? 0
                 stop = start + Swift.max(1, step, to - from)
             }
             start = Swift.min(Swift.max(0, start), length - 1)
@@ -222,22 +228,24 @@ public enum AudioToMIDI {
         var track = Track(name: "Preview", kind: .instrument)
         track.clips = [Clip(id: clipID, name: "Preview", length: Swift.max(1, last.start + last.length - lead), notes: notes)]
         track.placements = [Placement(clip: clipID, start: 0)]
-        guard let song = VoiceCue.isolated([track], from: project, start: region.start + lead) else { return nil }
-        return (song, region.start + lead)
+        let start = origin(of: region, in: project) + lead
+        guard let song = VoiceCue.isolated([track], from: project, start: start) else { return nil }
+        return (song, start)
     }
 
     /// Whether a clip already plays on `track` where the region's clip would go: both would sound.
     public static func overlaps(_ track: TrackID, region: AudioRegion, in project: Project) -> Bool {
         guard let target = project.track(track),
               let end = project.position(of: region, atFileFrames: Double(region.length)) else { return false }
+        let start = origin(of: region, in: project)
         return target.placements.contains { placement in
             guard let clip = target.clips.first(where: { $0.id == placement.clip }) else { return false }
-            return Double(placement.start) < end && placement.start + clip.length > region.start
+            return Double(placement.start) < end && placement.start + clip.length > start
         }
     }
 
     /// The commands of Convert to MIDI: the new track if one is asked for, the clip named after
-    /// the file, its notes and its placement at the region's start. Nil when nothing was heard, the
+    /// the file, its notes and its placement where the region starts. Nil when nothing was heard, the
     /// region or its file is gone, or the destination is not an instrument track. Perform them as
     /// one step with `title`.
     public static func commands(heard: [HeardNote], region regionID: RegionID, on trackID: TrackID,
@@ -266,7 +274,7 @@ public enum AudioToMIDI {
         }
         commands.append(.createClip(track: target, id: clipID, name: name, length: made.length))
         commands.append(.addNotes(clipID, made.notes))
-        commands.append(.placeClip(track: target, id: placement, clip: clipID, start: region.start))
+        commands.append(.placeClip(track: target, id: placement, clip: clipID, start: origin(of: region, in: project)))
         return commands
     }
 }

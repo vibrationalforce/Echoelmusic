@@ -202,6 +202,25 @@ final class AudioToMIDITests: XCTestCase {
         XCTAssertEqual(try made(sung, project, track, id).first?.start, 240)
     }
 
+    /// Recorded from a sixteenth on, the clip starts where that sixteenth is written.
+    func testARegionOffTheEighthsKeepsItsFirstNotesWithSwing() throws {
+        for (start, amount) in [(Tick(240), 1.0), (240, 0.4), (3_000, 1), (300, 0.7), (240, 0)] {
+            var (project, track, id) = try song()
+            project.context.swing = amount
+            let index = try XCTUnwrap(project.trackIndex(track))
+            project.tracks[index].regions[0].start = start
+            for later: Tick in [0, 40, 80, 240, 700] {
+                let heard = [HeardNote(start: Double(later) / 1_920, length: 0.25, hertz: 440, velocity: 90)]
+                let commands = try XCTUnwrap(AudioToMIDI.commands(heard: heard, region: id, on: track, in: project, destination: .newTrack(TrackID())))
+                var song = project
+                for command in commands { try command.apply(to: &song) }
+                let new = try XCTUnwrap(song.tracks.first { $0.kind == .instrument && !$0.placements.isEmpty })
+                let written = new.placements[0].start + new.clips[0].notes[0].start
+                XCTAssertEqual(Swing(amount).position(of: written), Double(start + later), accuracy: 1, "\(later) after \(start), swing \(amount)")
+            }
+        }
+    }
+
     func testThePitchCurveIsKeptWhenAsked() throws {
         var (project, track, id) = try song()
         let curve = (0..<90).map { step -> HeardNote.Point in
