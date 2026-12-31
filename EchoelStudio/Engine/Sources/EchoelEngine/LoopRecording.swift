@@ -170,14 +170,18 @@ public enum LoopRecording {
     /// plus input. Without a wrap it is one region, placed as every take is (`RecordingPlacement`).
     /// With wraps, file frame `wrap − startPlayed + latency` was heard on the loop's start, so each
     /// pass is the stretch of the file between two of them: the first from where the take began,
-    /// each later one on the loop's start. A pass shorter than a quarter bar is dropped.
+    /// each later one on the loop's start. A pass shorter than a quarter bar is dropped, but never
+    /// the whole take: where every pass is that short, all of them stay, each where it was played.
     public static func audioPasses(frameCount: Int, startSample: Int64, startPlayed: Int64, latency: Int64,
                                    wraps: [Int64], loop: Range<Tick>?, time: TimeConversion,
                                    meter: MeterMap) -> [AudioPass] {
         let placement = RecordingPlacement.place(startSample: startSample, latency: latency, time: time)
         let later = wraps.filter { $0 > startPlayed }.sorted()
         guard let loop, recordsPasses(over: loop, meter: meter), !later.isEmpty else {
-            guard frameCount > placement.offset else { return [] }
+            guard frameCount > placement.offset else {
+                // Over within the latency: all of it was heard before the song's first sample.
+                return frameCount > 0 ? [AudioPass(start: placement.start, offset: 0, length: frameCount)] : []
+            }
             return [AudioPass(start: placement.start, offset: placement.offset, length: frameCount - placement.offset)]
         }
         let passes = Passes(loop: loop, wraps: later, time: time)
@@ -186,13 +190,15 @@ public enum LoopRecording {
         let cuts = later.map { (wrap: Int64) -> Int in
             Int(Swift.min(Swift.max(0, wrap - startPlayed + lag), Int64(frameCount)))
         }
-        var result: [AudioPass] = []
+        var result: [AudioPass] = [], short: [AudioPass] = []
         func keep(start: Tick, from first: Int, to last: Int, longest: Int64) {
             let length = Int(Swift.min(Int64(last - first), Swift.max(0, longest)))
             guard length > 0 else { return }
             let end = time.tick(atSample: time.sample(at: start) + Int64(length))
-            guard !isTooShort(start..<Swift.max(start, end), meter: meter) else { return }
-            result.append(AudioPass(start: start, offset: first, length: length))
+            // Less than one tick is no region a take folder can hold.
+            guard end > start else { return }
+            let pass = AudioPass(start: start, offset: first, length: length)
+            if isTooShort(start..<end, meter: meter) { short.append(pass) } else { result.append(pass) }
         }
         if let cut = cuts.first, cut > placement.offset {
             keep(start: placement.start, from: placement.offset, to: cut,
@@ -202,7 +208,9 @@ public enum LoopRecording {
             let next = i + 1 < cuts.count ? cuts[i + 1] : frameCount
             keep(start: loop.lowerBound, from: cut, to: next, longest: loopLength)
         }
-        return result
+        if result.isEmpty { result = short }
+        guard result.isEmpty, frameCount > 0 else { return result }
+        return [AudioPass(start: placement.start, offset: 0, length: frameCount)]
     }
 
     /// One Store transaction for files recorded on the same input clock. Every pass is kept, at its
@@ -569,21 +577,24 @@ public enum LoopRecording {
             takes[0]?.allNotesOff(at: span.upperBound)
         }
         let first = locate(start)
-        var result: [MIDIPass] = []
+        // A pass too short to be one is dropped, but never every note of the take, which no file holds.
+        var result: [MIDIPass] = [], short: [MIDIPass] = []
         for pass in takes.keys.sorted() {
             guard let take = takes[pass] else { continue }
             let stop: Tick
+            var isShort = false
             if !looped {
                 stop = last.tick
             } else {
                 let from = pass == 0 ? first.tick : span.lowerBound
                 stop = pass >= last.pass ? last.tick : span.upperBound
-                guard !isTooShort(from..<Swift.max(from, stop), meter: meter) else { continue }
+                isShort = isTooShort(from..<Swift.max(from, stop), meter: meter)
             }
             guard let clip = take.clip(endingAt: stop, meter: meter) else { continue }
-            result.append(MIDIPass(start: clip.start, length: clip.length, notes: clip.notes, controls: clip.controls))
+            let kept = MIDIPass(start: clip.start, length: clip.length, notes: clip.notes, controls: clip.controls)
+            if isShort { short.append(kept) } else { result.append(kept) }
         }
-        return result
+        return result.isEmpty ? short : result
     }
 
     /// The commands that put `passes` on `track` as clips named "Take n", n from `firstNumber`,

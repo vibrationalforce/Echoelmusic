@@ -254,6 +254,77 @@ final class LoopRecordingTests: XCTestCase {
         XCTAssertEqual(kept.map(\.length), [384_000, 384_000, 30_000], "past a quarter bar it stays")
     }
 
+    /// A quarter bar over the loop's end, an eighth on either side: each part alone is too short for a
+    /// pass, and the take came back as nothing, so its file was deleted. Every frame stays in the song.
+    func testATakeWhoseEveryPassIsShortStaysWhole() async throws {
+        let four: Range<Tick> = 0..<15_360, end: Int64 = 384_000
+        for (before, after) in [(12_000, 12_000), (23_999, 23_999), (12_000, 1), (100, 23_999)] {
+            for latency in [Int64(0), 480] {
+                let frames = before + after
+                let passes = LoopRecording.audioPasses(frameCount: frames, startSample: end - Int64(before) + latency,
+                                                       startPlayed: end - Int64(before) + latency, latency: latency,
+                                                       wraps: [end], loop: four, time: time, meter: meter)
+                let kept = passes.map(\.length).reduce(0, +)
+                XCTAssertGreaterThanOrEqual(kept, frames - 24, "\(before) + \(after), latency \(latency): under one tick at most")
+                XCTAssertLessThan(passes.first?.offset ?? frames, 25, "the start goes to a tick, as in every take")
+                XCTAssertEqual(passes.last.map { $0.offset + $0.length }, passes.isEmpty ? nil : (after > 24 ? frames : before))
+            }
+        }
+        let (project, track, media) = try audioSong(frameCount: 24_000)
+        var start = project
+        start.media.removeAll()
+        let empty = start
+        let passes = LoopRecording.audioPasses(frameCount: 24_000, startSample: end - 12_000, startPlayed: end - 12_000,
+                                               latency: 0, wraps: [end], loop: four, time: time, meter: meter)
+        XCTAssertEqual(passes.map(\.start), [14_880, 0], "each part where it was played")
+        let commands = [Command.addMedia(media)] + LoopRecording.audioCommands(passes, media: media, track: track)
+        try await MainActor.run {
+            let store = ProjectStore(project: empty)
+            try store.perform(commands, title: "Loop Record")
+            let recorded = store.project
+            XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(recorded)), recorded, "opened again")
+            store.undo()
+            XCTAssertEqual(store.project, empty)
+            store.redo()
+            XCTAssertEqual(store.project, recorded)
+        }
+    }
+
+    /// At the exact limit a part is a pass as before, and the short one beside it stays out.
+    func testAtTheShortestPassTheOldRuleHolds() {
+        let end: Int64 = 384_000
+        for (before, expected) in [(24_000, [24_000]), (24_025, [24_025])] {
+            let passes = LoopRecording.audioPasses(frameCount: before + 1_000, startSample: end - Int64(before),
+                                                   startPlayed: end - Int64(before), latency: 0, wraps: [end],
+                                                   loop: 0..<15_360, time: time, meter: meter)
+            XCTAssertEqual(passes.map(\.length), expected)
+        }
+    }
+
+    /// Stopped within the latency of the first beat: every frame was heard before the song began.
+    func testATakeShorterThanTheLatencyIsKept() {
+        for frames in [1_000, 9_600] {
+            let passes = LoopRecording.audioPasses(frameCount: frames, startSample: 0, startPlayed: 0, latency: 9_600,
+                                                   wraps: [], loop: nil, time: time, meter: meter)
+            XCTAssertEqual(passes, [LoopRecording.AudioPass(start: 0, offset: 0, length: frames)])
+        }
+        XCTAssertEqual(LoopRecording.audioPasses(frameCount: 0, startSample: 0, startPlayed: 0, latency: 0, wraps: [],
+                                                 loop: nil, time: time, meter: meter), [], "nothing recorded is no take")
+    }
+
+    /// The same take played on keys: a note on either side of the loop's end, in no file at all.
+    func testMIDINotesOfAShortTakeOverTheLoopEndStay() {
+        let end: Int64 = 384_000
+        func moment(_ played: Int64) -> LoopRecording.Moment {
+            LoopRecording.Moment(sample: played < end ? played : played - end, played: played)
+        }
+        let events = [(end - 10_000, UInt8(0x90), UInt8(60)), (end - 4_000, 0x80, 60), (end + 2_000, 0x90, 64), (end + 8_000, 0x80, 64)]
+            .map { LoopRecording.Event(moment: moment($0.0), status: $0.1, data1: $0.2, data2: 100) }
+        let passes = LoopRecording.midiPasses(events, from: moment(end - 12_000), to: moment(end + 12_000), wraps: [end],
+                                              loop: 0..<15_360, latency: 0, time: time, meter: meter)
+        XCTAssertEqual(passes.flatMap(\.notes).map(\.pitch).sorted(), [60, 64])
+    }
+
     func testATakeThatNeverWrappedIsOneRegionAsBefore() {
         let passes = LoopRecording.audioPasses(frameCount: 1_000, startSample: 24_000, startPlayed: 24_000, latency: 480,
                                                wraps: [], loop: loop, time: time, meter: meter)
