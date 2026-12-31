@@ -1766,7 +1766,8 @@ public final class EngineCore: @unchecked Sendable {
             switch event.kind {
             case .notePitchBend: break
             case .noteOn(let velocity): builtIn.liveNoteOn(pitch: event.pitch, velocity: velocity, owner: Self.sequenceNoteOwner)
-            case .noteOff: builtIn.receive(status: 0x80, event.pitch, 0)
+            case .noteOff:
+                builtIn.sequencedNoteOff(pitch: event.pitch, continuesIntoOverlap: event.continuesIntoOverlap)
             case let .pitchBend(value):
                 if lane.device == .synth { soundingNotes.synthBend(lane.slot, source: nil) }
                 builtIn.receive(status: 0xE0, UInt8(value & 0x7F), UInt8(value >> 7 & 0x7F))

@@ -144,6 +144,9 @@ public struct PlaybackPlan: Equatable, Sendable {
         /// swing finer than one tick, so a swung note lands on its own sample rather than on the
         /// nearest tick (`TimeConversion.sample(at:nudge:)`). Zero without swing.
         public var nudge: Double = 0
+        /// Only on the off paired with an overlapping note-on at the same tick and pitch.
+        /// Keep both messages for MIDI, recording, note chasing and every other instrument.
+        public internal(set) var continuesIntoOverlap = false
     }
 
     /// Everything `init(compiling:)` reads, and nothing else: the tempo map and each instrument
@@ -231,6 +234,7 @@ public struct PlaybackPlan: Equatable, Sendable {
         /// Where the placement playing this note ends: a latched arpeggio holds its keys no further.
         var limit: Tick = .max
         var bends: [Note.PitchBend]?
+        var continuesIntoOverlap = false
     }
 
     /// Every note of every placement in song time. A note is cut at its clip's end, as in
@@ -373,7 +377,9 @@ public struct PlaybackPlan: Equatable, Sendable {
             }
             for (i, var interval) in sorted.enumerated() {
                 if i + 1 < sorted.count {
-                    interval.end = Swift.min(interval.end, sorted[i + 1].start)
+                    let next = sorted[i + 1].start
+                    interval.continuesIntoOverlap = interval.end > next
+                    interval.end = Swift.min(interval.end, next)
                 }
                 if interval.end > interval.start {
                     result.append(interval)
@@ -395,7 +401,9 @@ public struct PlaybackPlan: Equatable, Sendable {
                                             kind: .notePitchBend(point.value, range: UInt8(clamping: point.range ?? 0))))
                 }
             }
-            events.append(NoteEvent(tick: interval.end, pitch: UInt8(interval.pitch), kind: .noteOff))
+            var off = NoteEvent(tick: interval.end, pitch: UInt8(interval.pitch), kind: .noteOff)
+            off.continuesIntoOverlap = interval.continuesIntoOverlap
+            events.append(off)
         }
         for control in controls {
             events.append(NoteEvent(tick: control.tick, pitch: 0, kind: control.kind))

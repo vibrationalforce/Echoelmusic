@@ -366,6 +366,7 @@ public enum LearnGuide {
             paragraphs: [
                 "Tap an instrument track, then “Sound” at the top of the editor. “Instrument” chooses “Synth”, “Drums” or “Sampler”; “Audio Unit Instrument” plays an installed instrument from another maker.",
                 "On the synth, “Engine” picks how the voice is made. “Wavetable” plays a table of single cycles: “Built-in Shapes”, or “Wavetable from File…” cuts the cycles from an audio file of your own, and “Song Files” reuses one the song already holds. “Character” moves through the table.",
+                "Choose Echoel Acid in Bass. Turn “Character” for more drive. Overlap notes for a slide, or repeat a held pitch to keep the envelopes running. Velocity 100 and above adds a filter sweep. Leave a gap for a fresh attack.",
                 "“Texture” builds a tone from a row of cells that changes as it plays: “Rule” sets how the row evolves, “Density” how many partials sound, “Evolve Rate” how fast it changes and “Seed” the row each note starts from.",
                 "In Sampler, choose “Import Audio File…” and pick a sound. Tap Play to listen, “Use Sample” to play it across the keyboard, or “Cancel” to keep your current sound.",
             ],
