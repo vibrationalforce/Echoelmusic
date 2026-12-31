@@ -42,6 +42,8 @@ public final class EngineCore: @unchecked Sendable {
     private let nudgeRequest = Atomic<Int64>(0)
     /// Samples to jump by AS a seek (the sequencer's notes released, cues rebuilt), for a far-off phase.
     private let jumpRequest = Atomic<Int64>(0)
+    /// The newest snapshot handed over: the time a waiting seek is counted in (`midiMoment`).
+    private let publishedGeneration = Atomic<UInt64>(0)
     /// The song loop as start << 32 | end, in ticks; 0 while it is off. One word, so the render
     /// thread never reads a start from one range and an end from another.
     private let loopRange = Atomic<UInt64>(0)
@@ -682,6 +684,7 @@ public final class EngineCore: @unchecked Sendable {
         published.append(box)
         midiTimes?.record(box.snapshot)
         pending.store(Unmanaged.passUnretained(box).toOpaque(), ordering: .releasing)
+        publishedGeneration.store(box.snapshot.generation, ordering: .releasing)
         // A box older than the one the render thread acknowledged can no longer be reached:
         // the render thread only ever takes the newest pending one.
         let ack = acknowledged.load(ordering: .acquiring)
@@ -704,8 +707,21 @@ public final class EngineCore: @unchecked Sendable {
     }
 
     /// MIDI and main threads. During a snapshot swap the pre-remap sample still belongs to
-    /// the outgoing generation. Never read a snapshot reference or wait for the renderer.
+    /// the outgoing generation. Never read a snapshot reference or wait for the renderer. A seek
+    /// or jump the renderer has not reached yet counts already: a note after it belongs there.
     public var midiMoment: LoopRecording.Moment {
+        // Before the position: the render thread moves the playhead first and clears the request then.
+        let target = seekRequest.load(ordering: .acquiring)
+        if target >= 0 {
+            return .init(sample: target, played: playedFrames, generation: publishedGeneration.load(ordering: .acquiring))
+        }
+        let jump = jumpRequest.load(ordering: .acquiring)
+        var moment = renderedMoment
+        if jump != 0 { moment.sample = Swift.max(0, moment.sample + jump) }
+        return moment
+    }
+
+    private var renderedMoment: LoopRecording.Moment {
         for _ in 0..<3 {
             let generation = midiGeneration.load(ordering: .acquiring)
             let sample = position.load(ordering: .acquiring)
@@ -1277,9 +1293,11 @@ public final class EngineCore: @unchecked Sendable {
         // Where the song was heard last block, in this snapshot's time: a stop holds its automation
         // here, although Stop has already sent the playhead home.
         let heardAt = playhead
-        var seek = roomy ? seekRequest.exchange(-1, ordering: .acquiringAndReleasing) : -1
+        // Both stay readable until the playhead stands there (`midiMoment`).
+        let sought = roomy ? seekRequest.load(ordering: .acquiring) : -1
+        var seek = sought
         let located = seek >= 0
-        let jump = roomy ? jumpRequest.exchange(0, ordering: .relaxed) : 0
+        let jump = roomy ? jumpRequest.load(ordering: .acquiring) : 0
         if seek < 0, jump != 0 { seek = Swift.max(0, playhead + jump) }
         // A manual seek wins. A sample offset from a previous tempo map is stale.
         var wrapping = false
@@ -1301,7 +1319,10 @@ public final class EngineCore: @unchecked Sendable {
         wrapPending = false
         if seek >= 0 {
             playhead = seek
-            position.store(seek, ordering: .relaxed)
+            position.store(seek, ordering: .releasing)
+            // A newer seek that came meanwhile stays for the next block.
+            if located { _ = seekRequest.compareExchange(expected: sought, desired: -1, ordering: .acquiringAndReleasing) }
+            if jump != 0 { jumpRequest.subtract(jump, ordering: .acquiringAndReleasing) }
             if located, transportAsked, let snapshot = current?.snapshot { requeueLaunches(snapshot) }
             // While the song plays on, a key held live sounds through the move; at rest (a locate,
             // the second Stop, Stop to a cue) everything ends as before.

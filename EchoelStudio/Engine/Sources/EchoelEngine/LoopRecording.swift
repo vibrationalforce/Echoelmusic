@@ -503,7 +503,10 @@ public enum LoopRecording {
                     sample = moment.sample - Swift.max(0, latency)
                 }
             }
-            let tick = clock.tick(atSample: Swift.max(0, sample))
+            // A tick's sample rounds down, and so does the way back: the playhead on a bar line read as
+            // the tick before it, a bar too early for the clip.
+            var tick = clock.tick(atSample: Swift.max(0, sample))
+            if clock.sample(at: tick + 1) <= sample { tick += 1 }
             // Only what was heard before the first frame. A jam can move the playhead back later.
             let early = moment.played - Swift.max(0, latency) <= start.played
             return (heard.pass, early ? Swift.max(tick, rest ?? 0) : tick)

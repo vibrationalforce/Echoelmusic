@@ -467,6 +467,62 @@ final class LoopRecordingTests: XCTestCase {
         XCTAssertNil(core.endMIDITiming())
     }
 
+    /// The playhead is sent from bar 3 to bar 1 (or on to bar 5), and a key goes down before the next
+    /// buffer. The note was stamped where the song stood before, and ended as one tick.
+    func testANoteBeforeTheNextBufferBelongsWhereTheSongWasSent() throws {
+        for (target, tick) in [(Int64(0), Tick(0)), (384_000, 15_360)] {
+            for jumps in [false, true] {
+                for tempo in [120.0, 90] {
+                    let core = EngineCore(sampleRate: rate)
+                    var left = [Float](repeating: 0, count: 256), right = left
+                    func render(_ blocks: Int) { for _ in 0..<blocks { core.render(frameCount: 256, left: &left, right: &right) } }
+                    core.publish(snapshot(120, generation: 1))
+                    core.seek(toSample: 192_000)
+                    core.play()
+                    render(4)
+                    core.beginMIDITiming()
+                    let begin = core.midiMoment
+                    XCTAssertEqual(begin.sample, 193_024)
+                    var to = target
+                    if tempo != 120 {
+                        core.publish(snapshot(tempo, generation: 2))
+                        to = TimeConversion(bpm: tempo, sampleRate: rate).sample(at: tick)
+                    }
+                    if jumps, tempo == 120 { core.jump(bySamples: to - core.positionSample) } else { core.seek(toSample: to) }
+                    func event(_ status: UInt8) -> LoopRecording.Event { .init(moment: core.midiMoment, status: status, data1: 60, data2: 100) }
+                    let down = event(0x90)
+                    XCTAssertEqual(down.moment.sample, to)
+                    render(94)
+                    let up = event(0x80)
+                    XCTAssertEqual(up.moment.sample, to + 24_064)
+                    let passes = LoopRecording.midiPasses([down, up], from: begin, to: core.midiMoment, wraps: [], loop: nil,
+                                                          latency: 0, time: time, meter: meter, history: core.endMIDITiming())
+                    let clip = try XCTUnwrap(passes.first), note = try XCTUnwrap(clip.notes.first)
+                    XCTAssertEqual(clip.start + note.start, tick)
+                    XCTAssertGreaterThan(note.length, 700)
+                }
+            }
+        }
+    }
+
+    /// A seek sent while the render thread answers the one before is not lost.
+    func testTheNewestSeekWins() {
+        let core = EngineCore(sampleRate: rate)
+        var left = [Float](repeating: 0, count: 256), right = left
+        core.publish(snapshot(120, generation: 1))
+        core.seek(toSample: 96_000)
+        core.seek(toSample: 48_000)
+        core.render(frameCount: 256, left: &left, right: &right)
+        XCTAssertEqual(core.positionSample, 48_000)
+        core.render(frameCount: 256, left: &left, right: &right)
+        XCTAssertEqual(core.positionSample, 48_000, "answered once")
+        core.jump(bySamples: 100)
+        core.jump(bySamples: 20)
+        core.render(frameCount: 256, left: &left, right: &right)
+        core.render(frameCount: 256, left: &left, right: &right)
+        XCTAssertEqual(core.positionSample, 48_120)
+    }
+
     func testMIDIRecoveryAfterDeleteOrUndoIsOneUndoableEdit() async throws {
         let passes = LoopRecording.midiPasses([note(60, at: 0, sample: 0, on: true)],
             from: .init(sample: 0, played: 0), to: .init(sample: 24_000, played: 24_000),
