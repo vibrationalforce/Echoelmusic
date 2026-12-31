@@ -13,7 +13,7 @@ function studioTogether({ui,audio,enableAudio,link}) {
   const tempo = () => Number(ui("tempo").value);
   const validTempo = n => Number.isInteger(n) && n>=40 && n<=240;
   let state = JamScore.empty(), peer = null, mode = "closed", version = 0;
-  let bouncing = false, playing = false, timer, last = -1, rejoin = false, localAnchor, request = 0;
+  let bouncing = false, playing = false, timer, last = -1, begins = 0, rejoin = false, localAnchor, request = 0;
   const voices = new Set(), steps = [];
   const signature = t => JamScore.conflicts(state).some(i => Math.floor(i/64)===t) ? null :
     JSON.stringify([tempo(),JamScore.lane(state,t)]);
@@ -79,12 +79,13 @@ function studioTogether({ui,audio,enableAudio,link}) {
       // stays silent until the new count has caught up. Nothing of the old count sounds on: a chosen
       // sound goes on at its own place in the new count, not only with the next round.
       const moved = Math.round((localAnchor-clock.anchor)/stepMs);
-      if (moved) { last += moved; stopVoices(); rejoin = true; }
+      if (moved) { last += moved; begins += moved; stopVoices(); rejoin = true; }
       localAnchor = clock.anchor;
     }
     const relative = (now-localAnchor)/stepMs;
     const current = Math.floor(relative);
-    for (let i=0;i<16;i++) steps[i].classList.toggle("playing",current>=0 && current%64===(start()%64)+i);
+    // While the loop waits for bar 1 nothing sounds, so no step reads as playing.
+    for (let i=0;i<16;i++) steps[i].classList.toggle("playing",current>=Math.max(0,begins) && current%64===(start()%64)+i);
     // Never replay an old tick when the browser wakes or the offset changes.
     const first = Math.max(last+1,0,Math.ceil(relative+4/stepMs));
     for (let tick=first; (tick-relative)*stepMs<=125; tick++) {
@@ -119,6 +120,7 @@ function studioTogether({ui,audio,enableAudio,link}) {
       const next = Math.max(0, Math.ceil((performance.now()+35-localAnchor)/step));
       // A render must start at its first sample on the next four-bar boundary.
       last = (renders.some(Boolean) ? Math.ceil(next/64)*64 : next)-1;
+      begins = last+1;
       playing = true;
       ui("run-score").setAttribute("aria-pressed","true");
       ui("run-score").textContent = "Stop loop";

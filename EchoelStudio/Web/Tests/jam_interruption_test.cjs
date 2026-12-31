@@ -954,6 +954,25 @@ test("a render that loops sounds once at a time, also when the partner's clock h
     rounds.slice(1).forEach((round, i) => assert.ok(rounds[i].end <= round.start, i + " overlaps"));
   }
 });
+test("a loop that waits for bar 1 shows no step before it sounds, and a stop before the bar lets nothing begin", async () => {
+  const marked = h => h.ui("steps").children.some(b => b.classList.contains("playing"));
+  for (const early of [true, false]) {
+    const h = await jam("bar", 150);
+    await choose(h, 48000 * 6.4)();
+    await h.advance(1700);
+    const from = h.now;
+    await h.ui("run-score").onclick();
+    assert.match(h.ui("score-note").textContent, /Waiting for bar 1/);
+    await h.advance(1500);
+    assert.equal(h.heard("render", from).length, 0);
+    assert.ok(!marked(h), "a step was shown while nothing sounded");
+    if (early) await h.ui("run-score").onclick();
+    // Into the first bar of the next round.
+    await h.advance(6900 - (h.now - h.anchor) % 6400);
+    assert.equal(h.heard("render", from).length, early ? 0 : 1);
+    assert.equal(marked(h), !early);
+  }
+});
 test("a render takes up the new count at once, at its own place, instead of falling silent for a round", async () => {
   for (const jump of [130, -130, 270, 3000]) {
     const h = await jam("bar", 150, true);
