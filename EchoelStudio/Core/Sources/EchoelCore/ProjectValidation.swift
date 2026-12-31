@@ -177,6 +177,10 @@ extension Project {
                 guard track.kind == .instrument else { throw Self.invalid("arpeggio", "only an instrument track arpeggiates") }
                 if let problem = arpeggio.problem { throw Self.invalid("arpeggio", problem) }
             }
+            if let notation = track.notation {
+                guard track.kind == .instrument else { throw Self.invalid("notation", "only an instrument track is written in the score") }
+                if let problem = notation.problem { throw Self.invalid("notation", problem) }
+            }
             for send in track.sends {
                 guard track.kind != .returnTrack,
                       tracks.first(where: { $0.id == send.target })?.kind == .returnTrack,

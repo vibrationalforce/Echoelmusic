@@ -141,7 +141,11 @@ absent = `sixteenth`), `order` (`up` `down` `upDown` `downUp` `asPlayed` `random
 `octaves` 1 … 4, `gate` 0.05 … 1 (the share of a step a note sounds, 1 legato), `latch` (bool),
 `seed` 0 … 4294967295 (the random order's sequence); a rate or order a reader does not know is kept
 by name and plays as `sixteenth` or `up`. It re-times the notes the track plays and never writes
-one), `takeGroups` (take folders, below). What a track holds follows
+one), `notation` (added inside format 5, 2026-12-30: how an instrument track is written in the score,
+absent = at concert pitch with the clefs its range needs: `transposition` −36 … 36 semitones from the
+written to the sounding note, absent = 0, `staves` (`automatic` `treble` `bass` `alto` `tenor` `grand`;
+another name is kept and written as `automatic`); it changes no sound, and an earlier format-5 build
+ignores it), `takeGroups` (take folders, below). What a track holds follows
 its kind: an instrument track has MIDI clips and no regions; an audio track has audio clips (in
 session slots only) and regions of audio files; a return track has effects only — no clips,
 placements, slots or regions; a video track has regions of video files only — no clips,

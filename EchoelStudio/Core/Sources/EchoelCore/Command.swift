@@ -101,6 +101,8 @@ public enum Command: Codable, Equatable, Sendable {
     case setMonitor(TrackID, MonitorMode)
     /// An instrument track's arpeggiator: its settings (switched on or off), or nil to remove it.
     case setArpeggio(TrackID, Arpeggio?)
+    /// How an instrument track is written in the score: transposition and clefs, or nil for the usual ones.
+    case setNotation(TrackID, PartNotation?)
 
     // MIDI
     /// Makes `control` move `target`, replacing whatever it moved before.
@@ -1029,6 +1031,14 @@ extension Command {
             }
             if let problem = arpeggio?.problem { throw CommandError.invalidValue(parameter: "arpeggio", reason: problem) }
             project.tracks[t].arpeggio = arpeggio
+
+        case let .setNotation(id, notation):
+            let t = try project.requireTrack(id)
+            guard project.tracks[t].kind == .instrument else {
+                throw CommandError.invalidValue(parameter: "track", reason: "only an instrument track is written in the score")
+            }
+            if let problem = notation?.problem { throw CommandError.invalidValue(parameter: "notation", reason: problem) }
+            project.tracks[t].notation = notation
 
         case let .mapMIDI(control, target):
             guard control.isValid else {

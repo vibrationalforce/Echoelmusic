@@ -115,9 +115,9 @@ public struct Score: Equatable, Sendable {
     public let finest: Finest
 
     /// Writes the instrument tracks of `project` — one part when `track` names it — each as its own
-    /// settings ask (`notation`), by default at concert pitch with the clefs its range needs.
+    /// settings ask (`Track.notation`), by default at concert pitch with the clefs its range needs.
     public init(_ project: Project, track only: TrackID? = nil, finest: Finest = .sixteenth,
-                notation: [TrackID: PartNotation] = [:], checkpoint: () throws -> Void = {}) throws {
+                checkpoint: () throws -> Void = {}) throws {
         let instruments = project.tracks.filter { $0.kind == .instrument }
         let tracks = instruments.filter { only == nil || $0.id == only }
         guard !tracks.isEmpty else { throw Failure.noInstrument }
@@ -131,7 +131,7 @@ public struct Score: Equatable, Sendable {
         for track in tracks {
             try checkpoint()
             written.append(try Self.part(track, context: project.context, meter: meter, bars: bars, finest: finest,
-                                         notation: notation[track.id] ?? PartNotation(), checkpoint: checkpoint))
+                                         notation: track.notation ?? PartNotation(), checkpoint: checkpoint))
         }
         parts = written
     }
@@ -243,16 +243,36 @@ public struct PartNotation: Codable, Equatable, Hashable, Sendable {
 
     /// Semitones from the written to the sounding note: a B♭ clarinet reads D4 where C4 sounds, −2.
     public var transposition: Int
-    public var staves: Staves
+    /// The clefs; a name of a later build is kept and written as `automatic`.
+    public var staves: Staves {
+        get { Staves(rawValue: stavesName) ?? .automatic }
+        set { stavesName = newValue.rawValue }
+    }
+    private var stavesName: String
 
     public static let transpositionRange = -36...36
 
     public init(transposition: Int = 0, staves: Staves = .automatic) {
         self.transposition = transposition
-        self.staves = staves
+        stavesName = staves.rawValue
     }
 
-    public var isValid: Bool { Self.transpositionRange.contains(transposition) }
+    private enum CodingKeys: String, CodingKey {
+        case transposition
+        case stavesName = "staves"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        transposition = try c.decodeIfPresent(Int.self, forKey: .transposition) ?? 0
+        stavesName = try c.decodeIfPresent(String.self, forKey: .stavesName) ?? Staves.automatic.rawValue
+    }
+
+    /// Why these settings cannot be stored, or nil.
+    public var problem: String? {
+        if !Self.transpositionRange.contains(transposition) { return "transposition must be within −36…36 semitones" }
+        return stavesName.isEmpty || stavesName.count > 32 ? "staves need a name" : nil
+    }
 
     /// The clefs for notes written at `pitches`.
     func clefs(for pitches: [Int]) -> [Score.Clef] {

@@ -336,6 +336,9 @@ public struct Track: Codable, Equatable, Sendable, Identifiable {
     /// The track's arpeggiator (EDIT-2, optional inside format 4): absent, the track plays its
     /// notes as written. Only an instrument track has one.
     public var arpeggio: Arpeggio?
+    /// How an instrument track is written in the score (2026-12-30), nil at concert pitch with the clefs
+    /// its range needs. It changes the page and never the sound.
+    public var notation: PartNotation?
     /// Take folders (Recovery 4, optional inside format 4): absent — nil — while the track has
     /// none, so a track without takes is stored exactly as before. Read through `takeGroups`.
     var storedTakeGroups: [TakeGroup]?
@@ -394,7 +397,7 @@ public struct Track: Codable, Equatable, Sendable, Identifiable {
     private enum CodingKeys: String, CodingKey {
         case id, name, kind, colorIndex, mixer, clips, placements, slots, instrument, regions, sends, output, input
         case storedInserts = "inserts"
-        case arpeggio
+        case arpeggio, notation
         case monitorName = "monitor"
         case storedTakeGroups = "takeGroups"
         case inputChannels, midiFileChannel, spatialObject
@@ -426,6 +429,7 @@ public struct Track: Codable, Equatable, Sendable, Identifiable {
         inputChannels = try c.decodeIfPresent(Int.self, forKey: .inputChannels)
         monitorName = try c.decodeIfPresent(String.self, forKey: .monitorName) ?? MonitorMode.auto.rawValue
         arpeggio = try c.decodeIfPresent(Arpeggio.self, forKey: .arpeggio)
+        notation = try c.decodeIfPresent(PartNotation.self, forKey: .notation)
         let groups = try c.decodeIfPresent([TakeGroup].self, forKey: .storedTakeGroups) ?? []
         storedTakeGroups = groups.isEmpty ? nil : groups
     }

@@ -149,14 +149,31 @@ final class ScoreTests: XCTestCase {
 
     /// Written D4 sounds C4 on a B♭ clarinet, and C major is read as D major.
     func testABFlatClarinetReadsD4WhereC4Sounds() throws {
-        let project = song([note(60, 0, 960), note(64, 960, 960)], bars: 1)
-        let score = try Score(project, notation: [project.tracks[0].id: PartNotation(transposition: -2)])
+        var project = song([note(60, 0, 960), note(64, 960, 960)], bars: 1)
+        try Command.setNotation(project.tracks[0].id, PartNotation(transposition: -2)).apply(to: &project)
+        let score = try Score(project)
         let heads = score.parts[0].staves[0].bars[0][0].items.compactMap(\.heads.first)
         XCTAssertEqual(heads.map(\.sounding), [60, 64])
         XCTAssertEqual(heads.map(\.written), [SpelledNote(.d), SpelledNote(.f, 1)])
         XCTAssertEqual(heads.map(\.octave), [4, 4])
         XCTAssertEqual(score.parts[0].key.fifths, 2)
         XCTAssertEqual(heads.map(\.showsAccidental), [false, false])
+    }
+
+    @MainActor func testPartSettingsAreOneUndoableEditThatChangesNoSound() throws {
+        let store = ProjectStore(project: song([note(60, 0, 960)], bars: 1))
+        let track = store.project.tracks[0].id, before = store.project, sound = MIDIFile.data(for: before)
+        try store.perform(.setNotation(track, PartNotation(transposition: -2, staves: .bass)))
+        XCTAssertEqual(try Score(store.project).parts[0].staves.map(\.clef), [.bass])
+        XCTAssertEqual(MIDIFile.data(for: store.project), sound)
+        XCTAssertThrowsError(try store.perform(.setNotation(track, PartNotation(transposition: 37))))
+        store.undo()
+        XCTAssertEqual(store.project, before)
+        store.redo()
+        XCTAssertEqual(store.project.tracks[0].notation?.transposition, -2)
+        let audio = TrackID()
+        try store.perform(.addTrack(id: audio, name: "Take", kind: .audio, index: nil))
+        XCTAssertThrowsError(try store.perform(.setNotation(audio, PartNotation())), "an audio track has no notes")
     }
 
     func testKeySignatures() {

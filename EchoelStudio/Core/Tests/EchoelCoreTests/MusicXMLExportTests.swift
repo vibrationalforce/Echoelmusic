@@ -116,10 +116,11 @@ final class MusicXMLExportTests: XCTestCase {
     }
 
     func testEveryNoteSoundsWhereTheSongPlaysIt() throws {
-        let project = suite()
+        var project = suite()
         for version in MusicXMLExport.Version.allCases {
             for transposition in [0, -2, -14, 3, 12] {
-                let score = try Score(project, notation: [project.tracks[0].id: PartNotation(transposition: transposition)])
+                try Command.setNotation(project.tracks[0].id, PartNotation(transposition: transposition)).apply(to: &project)
+                let score = try Score(project)
                 let root = try read(MusicXMLExport.data(for: score, of: project, version: version))
                 XCTAssertEqual(root.attributes["version"], version.rawValue)
                 let heard = heard(root)
@@ -154,7 +155,8 @@ final class MusicXMLExportTests: XCTestCase {
         var project = suite()
         project.tracks = [track("Clarinet", [Note(pitch: 60, start: 0, length: 960)], length: 3840)]
         project.context = MusicalContext(root: 0, scale: .major)
-        let root = try read(MusicXMLExport.data(for: Score(project, notation: [project.tracks[0].id: PartNotation(transposition: -2)]), of: project))
+        try Command.setNotation(project.tracks[0].id, PartNotation(transposition: -2)).apply(to: &project)
+        let root = try read(MusicXMLExport.data(for: Score(project), of: project))
         let note = try XCTUnwrap(root.deep("note").first)
         XCTAssertEqual(note.first("pitch", "step")?.text, "D")
         XCTAssertEqual(note.first("pitch", "octave")?.text, "4")

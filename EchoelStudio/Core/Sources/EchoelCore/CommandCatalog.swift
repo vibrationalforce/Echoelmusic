@@ -44,7 +44,7 @@ extension Command {
         case addInsert, removeInsert, moveInsert, setInsertBypass, setInsertState, setInsertKeyInput
         case addMasterInsert, removeMasterInsert, moveMasterInsert, setMasterInsertBypass, setMasterInsertState
         case addMedia, removeMedia
-        case setVolume, setPan, setSpatialPosition, setMute, setSolo, setSend, setOutput, setInput, setMonitor, setArpeggio
+        case setVolume, setPan, setSpatialPosition, setMute, setSolo, setSend, setOutput, setInput, setMonitor, setArpeggio, setNotation
         case mapMIDI, unmapMIDI, setAutomation
         case setModRoute, removeModRoute
         case createClip, createAudioClip, deleteClip, renameClip, setClipLength, setClipAudio
@@ -121,6 +121,7 @@ extension Command {
         case .setInput: .setInput
         case .setMonitor: .setMonitor
         case .setArpeggio: .setArpeggio
+        case .setNotation: .setNotation
         case .mapMIDI: .mapMIDI
         case .unmapMIDI: .unmapMIDI
         case .setAutomation: .setAutomation
@@ -437,6 +438,12 @@ public enum CommandCatalog {
                                             P("gate", .number, "Share of each step a note sounds, 0.05…1.", optional: true),
                                             P("latch", .boolean, "Keys stay held until the next chord.", optional: true),
                                             P("seed", .integer, "The random order's seed.", optional: true)])
+        case .setNotation:
+            return CommandSpec(name: "track.notation", title: "Part Notation",
+                               summary: "Sets how an instrument track is written in the score. It changes the page and the MusicXML file, never the sound.",
+                               parameters: [P("track", .trackID, "The instrument track."),
+                                            P("transposition", .integer, "Semitones from the written to the sounding note, −36…36: −2 for a B♭ clarinet. Omit both settings to remove them.", optional: true),
+                                            P("staves", .string, "automatic, treble, bass, alto, tenor or grand.", optional: true)])
         case .mapMIDI:
             return CommandSpec(name: "midi.map", title: "Learn MIDI",
                                summary: "Makes a controller knob or fader move a parameter across its whole range.",
