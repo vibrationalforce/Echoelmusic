@@ -2385,6 +2385,10 @@ final class DocumentController {
             try files.createDirectory(at: folder, withIntermediateDirectories: true)
             try Data(text.utf8).write(to: folder.appendingPathComponent(name).appendingPathExtension("edl"), options: .atomic)
             var made = HandOver(url: folder)
+            let unnumbered = EDLExport.leftOut(for: project, rate: rate)
+            if unnumbered > 0 {
+                made.leftOut.append("An EDL holds 999 cuts, this song has \(unnumbered) more. Export for Resolve (OTIO) holds them all.")
+            }
             for copy in media {
                 if let source = copy.source, files.fileExists(atPath: source.path) {
                     try files.copyItem(at: source, to: folder.appendingPathComponent(copy.name))

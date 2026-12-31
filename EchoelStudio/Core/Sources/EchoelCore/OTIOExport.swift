@@ -55,11 +55,15 @@ public enum OTIOExport {
     public struct Lane: Equatable, Sendable {
         public let name: String
         public let isVideo: Bool
+        /// False for a muted track: the editor gets its parts, switched off as in Studio.
+        public let isOn: Bool
         public let cuts: [Cut]
     }
 
     /// Every audio and video region as a cut, video tracks before audio tracks, each Echoel track
-    /// split into as few lanes as hold its regions without overlap. A region whose file is gone
+    /// split into as few lanes as hold its regions without overlap. Video lies from the bottom up,
+    /// as a `Stack.1` is composited: Studio's top track last, and within a track a part over every
+    /// one it starts later than, so the editor shows the picture Studio shows. A region whose file is gone
     /// or that lasts no frame is left out; a track without one has no lane.
     public static func lanes(for project: Project, rate: FrameRate) -> [Lane] {
         let map = project.tempoMap
@@ -68,29 +72,21 @@ public enum OTIOExport {
             guard value.isFinite, value >= 0, value < Double(Int32.max) else { return nil }
             return Int(value)
         }
-        var video: [Lane] = [], audio: [Lane] = []
+        var video: [[Lane]] = [], audio: [Lane] = []
         for track in project.tracks where track.kind == .video || track.kind == .audio {
             var cuts: [Cut] = []
             let foldered = track.kind == .audio ? Set(track.playingTakeGroups.flatMap(\.takes)) : []
-            for region in track.playedRegions(in: project) {
-                guard let file = project.mediaFile(region.media), file.sampleRate > 0, file.sampleRate.isFinite,
-                      let stop = Arranging.end(of: region, in: project),
-                      let recordIn = frames(map.seconds(at: region.start)),
-                      let sourceIn = frames(Double(region.offset) / file.sampleRate) else { continue }
-                // The renderer follows the fractional end tick. Rounding down to a whole tick
-                // before rounding to a picture frame can drop the final frame of a retime.
+            for (region, file, start, end, place) in FilmCuts.parts(of: track, in: project, map: map, fps: rate.actual) {
                 let retime = track.kind == .audio ? FilmTempoRetime(region, file: file, map: map, fps: rate.actual) : nil
-                let endSeconds = retime?.endSeconds ?? map.seconds(at: stop)
-                guard let recordOut = frames(endSeconds), recordOut > recordIn else { continue }
-                let recordSeconds = endSeconds - map.seconds(at: region.start)
+                let recordSeconds = end - start
                 let fileSeconds = Double(region.length) / file.sampleRate
                 var speed = 1.0
                 if region.warpBPM != nil, recordSeconds > 0 {
                     let ratio = fileSeconds / recordSeconds
                     if ratio.isFinite, ratio > 0 { speed = ratio }
                 }
-                cuts.append(Cut(media: file.id, name: file.name, recordIn: recordIn, recordOut: recordOut,
-                                sourcePosition: Double(sourceIn), available: frames(file.duration) ?? 0,
+                cuts.append(Cut(media: file.id, name: file.name, recordIn: place.recordIn, recordOut: place.recordOut,
+                                sourcePosition: Double(place.sourceIn), available: frames(file.duration) ?? 0,
                                 speed: speed, followsTempo: region.warpBPM != nil, retime: retime,
                                 isChosenTake: foldered.contains(region.id.rawValue)))
             }
@@ -124,12 +120,16 @@ public enum OTIOExport {
                     packed[lane].append(incoming)
                     continue
                 }
-                if let free = packed.firstIndex(where: { ($0.last?.recordOut ?? 0) <= cut.recordIn }) {
+                let free = track.kind == .video
+                    ? packed.lastIndex(where: { ($0.last?.recordOut ?? 0) > cut.recordIn }).map { $0 + 1 } ?? 0
+                    : packed.firstIndex(where: { ($0.last?.recordOut ?? 0) <= cut.recordIn }) ?? packed.count
+                if free < packed.count {
                     packed[free].append(cut)
                 } else {
                     packed.append([cut])
                 }
             }
+            var picture: [Lane] = []
             for (index, lane) in packed.enumerated() {
                 let name = index == 0 ? track.name : "\(track.name) \(index + 1)"
                 let timedCuts = lane.flatMap { cut -> [Cut] in
@@ -141,11 +141,12 @@ public enum OTIOExport {
                             dissolveOut: span.recordIn == cut.recordIn ? cut.dissolveOut : 0)
                     }
                 }
-                let item = Lane(name: name, isVideo: track.kind == .video, cuts: timedCuts)
-                if track.kind == .video { video.append(item) } else { audio.append(item) }
+                let item = Lane(name: name, isVideo: track.kind == .video, isOn: !track.mixer.isMuted, cuts: timedCuts)
+                if track.kind == .video { picture.append(item) } else { audio.append(item) }
             }
+            video.append(picture)
         }
-        return video + audio
+        return video.reversed().flatMap { $0 } + audio
     }
 
     /// The timeline as OTIO JSON, indented by four spaces as `opentimelineio` writes it.
@@ -181,7 +182,7 @@ public enum OTIOExport {
                 ("source_range", .null),
                 ("effects", .array([])),
                 ("markers", .array([])),
-                ("enabled", .bool(true)),
+                ("enabled", .bool(lane.isOn)),
                 ("color", .null),
                 ("children", .array(items)),
                 ("kind", .string(lane.isVideo ? "Video" : "Audio")),

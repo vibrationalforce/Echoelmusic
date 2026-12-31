@@ -59,10 +59,11 @@ public struct FilmStoryboard: Codable, Equatable, Sendable {
         try validate()
         guard start >= 0, start < MusicalTime.maximumTick else { throw Failure.limit }
         let map = project.tempoMap
-        var seconds = map.seconds(at: start)
         var ticks = [start]
         for shot in shots {
-            seconds += Double(shot.durationSeconds)
+            // From the tick the shot was laid on: counted from the film's start, a start rounded
+            // down left up to a tick without picture after a shot of whole seconds.
+            let seconds = map.seconds(at: ticks[ticks.count - 1]) + Double(shot.durationSeconds)
             guard seconds <= map.seconds(at: MusicalTime.maximumTick) else { throw Failure.limit }
             let end = map.tick(atSeconds: seconds)
             guard end > ticks[ticks.count - 1] else { throw Failure.limit }

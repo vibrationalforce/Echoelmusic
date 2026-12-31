@@ -69,8 +69,9 @@ public enum EDLExport {
     /// Where the song's first frame lands on the record side: one hour, the editors' convention.
     public static func defaultRecordStart(_ rate: FrameRate) -> Int { 3_600 * rate.nominal }
 
-    /// The events of every audio and video region the song holds, in record order (then video
-    /// before audio, then track order). A region whose file is gone or that lasts no frame is left out.
+    /// The picture the song shows as one video track (`VideoPlan.program`), a list has no more, and
+    /// every audio region, in record order (then video before audio, then track order). A region
+    /// whose file is gone or that lasts no frame is left out.
     public static func events(for project: Project, rate: FrameRate, recordStart: Int? = nil) -> [Event] {
         let start = recordStart ?? defaultRecordStart(rate)
         let map = project.tempoMap
@@ -81,22 +82,23 @@ public enum EDLExport {
         }
         var audioNumber = 0
         var groups: [(order: Int, guide: Event, exact: [Event])] = []
-        for (trackIndex, track) in project.tracks.enumerated() {
-            let channel: String
-            switch track.kind {
-            case .video: channel = "V"
-            case .audio:
-                audioNumber += 1
-                channel = audioNumber == 1 ? "A" : "A\(audioNumber)"
-            case .instrument, .returnTrack: continue
-            }
-            for region in track.playedRegions(in: project) {
-                guard let file = project.mediaFile(region.media), file.sampleRate > 0, file.sampleRate.isFinite,
-                      let stop = Arranging.end(of: region, in: project),
-                      let recordIn = frames(map.seconds(at: region.start)),
-                      let sourceIn = frames(Double(region.offset) / file.sampleRate) else { continue }
-                let retime = track.kind == .audio ? FilmTempoRetime(region, file: file, map: map, fps: rate.actual) : nil
-                guard let recordOut = frames(retime?.endSeconds ?? map.seconds(at: stop)), recordOut > recordIn else { continue }
+        let shown = VideoPlan.program(of: project)
+        let cuts = FilmCuts.frames(shown.map { cut in
+            FilmCuts.Span(start: cut.songSeconds, end: cut.songEnd, media: cut.media, fileStart: cut.fileSeconds,
+                          tick: FilmCuts.tick(at: cut.songEnd, map: map))
+        }, fps: rate.actual)
+        for (cut, place) in zip(shown, cuts) {
+            guard let place, let file = project.mediaFile(cut.media) else { continue }
+            groups.append((0, Event(number: 0, channel: "V", media: file.id, clipName: file.name, sourceIn: place.sourceIn,
+                                    sourceOut: place.sourceIn + place.recordOut - place.recordIn, recordIn: start + place.recordIn,
+                                    recordOut: start + place.recordOut, followsTempo: false, motionSpeed: nil), []))
+        }
+        for (trackIndex, track) in project.tracks.enumerated() where track.kind == .audio {
+            audioNumber += 1
+            let channel = audioNumber == 1 ? "A" : "A\(audioNumber)"
+            for (region, file, _, _, place) in FilmCuts.parts(of: track, in: project, map: map, fps: rate.actual) {
+                let retime = FilmTempoRetime(region, file: file, map: map, fps: rate.actual)
+                let recordIn = place.recordIn, recordOut = place.recordOut, sourceIn = place.sourceIn
                 let length = recordOut - recordIn
                 let sourceLength: Int
                 if region.warpBPM != nil {
@@ -144,6 +146,11 @@ public enum EDLExport {
                          sourceIn: e.sourceIn, sourceOut: e.sourceOut, recordIn: e.recordIn, recordOut: e.recordOut,
                          followsTempo: e.followsTempo, motionSpeed: e.motionSpeed, requiresRenderedAudio: e.requiresRenderedAudio)
         }
+    }
+
+    /// How many of the song's cuts the list has no number for: CMX counts to 999.
+    public static func leftOut(for project: Project, rate: FrameRate) -> Int {
+        Swift.max(0, events(for: project, rate: rate).count - 999)
     }
 
     /// `frames` as `HH:MM:SS:FF` at the rate's nominal base, non-drop. Negative counts as 0; past
