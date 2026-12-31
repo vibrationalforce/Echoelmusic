@@ -234,6 +234,9 @@ public struct EngineSnapshot: Sendable {
         public let gainRight: Float
         /// Sorted by `startSample`. Overlapping regions both sound.
         public let regions: [Region]
+        /// The furthest any region up to and with each index sounds, so the render thread finds the
+        /// first that can still sound without going through a song's past (`forEachSounding`).
+        let reach: [Int64]
         public let inserts: [any HostedProcessor]
         /// Those of `inserts` that hear another track (`KeyTap`), and those that did and still cross
         /// over (`keepingKeys`).
@@ -246,6 +249,14 @@ public struct EngineSnapshot: Sendable {
         /// The right side's input when the lane monitors a stereo pair, −1 when it monitors one
         /// input in both sides (or none). Set only together with `monitor`.
         public let monitorRight: Int
+    }
+
+    static func reach(of regions: [Region]) -> [Int64] {
+        var furthest = Int64.min
+        return regions.map { region in
+            furthest = Swift.max(furthest, region.endSample)
+            return furthest
+        }
     }
 
     /// An audio clip resolved to its buffer: `length` buffer frames from `offset` each pass of
@@ -552,7 +563,7 @@ public struct EngineSnapshot: Sendable {
             let chain = inserts(track.id)
             return AudioLane(object: SpatialObjectPath(track: track) { automation[$0] },
                              track: track.id, slot: slots[track.id] ?? -1, loops: loops,
-                             gainLeft: left, gainRight: right, regions: regions,
+                             gainLeft: left, gainRight: right, regions: regions, reach: Self.reach(of: regions),
                              inserts: chain, keyed: keyed(track, chain), sends: sends(track, audible), output: output,
                              mix: outward ? moving(track, output < 0) : nil,
                              monitor: inputs.left, monitorRight: inputs.right)

@@ -80,23 +80,26 @@ struct LaneReading: Sendable {
 
     /// Every region of `lane` that sounds somewhere from output sample `start` up to `end`, as the
     /// lane plays it, with its index. A later part of a recording that is read on in is none: the
-    /// part read on in plays it too. Nor is what is over. Only the places are looked at until one
-    /// sounds, for this runs in every block and a comp may cut a track into thousands of stretches.
+    /// part read on in plays it too. Nor is what is over. This runs in every block and a comp may cut a
+    /// track into thousands of stretches, so what ended before `start` is passed over by halving.
     @inline(__always)
     func forEachSounding(in lane: EngineSnapshot.AudioLane, from start: Int64, to end: Int64,
                          _ body: (_ region: EngineSnapshot.Region, _ index: Int) -> Void) {
         lane.regions.withUnsafeBufferPointer { regions in
-            for index in regions.indices {
+            // The one read on in has its own place, whatever its region says: before or after the others.
+            let readsOn = regions.indices.contains(held.index) && self.start < end && self.end > start
+            let first = Self.firstReaching(lane.reach, past: start)
+            if readsOn, held.index < first { body(placed(regions[held.index], held.index), held.index) }
+            var index = first
+            while index < regions.count, regions[index].startSample < end {
                 if index == held.index {
-                    guard self.start < end, self.end > start else { continue }
-                } else {
-                    guard regions[index].startSample < end else {
-                        if index < held.index { continue } else { break }
-                    }
-                    guard regions[index].endSample > start, !isLeftOut(index, regions[index].chain) else { continue }
+                    if readsOn { body(placed(regions[index], index), index) }
+                } else if regions[index].endSample > start, !isLeftOut(index, regions[index].chain) {
+                    body(placed(regions[index], index), index)
                 }
-                body(placed(regions[index], index), index)
+                index += 1
             }
+            if readsOn, held.index >= index { body(placed(regions[held.index], held.index), held.index) }
         }
     }
 
@@ -222,6 +225,19 @@ struct LaneReading: Sendable {
                    areOne(regions[other], regions[index]) { return other }
             }
             return -1
+        }
+    }
+
+    /// The first index from which on a region can still sound after `sample`; `reach` never falls.
+    @inline(__always)
+    private static func firstReaching(_ reach: [Int64], past sample: Int64) -> Int {
+        reach.withUnsafeBufferPointer { reach in
+            var low = 0, high = reach.count
+            while low < high {
+                let middle = low + (high - low) / 2
+                if reach[middle] > sample { high = middle } else { low = middle + 1 }
+            }
+            return low
         }
     }
 
