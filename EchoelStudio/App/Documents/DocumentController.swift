@@ -792,7 +792,8 @@ final class DocumentController {
             if !commands.isEmpty { recovered += 1 }
         }
         guard recovered > 0 else {
-            clearLandedMIDITakes()
+            // Held already: gone at once, unless a take that landed since waits for the song to be written.
+            if store.project == savedProject { clearLandedMIDITakes() }
             return
         }
         DiagnosticLog.app.note("document: recovered takes", [("midi", Double(recovered))])

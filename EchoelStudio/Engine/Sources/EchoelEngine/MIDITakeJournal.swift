@@ -65,8 +65,12 @@ public enum MIDITakeJournal {
         private let file: FileHandle
         private var tempoEntries = 0
         private var bytes: Int
+        private let limit: Int
 
-        public init(url: URL, head: Head) throws {
+        public init(url: URL, head: Head) throws { try self.init(url: url, head: head, limit: MIDITakeJournal.maximumBytes) }
+
+        init(url: URL, head: Head, limit: Int) throws {
+            self.limit = limit
             var data = Data(MIDITakeJournal.magic)
             data.append(MIDITakeJournal.block(.head, try JSONEncoder().encode(StoredHead(head))))
             try data.write(to: url, options: .atomic)
@@ -85,7 +89,11 @@ public enum MIDITakeJournal {
             let new = entries.dropFirst(tempoEntries).map { StoredTempo(generation: $0.generation, map: $0.time.tempoMap) }
             data.append(MIDITakeJournal.block(.progress, try JSONEncoder().encode(
                 Progress(now: StoredMoment(now), wraps: wraps, tempo: new))))
-            guard bytes + data.count <= MIDITakeJournal.maximumBytes else { return }
+            // Full is the end of the copy: what came later must not follow a hole.
+            guard bytes + data.count <= limit else {
+                bytes = limit
+                throw CocoaError(.fileWriteOutOfSpace)
+            }
             try file.write(contentsOf: data)
             bytes += data.count
             try file.synchronize()

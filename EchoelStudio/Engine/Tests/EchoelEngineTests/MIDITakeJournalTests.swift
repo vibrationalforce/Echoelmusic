@@ -207,4 +207,23 @@ final class MIDITakeJournalTests: XCTestCase {
         XCTAssertEqual(project.tracks.count, 2)
         XCTAssertEqual(project.tracks.last?.clips.first?.notes.count, 8)
     }
+
+    /// A copy that is full ends there and says so: a small part after a large one leaves no hole.
+    func testAFullCopyEndsInsteadOfGettingAHole() async throws {
+        let (_, track) = try song(), url = file(), events = played(200)
+        let writer = try MIDITakeJournal.Writer(url: url, head: head(track), limit: 6_000)
+        var kept = 0, refusals = 0
+        for size in [60, 600, 6, 6] {
+            let part = Array(events[kept..<Swift.min(kept + size, events.count)])
+            do {
+                try await writer.append(part, wraps: [], history: nil, upTo: .init(sample: 1, played: 1))
+                XCTAssertEqual(refusals, 0, "nothing follows what is missing")
+                kept += part.count
+            } catch { refusals += 1 }
+        }
+        XCTAssertEqual(refusals, 3)
+        let take = try XCTUnwrap(MIDITakeJournal.read(url))
+        XCTAssertEqual(take.events, Array(events[..<60]))
+        XCTAssertFalse(take.isTorn)
+    }
 }

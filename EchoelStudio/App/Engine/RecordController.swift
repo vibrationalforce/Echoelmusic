@@ -97,6 +97,8 @@ final class RecordController {
     /// From here to Stop, everything played reaches the disk within `MIDITakeJournal.interval`. The
     /// MIDI thread only appends to its list as before; copying and writing are done away from it.
     private func beginMIDISafety(for input: MIDISource, from start: LoopRecording.Moment, latency: Int64, rest: Tick?) {
+        midiSafety?.writing?.cancel()
+        midiSafety = nil
         guard let rate = engine.sampleRate else { return }
         let head = MIDITakeJournal.Head(track: input.id, start: start, latency: latency, rest: rest, sampleRate: rate,
                                         loop: engine.midiCaptureLoop, videoPads: input.expressivePads,
@@ -508,6 +510,12 @@ final class RecordController {
             endTakeWithoutFile()
             _ = engine.live.stopCapture()
             _ = engine.endLoopCapture()
+            // Its copy too: left running it wrote the next take into this one's file.
+            if let safety = midiSafety {
+                midiSafety = nil
+                safety.writing?.cancel()
+                documents.midiTakeEnded(safety.clip, .nothingPlayed)
+            }
         case .audio(let lanes):
             takePhase = .committing
             if let ended = await closeAudio(lanes) {
