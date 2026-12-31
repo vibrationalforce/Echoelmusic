@@ -80,8 +80,8 @@ async function jam(mode = "bar", bpm = 150, guest = false) {
     }
     createBufferSource() { const node = this.createOscillator(); node.type = "render"; return node; }
     createOscillator() {
-      const note = {node: null, type: "", start: Infinity, end: Infinity};
-      const node = {context: this, frequency: {}, connect: target => target, disconnect() {},
+      const pitch = {}, note = {node: null, type: "", pitch, start: Infinity, end: Infinity};
+      const node = {context: this, frequency: pitch, connect: target => target, disconnect() {},
         start(when, place = 0) { note.start = Math.round(when * 1000) + behind; note.from = Math.round(place * 1000); note.type = node.type; notes.push(note); },
         stop(when) {
           note.end = Math.min(note.end, when === undefined ? time : Math.round(when * 1000) + behind);
@@ -189,7 +189,7 @@ async function jam(mode = "bar", bpm = 150, guest = false) {
     way: 10, slow: 0,
     id: 0,
     // The partner's strike, by this device's clock.
-    hit(struck = time, id = ++h.id) { h.id = Math.max(h.id, id); travelNow({type: "pad", id, key: 2, at: remote(struck)}); },
+    hit(struck = time, id = ++h.id, key = 2) { h.id = Math.max(h.id, id); travelNow({type: "pad", id, key, at: remote(struck)}); },
     // The partner's side of the shared score.
     score: packet => channels["echoel-score-v1"].onmessage({data: JSON.stringify(packet)}),
     async tapMic() { ui("mic").onclick(); await settle(); },
@@ -1312,3 +1312,47 @@ test("a path reported after the end of the connection does nothing", async () =>
   assert.equal(h.status, said);
   assert.equal(h.sent.length, count);
 });
+
+// The way back can be longer than the way there: the estimate of the partner's clock is then off by
+// half the difference. Strikes of a few milliseconds around the return fell on the wrong side of it.
+for (const mode of ["bar", "live"]) for (const guest of [false, true]) for (const [there, back] of [[10, 30], [20, 20], [30, 10]]) {
+  test(`${mode}, ${guest ? "guest" : "host"}, ${there}/${back} ms: only the strikes after the return sound, each once`, async () => {
+    const h = await jam(mode, 150, guest);
+    await h.lose();
+    h.way = there;
+    h.slow = back - there;
+    await h.comeBack();
+    const back0 = h.now;
+    // Every packet comes twice. Each strike has its own pad, so the right ones are told by their pitch.
+    const twice = (offset, key) => { const id = ++h.id; h.hit(back0 + offset, id, key); h.hit(back0 + offset, id, key); };
+    twice(-25, 0);
+    twice(-5, 1);
+    await h.advance(5);
+    twice(5, 2);
+    await h.advance(20);
+    twice(25, 3);
+    await h.advance(3000);
+    const sounded = h.notes.filter(n => n.type === "triangle" && n.end > n.start && n.start >= back0);
+    const hz = midi => 440 * 2 ** ((midi - 69) / 12);
+    assert.deepEqual(sounded.map(n => Math.round(n.pitch.value)), [52, 55].map(hz).map(Math.round));
+    if (mode === "bar") for (const [i, struck] of [5, 25].entries())
+      assert.ok(Math.abs(sounded[i].start - (back0 + struck + 1600)) <= Math.abs(there - back) / 2 + 1, `${sounded[i].start - back0}`);
+  });
+}
+
+for (const mode of ["bar", "live"]) for (const name of ["suspended", "interrupted"]) {
+  test(`${mode}: a strike that waits for the clock while the audio is ${name} is over afterwards`, async () => {
+    const h = await jam(mode);
+    h.path(40);
+    h.hit();
+    await h.call(50, name);
+    const from = h.now;
+    await h.advance(3000);
+    assert.deepEqual(h.heard(), []);
+    // One struck during the interruption that arrives after it is as old, a new one sounds once.
+    h.hit(from - 20);
+    h.hit();
+    await h.advance(3000);
+    assert.equal(h.heard().length, 1);
+  });
+}

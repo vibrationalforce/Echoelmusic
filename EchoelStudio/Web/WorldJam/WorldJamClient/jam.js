@@ -27,7 +27,11 @@
       if (!Context) throw new Error("This browser cannot play Web Audio.");
       context = new Context({latencyHint: "interactive"});
       // A call can halt the audio clock. Notes planned before it would sound late after it.
-      context.onstatechange = () => { if (context.state !== "running") stopPadVoices(); };
+      // So would one that still waits for the partner's clock, or one that arrives late.
+      context.onstatechange = () => {
+        if (context.state !== "running") stopPadVoices();
+        else if (session) session.padsFrom = now();
+      };
     }
     if (context.state !== "running") {
       let timer;
@@ -88,6 +92,14 @@
     if (!old || s.probes.length >= 12 || sure <= old.sure + 10 || Math.abs(offset - old.offset) > sure + old.sure)
       s.settled = {offset, sure};
     return s.settled.offset;
+  }
+
+  // The surest answer there was. An answer is never off by more than half its round trip, so a quick
+  // one from before a loss says more than a slow one after it, until the clocks may have drifted
+  // apart by as much (0.1 ms per second). Where the two contradict each other, the clock has jumped.
+  function sharpen(s, offset, sure) {
+    const old = s.sharp, since = old ? old.sure + (now() - old.at) / 10000 : 0;
+    if (!old || sure <= since || Math.abs(offset - old.offset) > sure + since) s.sharp = {offset, sure, at: now()};
   }
 
   // Where bar 1 lies on this device's clock. Without fresh probes the last answer still counts.
@@ -262,6 +274,7 @@
       const rtt = (arrival - t0) - (m.t2 - m.t1);
       if (rtt < -1 || arrival - t0 > 4000) return;
       s.probes.push({at: arrival, rtt: Math.max(0, rtt), offset: (m.t1 - t0 + m.t2 - arrival) / 2});
+      sharpen(s, s.probes.at(-1).offset, s.probes.at(-1).rtt / 2);
       if (s.probes.length > 12) s.probes.shift();
       // The loop counts its steps from here. A number from nowhere would keep it counting for ever.
       if (!s.host && Number.isFinite(m.anchor) && m.anchor >= 0 && m.anchor <= m.t2 + 500) s.hostAnchor = m.anchor;
@@ -290,7 +303,7 @@
     // Keep deduplication above this guard. A delayed or repeated packet
     // must not bring a strike from before the interruption back to life.
     const playedAt = m.at - best.offset;
-    if (!canShare() || playedAt < (s.padsFrom ?? -Infinity)) return;
+    if (!canShare() || m.at - (s.sharp ?? best).offset < (s.padsFrom ?? -Infinity)) return;
     // A line that stalls hands over everything at once. On arrival, half a second is jitter;
     // older strikes would sound together as one chord.
     if (s.mode === "live" && arrival - playedAt <= Math.min(bar, best.rtt / 2 + 500) &&
