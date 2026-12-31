@@ -150,11 +150,14 @@ final class InputRecorder: @unchecked Sendable {
         let wanted = channel.load(ordering: .acquiring)
         let pair = paired.load(ordering: .acquiring)
         // One buffer per channel, or all channels interleaved in one; a channel the input lacks
-        // records the first, and a pair's missing right records its left (`InputLanes`).
+        // ends the take, and a pair's missing right records its left (`InputLanes`).
         let perBuffer = buffers.count > 0 ? Int(buffers[0].mNumberChannels) : 1
         guard let lanes = InputLanes.resolve(left: wanted, right: pair ? wanted + 1 : wanted,
-                                             buffers: buffers.count, channelsPerBuffer: perBuffer),
-              let left = source(buffers, lanes.left, frames: frames) else { return }
+                                             buffers: buffers.count, channelsPerBuffer: perBuffer) else {
+            single.inputIsMissing()
+            return
+        }
+        guard let left = source(buffers, lanes.left, frames: frames) else { return }
         guard pair else {
             guard left.held > lead else { return }
             copy(left.data + lead * left.stride, lane: left.lane, stride: left.stride, held: left.held - lead) {

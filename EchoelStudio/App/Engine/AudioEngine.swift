@@ -36,6 +36,8 @@ final class AudioEngine {
     /// The session records and the sink node hears the interface.
     private(set) var isInputOpen = false
     private(set) var lastError: String?
+    /// Why the last take did not begin, so the next one that begins takes the line away.
+    @ObservationIgnored private var takeRefusal: String?
     /// Why the song paused by itself (lost headphones, a new sample rate), or that the sound goes
     /// out over Bluetooth or AirPlay (`hintWirelessOutput`), until the next Play.
     /// Apart from `lastError`, which every successful start clears.
@@ -1559,26 +1561,47 @@ final class AudioEngine {
     }
 
     /// Starts writing the input to `url` from the next input block.
-    /// `channel` is the input to record, 0-based; one the input lacks records the first. With
+    /// `channel` is the input to record, 0-based; one the input lacks is refused and said. With
     /// `stereo` the take records `channel` and the input after it into a two-channel file, left and
     /// right — when the interface has both; otherwise one channel, as a mono track would.
     func beginTake(url: URL, channel: Int, stereo: Bool, other: (url: URL, channel: Int)? = nil,
                    onSingleLimit: @escaping @MainActor @Sendable (URL) -> Void) throws {
         // Not while the last take is still being written out: a second writer would drain the same
         // ring, arming would reset the start that take still reads, and its drain task would be lost.
-        guard isTrackInputOpen, takeLife.canBegin, let recorder, let core else { throw EngineError.inputClosed }
-        let pair = stereo && channel >= 0 && channel + 1 < inputChannels
+        // Each refusal is said: Record that does nothing looks like Record that records.
+        if let takeRefusal, lastError == takeRefusal { lastError = nil }
+        takeRefusal = nil
+        guard takeLife.canBegin else {
+            refuseTake("The last take is still being saved. Press Record again in a moment.")
+            throw EngineError.inputClosed
+        }
+        guard isTrackInputOpen, let recorder, let core else {
+            refuseTake("Recording did not start: the audio input is closed. Arm the track again.")
+            throw EngineError.inputClosed
+        }
+        if let refusal = InputLanes.refusal(channel: channel, available: inputChannels) {
+            refuseTake(refusal)
+            throw EngineError.inputClosed
+        }
+        let pair = stereo && channel + 1 < inputChannels
         var second: (URL, PairedInputTake)?
         if let other {
             guard pair, other.channel >= 0, other.channel + 1 < inputChannels,
                   abs(other.channel - channel) >= 2, let group = recorder.simultaneous else {
-                lastError = "Choose two different stereo input pairs available on this interface."
+                refuseTake("Choose two different stereo input pairs available on this interface.")
                 throw EngineError.inputClosed
             }
             second = (other.url, group)
         }
-        let writer = try TakeWriter(url: url, sampleRate: core.sampleRate, channels: pair ? 2 : 1,
+        let writer: TakeWriter
+        do {
+            writer = try TakeWriter(url: url, sampleRate: core.sampleRate, channels: pair ? 2 : 1,
                                     ring: recorder.single.ring, other: second)
+        } catch {
+            failed("record: file not opened", error)
+            refuseTake("Recording did not start: its file could not be made. Check free space and try again.")
+            throw error
+        }
         let session = AVAudioSession.sharedInstance()
         // The musician plays to what the headphones play, so a pair that plays later than it reports
         // (its measured offset, `outputOffsetSeconds`) moves the take earlier by as much.
@@ -1610,7 +1633,9 @@ final class AudioEngine {
                         return
                     }
                     if recorder.truncatedSingle {
-                        await self?.recordingStopped(writer, message: "Recording stopped because the input buffer filled.")
+                        await self?.recordingStopped(writer, message: recorder.single.lostItsInput
+                            ? "Recording stopped because its input is no longer connected."
+                            : "Recording stopped because the input buffer filled.")
                         return
                     }
                     if recorder.truncatedGroup {
@@ -1625,6 +1650,11 @@ final class AudioEngine {
             }
         }
         step("record: take started")
+    }
+
+    private func refuseTake(_ reason: String) {
+        takeRefusal = reason
+        lastError = reason
     }
 
     /// A file limit is local to this take. Keep transport, monitoring, Clock and MPE running.
@@ -1684,7 +1714,9 @@ final class AudioEngine {
             lastError = "The take stopped at \(longest), the longest the song can hold at this sample rate."
         }
         if recorder.truncatedSingle, !cutShort {
-            lastError = "Recording ended at the last complete frame because the input buffer filled."
+            lastError = recorder.single.lostItsInput
+                ? "Recording ended because its input is no longer connected. What was recorded until then is kept."
+                : "Recording ended at the last complete frame because the input buffer filled."
         }
         if recorder.truncatedGroup, !cutShort {
             lastError = "The two-track recording ended at the last complete frame because the input or disk could not keep up."

@@ -33,10 +33,45 @@ final class InputLanesTests: XCTestCase {
         let short = try XCTUnwrap(InputLanes.resolve(left: 2, right: 3, buffers: 1, channelsPerBuffer: 3))
         XCTAssertEqual(short.left, Lane(buffer: 0, lane: 2))
         XCTAssertEqual(short.right, short.left)
-        // The built-in microphone: one input, so the pair records the first in both sides.
-        let microphone = try XCTUnwrap(InputLanes.resolve(left: 2, right: 3, buffers: 1, channelsPerBuffer: 1))
-        XCTAssertEqual(microphone.left, Lane(buffer: 0, lane: 0))
-        XCTAssertEqual(microphone.right, Lane(buffer: 0, lane: 0))
         XCTAssertNil(InputLanes.resolve(left: 0, right: 1, buffers: 0, channelsPerBuffer: 2))
+    }
+
+    /// Inputs 3/4 of an interface that is unplugged. What is left is the built-in microphone, which no
+    /// one chose: until 2026-12-31 the take went on with it.
+    func testAMissingInputNeverBecomesTheMicrophone() {
+        XCTAssertNil(InputLanes.resolve(left: 2, right: 3, buffers: 1, channelsPerBuffer: 1))
+        XCTAssertNil(InputLanes.resolve(left: 2, right: 2, buffers: 1, channelsPerBuffer: 2))
+        XCTAssertNil(InputLanes.resolve(left: 2, right: 3, buffers: 2, channelsPerBuffer: 1))
+        XCTAssertNotNil(InputLanes.refusal(channel: 2, available: 1))
+        XCTAssertEqual(InputLanes.refusal(channel: 2, available: 2)?.hasPrefix("Input 3 "), true)
+        XCTAssertNotNil(InputLanes.refusal(channel: -1, available: 2))
+        // No input chosen: the first, on the microphone too.
+        XCTAssertNil(InputLanes.refusal(channel: 0, available: 1))
+        XCTAssertNil(InputLanes.refusal(channel: 3, available: 4))
+        XCTAssertEqual(InputLanes.resolve(left: 0, right: 0, buffers: 1, channelsPerBuffer: 1)?.left, Lane(buffer: 0, lane: 0))
+    }
+
+    /// The input goes in the middle of a take: what was recorded stays, nothing is added, and the next
+    /// take starts afresh.
+    func testATakeEndsWithWhatItHoldsWhenItsInputGoes() {
+        let take = SingleInputTake(capacityFrames: 1_024)
+        take.arm()
+        XCTAssertTrue(take.beginBlock())
+        take.write([0.1, 0.2, 0.3], count: 3)
+        take.endBlock()
+        XCTAssertTrue(take.beginBlock())
+        take.inputIsMissing()
+        take.write([0.9], count: 1)
+        take.endBlock()
+        XCTAssertTrue(take.isStopped)
+        XCTAssertTrue(take.lostItsInput)
+        XCTAssertFalse(take.beginBlock(), "an input that comes back does not go on in the same take")
+        var held = [Float](repeating: 0, count: 8)
+        XCTAssertEqual(take.ring.read(into: &held, count: 8), 3)
+        XCTAssertEqual(Array(held.prefix(3)), [0.1, 0.2, 0.3])
+        take.arm()
+        XCTAssertFalse(take.lostItsInput)
+        XCTAssertTrue(take.beginBlock())
+        take.endBlock()
     }
 }

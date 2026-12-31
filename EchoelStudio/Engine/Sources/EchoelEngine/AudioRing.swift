@@ -87,6 +87,7 @@ public final class SingleInputTake: Sendable {
     public let ring: AudioRing
     // 0 stopped, 1 ready, 2 receiving, 3 stopping, 4 short write in callback, 5 truncated.
     private let state = Atomic<Int>(0)
+    private let missedInput = Atomic<Bool>(false)
 
     public init(capacityFrames: Int) {
         ring = AudioRing(capacity: Swift.max(1, Swift.min(capacityFrames, Int.max / 2)) * 2)
@@ -100,8 +101,19 @@ public final class SingleInputTake: Sendable {
 
     public func arm() {
         guard isStopped else { return }
+        missedInput.store(false, ordering: .relaxed)
         state.store(1, ordering: .releasing)
     }
+
+    /// Inside a block that lacks the input being recorded: the take ends with what it holds, as
+    /// after a short write, and never goes on with another input or closes the gap.
+    public func inputIsMissing() {
+        missedInput.store(true, ordering: .relaxed)
+        state.store(4, ordering: .releasing)
+    }
+
+    /// Why a truncated take ended: its input went, not the room in the buffer.
+    public var lostItsInput: Bool { isTruncated && missedInput.load(ordering: .relaxed) }
 
     public func stop() {
         while true {
