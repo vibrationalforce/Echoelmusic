@@ -136,7 +136,10 @@ final class WatchTransportController: NSObject, WCSessionDelegate {
         #endif
         let reply: WatchTransportReply
         switch gate.begin(request, enabled: enabled, available: available, playing: running, now: now) {
-        case .reply(let result): reply = result
+        case .reply(let result):
+            // Stop during a call finds nothing to stop, and still means it for after the call.
+            if request.action == .stop, result.result == .ready, !running { engine.forgetPlayingOn() }
+            reply = result
         case .apply(let play):
             if play {
                 engine.play()

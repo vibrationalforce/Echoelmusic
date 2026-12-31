@@ -81,7 +81,7 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
         guard !statusOnly, !registrationOnly else { return nil }
         #endif
         guard action != .status, active, pending == nil, lease != nil, let playing,
-              playing != (action == .play), let session, session.activationState == .activated,
+              action == .stop || !playing, let session, session.activationState == .activated,
               session.isReachable else { return nil }
         return send(action, session: session)
     }

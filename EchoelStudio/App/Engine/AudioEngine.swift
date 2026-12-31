@@ -1928,6 +1928,9 @@ final class AudioEngine {
         return pauses == pausesFromOutside && core != nil && engine.isRunning
     }
 
+    /// A Stop given while nothing plays: the song no longer plays on after the call. The cue stays.
+    func forgetPlayingOn() { interrupted = InterruptionPlayback() }
+
     /// Stops where it is (an external clock's Stop; Continue goes on from here).
     func pause() {
         inputPosition?.pause()

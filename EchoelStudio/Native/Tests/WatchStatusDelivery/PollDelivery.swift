@@ -208,6 +208,17 @@ enum PollDelivery {
                 precondition(remote.lastCommand?.id == id && remote.playing == playing)
                 precondition(wire.outgoing.count == index + 2)
             }
+            if mode == "command-ok" {
+                // A call holds the song: Stop still reaches the phone, which must not play on after it.
+                let index = wire.outgoing.count
+                guard let id = remote.command(.stop) else { preconditionFailure("Stop was withheld while nothing plays") }
+                guard case .reply(let result) = phone.begin(request(index), enabled: true, available: true,
+                                                            playing: false, now: Date().timeIntervalSince1970),
+                      result.result == .ready else { preconditionFailure("A Stop with nothing to stop was applied or refused") }
+                wire.outgoing[index].reply(WatchTransportWire.encode(result))
+                try await waitFor { remote.pending == nil }
+                precondition(remote.lastCommand?.id == id && remote.playing == false && remote.command(.play) != nil)
+            }
             FileHandle.standardOutput.write(Data("Passed Watch command delivery: \(mode)\n".utf8))
             return
         }

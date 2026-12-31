@@ -30,7 +30,7 @@ private struct WatchTransportView: View {
                     .disabled(remote.playing != false || remote.pending != nil)
                     .accessibilityIdentifier("watch.play")
                 Button { remote.command(.stop) } label: { Label("Stop", systemImage: "stop.fill") }
-                    .disabled(remote.playing != true || remote.pending != nil)
+                    .disabled(remote.playing == nil || remote.pending != nil)
                     .accessibilityIdentifier("watch.stop")
             }
         }
