@@ -1,15 +1,23 @@
-1.0 (10105) — Internal Studio · Bossa Nova and USB Live Set
+1.0 (10108) — Internal Studio · Takes that stay, jam starts, written score, plug-in recall
 
-Internal TestFlight only. Use headphones at low level and copies of songs. Keep originals and recovery files. Use an empty test library only for first launch. Do not send private audio, credentials or body data.
+Internal TestFlight only. Use headphones at low level and copies of songs. Keep originals and recovery files. Do not send private audio, credentials or body data. Nothing below has been checked on a device yet.
 
-1. Does Bossa Nova open stopped at 120 BPM in 2/4 with four tracks and 16 clips? Do existing songs take priority? Loop bars 5–8, edit a fader and pan, try VoiceOver, undo, save, reopen and check a WAV, stems and MIDI.
+New since 10107:
+- A loop take keeps every pass, and a MIDI take cut off by a crash comes back once when the song opens again, with its bends.
+- In a jam, Play waits for the next bar line and says so. Stop before the bar calls the start off, also from the watch.
+- World Jam has One beat later beside One bar later. Both players need this version.
+- The song opens as a written score and leaves as PDF or MusicXML. Picture points take timecode, and a hit can land on a bar.
+- Echoel Acid in PolySynth, voice activation in Voice & Melody, voxel surfaces for Field and Film Director, and finding music clips by the words in their subtitles.
+- A turn of a plug-in control is one step of Undo. Effects come and go without a jump.
 
-2. With the MPC Live II as the sole clock via mioXL, do Start, Stop and Continue work without stopping the Live Set recording? Keep Jam and Link off. Compare the app and MPC pulses at 120 and 150 BPM. For each tempo, check eight matching pulses twice, 30 minutes apart. Target at most 5 ms drift per interval and no missing or doubled beats.
+1. Set a loop of two bars, record a MIDI take of a few passes on an empty instrument track and swipe the app away while it records. Open the song again. Is the take there exactly once, with its bends?
 
-3. Can you isolate all three stereo pairs in a short take at 48 kHz? Xone:96 3/4 is MPC, 9/10 is SEND 1 before the H90, 11/12 is MST including the return. Keep the return send and input monitoring off. Level-match Clean, Gentle glue and True peak against bypass while stopped. Does one Undo restore the app chain and does MPC direct stay clean?
+2. Join a jam from a second iPhone while the host plays. Does the joining phone say Starts on the next bar and stay silent until then? Do it again and press Stop before the bar, once on the phone and once on the watch. Does it stay silent?
 
-4. On separate disposable takes, do Voice & Melody and humming stay locked out through USB recording and file closing, even after a delayed permission response? Try the reverse order too. After an interruption or USB loss, do completed parts remain readable with no microphone fallback or automatic restart? Check the interface again before a new take.
+3. Unplug the audio interface during an audio take, plug it in again and open the song once more. Is everything up to that moment there, and does Export Stems give files that open one by one in another app and sound like the tracks?
 
-5. With at least 12 GB free for these six channels, enable Require space for 2 hours and make one uninterrupted recording. Lock the screen for at least 10 minutes. After 7,200 seconds or more, choose Stop Live Set and wait for verification. Are there at least 345,600,000 saved frames per channel, all aligned across minute boundaries, with no gaps, dropouts, lost frames or unfinished parts?
+4. Turn a control in an AUv3 plug-in, change the instrument, press Undo until both are back, save and open the song again. Does the plug-in sound as you left it?
 
-Report build, iPhone, iOS, interface, actual buffer, free space, thermal state, render peak, over100 and gaps every 15 minutes. Note the first problem and exact time. Keep distribution internal.
+5. With VoiceOver on, open Score, move through a page, export MusicXML and open it in a notation app. Can you reach every control, does scrolling leave values alone, and do bars, ties and tempo match the song?
+
+Switch on Show Render Load (song menu, Play and Sync) and note peak, late and gaps. Attach Share Report (song menu, Report…). Add iPhone, iOS, interface, free space and whether the phone was warm. Note the first problem and its exact time. Keep distribution internal.
