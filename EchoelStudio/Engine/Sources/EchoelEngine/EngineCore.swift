@@ -44,6 +44,13 @@ public final class EngineCore: @unchecked Sendable {
     private let jumpRequest = Atomic<Int64>(0)
     /// The newest snapshot handed over: the time a waiting seek is counted in (`midiMoment`).
     private let publishedGeneration = Atomic<UInt64>(0)
+    /// What of `jumpRequest` the playhead has made.
+    private let jumpsMade = Atomic<Int64>(0)
+    /// Odd while the render thread moves the playhead to a request: `landing` is where it goes, with
+    /// `landingJumps` made. `position` and the requests change one by one in between (`midiMoment`).
+    private let locating = Atomic<UInt64>(0)
+    private let landing = Atomic<Int64>(0)
+    private let landingJumps = Atomic<Int64>(0)
     /// The song loop as start << 32 | end, in ticks; 0 while it is off. One word, so the render
     /// thread never reads a start from one range and an end from another.
     private let loopRange = Atomic<UInt64>(0)
@@ -710,13 +717,25 @@ public final class EngineCore: @unchecked Sendable {
     /// the outgoing generation. Never read a snapshot reference or wait for the renderer. A seek
     /// or jump the renderer has not reached yet counts already: a note after it belongs there.
     public var midiMoment: LoopRecording.Moment {
-        // Before the position: the render thread moves the playhead first and clears the request then.
+        // Another round only when a block has moved the playhead meanwhile; a render thread held up
+        // in the middle of a move holds up nobody here.
+        for _ in 0..<64 {
+            let phase = locating.load(ordering: .acquiring)
+            let moment = requestedMoment(moving: phase & 1 == 1)
+            if locating.load(ordering: .acquiring) == phase { return moment }
+        }
+        return requestedMoment(moving: false)
+    }
+
+    private func requestedMoment(moving: Bool) -> LoopRecording.Moment {
         let target = seekRequest.load(ordering: .acquiring)
         if target >= 0 {
             return .init(sample: target, played: playedFrames, generation: publishedGeneration.load(ordering: .acquiring))
         }
-        let jump = jumpRequest.load(ordering: .acquiring)
-        var moment = renderedMoment
+        let made = moving ? landingJumps.load(ordering: .acquiring) : jumpsMade.load(ordering: .acquiring)
+        let jump = jumpRequest.load(ordering: .acquiring) - made
+        var moment = moving ? .init(sample: landing.load(ordering: .acquiring), played: playedFrames,
+                                    generation: midiGeneration.load(ordering: .acquiring)) : renderedMoment
         if jump != 0 { moment.sample = Swift.max(0, moment.sample + jump) }
         return moment
     }
@@ -1299,7 +1318,8 @@ public final class EngineCore: @unchecked Sendable {
         let sought = roomy ? seekRequest.load(ordering: .acquiring) : -1
         var seek = sought
         let located = seek >= 0
-        let jump = roomy ? jumpRequest.load(ordering: .acquiring) : 0
+        let jumpsAsked = jumpRequest.load(ordering: .acquiring)
+        let jump = roomy ? jumpsAsked - jumpsMade.load(ordering: .relaxed) : 0
         if seek < 0, jump != 0 { seek = Swift.max(0, playhead + jump) }
         // A manual seek wins. A sample offset from a previous tempo map is stale.
         var wrapping = false
@@ -1321,10 +1341,14 @@ public final class EngineCore: @unchecked Sendable {
         wrapPending = false
         if seek >= 0 {
             playhead = seek
+            landing.store(seek, ordering: .relaxed)
+            landingJumps.store(roomy ? jumpsAsked : jumpsMade.load(ordering: .relaxed), ordering: .relaxed)
+            locating.add(1, ordering: .acquiringAndReleasing)
             position.store(seek, ordering: .releasing)
             // A newer seek that came meanwhile stays for the next block.
             if located { _ = seekRequest.compareExchange(expected: sought, desired: -1, ordering: .acquiringAndReleasing) }
-            if jump != 0 { jumpRequest.subtract(jump, ordering: .acquiringAndReleasing) }
+            if jump != 0 { jumpsMade.store(jumpsAsked, ordering: .releasing) }
+            locating.add(1, ordering: .acquiringAndReleasing)
             if located, transportAsked, let snapshot = current?.snapshot { requeueLaunches(snapshot) }
             // While the song plays on, a key held live sounds through the move; at rest (a locate,
             // the second Stop, Stop to a cue) everything ends as before.

@@ -1,6 +1,7 @@
 import EchoelCore
 import EchoelDSP
 import Foundation
+import Synchronization
 import XCTest
 @testable import EchoelEngine
 
@@ -505,7 +506,38 @@ final class LoopRecordingTests: XCTestCase {
         }
     }
 
-    /// A seek sent while the render thread answers the one before is not lost.
+    /// A relay of jumps, asked for here while the render thread answers them. Whoever reads the moment
+    /// meanwhile finds each jump counted once: never past what was asked for, and never back.
+    func testAJumpIsCountedOnceWhileItIsAnswered() {
+        let core = EngineCore(sampleRate: rate)
+        core.publish(snapshot(120, generation: 1))
+        let asked = Atomic<Int64>(0), over = Atomic<Bool>(false)
+        let rendering = Thread {
+            var left = [Float](repeating: 0, count: 1), right = left
+            while !over.load(ordering: .relaxed) { core.render(frameCount: 1, left: &left, right: &right) }
+        }
+        rendering.start()
+        defer { over.store(true, ordering: .relaxed) }
+        let jumping = Thread {
+            while !over.load(ordering: .relaxed) {
+                asked.add(1_000, ordering: .sequentiallyConsistent)
+                core.jump(bySamples: 1_000)
+                while core.positionSample < asked.load(ordering: .relaxed), !over.load(ordering: .relaxed) {}
+            }
+        }
+        jumping.start()
+        var last: Int64 = 0, wrong = 0
+        let until = ContinuousClock.now + .seconds(1.5)
+        while ContinuousClock.now < until {
+            let sample = core.midiMoment.sample
+            if sample > asked.load(ordering: .sequentiallyConsistent) || sample < last { wrong += 1 }
+            last = sample
+        }
+        XCTAssertGreaterThan(last, 100_000, "the jumps were answered")
+        XCTAssertEqual(wrong, 0)
+    }
+
+    /// Of several seeks before one buffer the last one counts, once; jumps add up.
     func testTheNewestSeekWins() {
         let core = EngineCore(sampleRate: rate)
         var left = [Float](repeating: 0, count: 256), right = left
