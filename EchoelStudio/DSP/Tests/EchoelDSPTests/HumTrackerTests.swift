@@ -161,5 +161,12 @@ final class HumTrackerTests: XCTestCase {
         XCTAssertEqual(hum(1.2) { 68.7 + 0.3 * Foundation.sin(turn * $0) }, [69])
         XCTAssertEqual(hum(0.8) { 60 + Double(Int($0 / 0.2)) }, [60, 61, 62, 63], "a semitone is a new note")
         XCTAssertEqual(hum(0.8) { 60.3 + 2 * Double(Int($0 / 0.2)) }, [60, 62, 64, 66])
+        // A step sung a little narrow rests nearer the next key, and that is the key.
+        XCTAssertEqual(hum(1) { $0 < 0.5 ? 60 : 60.9 }, [60, 61])
+        XCTAssertEqual(hum(1) { $0 < 0.5 ? 61 : 60.12 }, [61, 60])
+        let scale = [60, 62, 64, 64.9, 67, 69, 71, 71.9]
+        XCTAssertEqual(hum(1.6) { scale[Swift.min(Int($0 / 0.2), 7)] }, [60, 62, 64, 65, 67, 69, 71, 72])
+        let steps = take(1) { $0 < 0.5 ? 60 : 60.9 }
+        XCTAssertEqual(steps.last?.startSeconds ?? 0, 0.5, accuracy: 0.03, "it starts where the voice went there")
     }
 }

@@ -17,6 +17,10 @@ public final class HumTracker {
     /// Under a semitone each, so the next key is always a new note.
     private static let holdSemitones = 0.9
     private static let keySemitones = 0.95
+    /// A voice that stays this far to one side of the key for this long, in seconds, rests nearer
+    /// the next key and is on it. A swing comes back sooner.
+    private static let asideSemitones = 0.6
+    private static let asideSeconds = 0.1
     /// The middle is the mean of the note's readings, one about every 5 ms, until it follows by
     /// this share of the way.
     private static let follow = 0.03
@@ -32,6 +36,8 @@ public final class HumTracker {
         /// sharp are measured from their own middle, not from the key.
         var centre: Double
         var readings = 1
+        /// Since when the voice stays on one side, and on which.
+        var aside: (start: Int, sharp: Bool)?
     }
 
     private let tracker: PitchTracker
@@ -114,6 +120,19 @@ public final class HumTracker {
         if let active = held {
             if let midi, abs(midi - active.centre) <= Self.holdSemitones,
                abs(midi - Double(active.pitch)) <= Self.keySemitones {
+                let away = midi - Double(active.pitch)
+                if abs(away) <= Self.asideSemitones {
+                    held?.aside = nil
+                } else if let aside = active.aside, aside.sharp == (away > 0) {
+                    if Double(centre - aside.start) >= Self.asideSeconds * tracker.sampleRate {
+                        close(at: aside.start)
+                        held = Segment(pitch: Int(midi.rounded()), start: Swift.max(aside.start, lastEnd), peakPower: power, centre: midi)
+                        pending = nil
+                        return
+                    }
+                } else {
+                    held?.aside = (centre, away > 0)
+                }
                 held?.peakPower = Swift.max(active.peakPower, power)
                 held?.readings += 1
                 held?.centre += Swift.max(Self.follow, 1 / Double(active.readings + 1)) * (midi - active.centre)
