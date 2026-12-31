@@ -176,6 +176,31 @@ final class ScoreTests: XCTestCase {
         XCTAssertThrowsError(try store.perform(.setNotation(audio, PartNotation())), "an audio track has no notes")
     }
 
+    /// Beams as text: ( begins, - goes on, ) ends, > and < are hooks, . no beam; one group of signs per level.
+    private func beams(_ notes: [Note], _ signature: TimeSignature = .common) throws -> String {
+        try Score(song(notes, bars: 1, signature: signature), finest: .thirtySecond).parts[0].staves[0].bars[0][0].items.map { item in
+            item.beams.isEmpty ? "." : item.beams.map { [.begins: "(", .goesOn: "-", .ends: ")", .hooksForward: ">", .hooksBack: "<"][$0] ?? "?" }.joined()
+        }.joined(separator: " ")
+    }
+
+    func testBeamsShowTheBeat() throws {
+        func run(_ lengths: [Tick]) -> [Note] {
+            var at: Tick = 0
+            return lengths.map { length in defer { at += length }; return note(60 + Int(at / 60) % 12, at, length) }
+        }
+        XCTAssertEqual(try beams(run(Array(repeating: 480, count: 8))), "( - - ) ( - - )")
+        XCTAssertEqual(try beams(run(Array(repeating: 480, count: 6)), TimeSignature(3, 4)), "( - - - - )")
+        XCTAssertEqual(try beams(run(Array(repeating: 480, count: 6)), TimeSignature(6, 8)), "( - ) ( - )")
+        XCTAssertEqual(try beams(run(Array(repeating: 480, count: 5)), TimeSignature(5, 8)), "( ) ( - )")
+        XCTAssertEqual(try beams(run(Array(repeating: 480, count: 7)), TimeSignature(7, 8)), "( ) ( ) ( - )")
+        XCTAssertEqual(try beams(run([240, 240, 240, 240, 480, 480, 1920])), "(( -- -- )) ( ) .")
+        XCTAssertEqual(try beams(run([720, 240, 240, 720, 1920])), "( )< (> ) .")
+        XCTAssertEqual(try beams(run([240, 480, 240, 2880])), "(> - )< .")
+        XCTAssertEqual(try beams(run([320, 320, 320, 2880])), "( - ) .")
+        // A rest ends a beam, and an eighth on its own has a flag.
+        XCTAssertEqual(try beams([note(60, 0, 480), note(60, 960, 480), note(60, 1440, 480)]), ". . ( ) .")
+    }
+
     func testKeySignatures() {
         func fifths(_ root: Int, _ scale: Scale, _ transposition: Int = 0) -> Int {
             KeySignature(MusicalContext(root: root, scale: scale), transposition: transposition).fifths

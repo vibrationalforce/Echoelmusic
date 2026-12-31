@@ -18,9 +18,9 @@ public enum MusicXMLExport {
         XML("work", [], [XML("work-title", text: score.title)]).write(into: &out, indent: 1)
         XML("identification", [], [XML("encoding", [], [
             XML("software", text: "Echoelmusic"),
-            // Bars are fully written; beams and stems are the reading program's to set.
+            // Bars and beams are fully written; which way a stem points is the reading program's to set.
             XML("supports", [("element", "accidental"), ("type", "yes")]),
-            XML("supports", [("element", "beam"), ("type", "no")]),
+            XML("supports", [("element", "beam"), ("type", "yes")]),
             XML("supports", [("element", "stem"), ("type", "no")]),
         ])]).write(into: &out, indent: 1)
 
@@ -251,6 +251,18 @@ public enum MusicXMLExport {
             }
             if let head, part.isPercussion, let mark = notehead(PercussionPlace.of(head.sounding).mark) { children.append(XML("notehead", text: mark)) }
             if let staff { children.append(XML("staff", text: "\(staff)")) }
+            if isFirst {
+                for (level, beam) in item.beams.enumerated() {
+                    let text = switch beam {
+                    case .begins: "begin"
+                    case .goesOn: "continue"
+                    case .ends: "end"
+                    case .hooksForward: "forward hook"
+                    case .hooksBack: "backward hook"
+                    }
+                    children.append(XML("beam", [("number", "\(level + 1)")], text: text))
+                }
+            }
             var notations: [XML] = []
             if let head {
                 if head.tiedFromBefore { notations.append(XML("tied", [("type", "stop")])) }

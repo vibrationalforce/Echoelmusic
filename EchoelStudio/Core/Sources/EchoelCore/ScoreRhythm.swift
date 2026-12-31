@@ -18,6 +18,9 @@ public struct WrittenValue: Hashable, Sendable {
 
     public var ticks: Tick { dotted ? kind.ticks * 3 / 2 : kind.ticks }
 
+    /// Flags or beams: one for an eighth.
+    public var flags: Int { Swift.max(0, kind.rawValue - Kind.quarter.rawValue) }
+
     /// The one value that lasts exactly `ticks`, nil where that takes a tie.
     public init?(ticks: Tick) {
         for kind in Kind.allCases {
@@ -140,7 +143,9 @@ enum ScoreRhythm {
                 var scan = next
                 while scan < chords.count, chords[scan].start < bar.end { inside.append(chords[scan]); scan += 1 }
                 guard !inside.isEmpty || index == 0 else { continue }
-                result[bar.index].append(Score.Voice(index: index, items: items(inside, in: bar)))
+                var items = items(inside, in: bar)
+                beam(&items, in: bar)
+                result[bar.index].append(Score.Voice(index: index, items: items))
             }
         }
         if voices.isEmpty { for bar in bars { result[bar.index] = [Score.Voice(index: 0, items: items([], in: bar))] } }
@@ -266,6 +271,61 @@ enum ScoreRhythm {
         return items
     }
 
+    /// Where beams end in a bar: at every beat, over two beats of nothing but eighths, and in 5/8 or 7/8
+    /// in twos with a three at the end.
+    private static func beamEnds(_ items: [Score.Item], in bar: Score.Bar) -> [Tick] {
+        let signature = bar.signature, quarter = MusicalTime.ticksPerQuarter
+        if levels(of: signature).isCompound {
+            let beat = levels(of: signature).beat
+            return (1...Swift.max(1, bar.length / beat)).map { $0 * beat }
+        }
+        if signature.denominator > 4 {
+            let pair = MusicalTime.ticksPerBeat(signature) * 2
+            let pairs = Swift.max(1, bar.length / pair)
+            return pairs == 1 ? [bar.length] : (1..<pairs).map { $0 * pair } + (bar.length % pair == 0 ? [pairs * pair] : [bar.length])
+        }
+        let window = signature.numerator == 3 && signature.denominator == 4 ? bar.length : 2 * quarter
+        var ends: [Tick] = []
+        for from in stride(from: Tick(0), to: bar.length, by: Tick.Stride(window)) {
+            let to = Swift.min(from + window, bar.length)
+            let plain = items.allSatisfy { item in
+                item.end - bar.start <= from || item.start - bar.start >= to || (item.tuplet == nil && (item.value?.flags ?? 0) <= 1)
+            }
+            ends += plain ? [to] : stride(from: from + quarter, through: to, by: Tick.Stride(quarter)).map { $0 }
+        }
+        return ends
+    }
+
+    private static func beam(_ items: inout [Score.Item], in bar: Score.Bar) {
+        guard items.contains(where: { ($0.value?.flags ?? 0) > 0 && !$0.isRest }) else { return }
+        var from = 0
+        for end in beamEnds(items, in: bar) {
+            var run: [Int] = []
+            func close() {
+                if run.count > 1 {
+                    let flags = run.map { items[$0].value?.flags ?? 0 }
+                    for (place, index) in run.enumerated() {
+                        items[index].beams = (0..<flags[place]).map { level in
+                            let before = place > 0 && flags[place - 1] > level, after = place + 1 < run.count && flags[place + 1] > level
+                            if before { return after ? .goesOn : .ends }
+                            if after { return .begins }
+                            // Towards the neighbour it shares its half of the value with: the dot's side of 3 + 1.
+                            let length = items[index].length
+                            let isFirstHalf = (items[index].start - bar.start) / Swift.max(length, 1) % 2 == 0
+                            return place == 0 || (isFirstHalf && place + 1 < run.count) ? .hooksForward : .hooksBack
+                        }
+                    }
+                }
+                run = []
+            }
+            while from < items.count, items[from].start - bar.start < end {
+                if !items[from].isRest, (items[from].value?.flags ?? 0) > 0 { run.append(from) } else { close() }
+                from += 1
+            }
+            close()
+        }
+    }
+
     private struct Region {
         let from: Tick
         let to: Tick
@@ -337,7 +397,7 @@ enum ScoreRhythm {
     }
 
     /// `from ..< to` as written values, one after another. A note may cross a beat line when it starts or
-    /// ends on one, or as the plain syncopation of one beat between two half beats; otherwise it is tied
+    /// ends on one, or as the plain syncopation of a beat between two halves, or half a beat between two quarters; otherwise it is tied
     /// there, so every beat can be seen. A rest is never syncopated and in simple time never dotted.
     private static func split(_ from: Tick, _ to: Tick, levels: Levels, isRest: Bool) -> [(Tick, Tick)] {
         guard to > from else { return [] }
@@ -351,7 +411,7 @@ enum ScoreRhythm {
             let starts = isOn(from, step), ends = isOn(to, step)
             let whole = isRest || (levels.isCompound && step == levels.beat)
             if isWritable, whole ? starts && ends : starts || ends { return [(from, to)] }
-            if isWritable, !isRest, !levels.isCompound, step == levels.beat, length == step, isOn(from, step / 2),
+            if isWritable, !isRest, !levels.isCompound, step == levels.beat || step * 2 == levels.beat, length == step, isOn(from, step / 2),
                levels.half.map({ from / $0 == (to - 1) / $0 }) ?? true { return [(from, to)] }
             if starts {
                 // As long a value as fits up to a line of this level, the remainder after it.

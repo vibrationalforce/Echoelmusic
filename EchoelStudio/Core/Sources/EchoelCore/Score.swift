@@ -69,6 +69,9 @@ public struct Score: Equatable, Sendable {
         public var staffStep: Int { octave * 7 + written.letter.rawValue }
     }
 
+    /// One beam of a note: `hooks…` is a short one that reaches no neighbour.
+    public enum Beam: Equatable, Sendable { case begins, goesOn, ends, hooksForward, hooksBack }
+
     /// A chord, one note, or — without heads — a rest.
     public struct Item: Equatable, Sendable {
         public let start: Tick
@@ -78,6 +81,8 @@ public struct Score: Equatable, Sendable {
         public let value: WrittenValue?
         public internal(set) var tuplet: Tuplet?
         public internal(set) var heads: [Head]
+        /// Its beams from the outermost in; empty for a rest and for a note on its own, which has flags.
+        public internal(set) var beams: [Beam] = []
         public var isRest: Bool { heads.isEmpty }
         public var end: Tick { start + length }
     }
