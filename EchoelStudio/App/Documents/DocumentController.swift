@@ -1792,7 +1792,7 @@ final class DocumentController {
             try Task.checkCancellation()
             guard exportedSong == songsOpened else { return exportStopped(songName) }
             lastExportLoudness = nil
-            var notes = [Self.exportedWithout(plugins: missing, audio: unread)].compactMap { $0 }
+            var notes = [Self.exportedWithout(plugins: missing, audio: unread), ADMExport.leftOut(of: plan)].compactMap { $0 }
             if project.masterInserts.contains(where: { !$0.isBypassed }) {
                 notes.append("The \(format.rawValue) file contains the mix before the master effects.")
             }
@@ -3297,8 +3297,7 @@ final class DocumentController {
         let commands: [Command] = [
             .addTrack(id: baker, name: store.project.uniqueTrackName(Names.derived(track.name, suffix: "Baked")),
                       kind: .audio, index: index),
-            .setVolume(.track(baker), db: track.mixer.volumeDB),
-            .setPan(.track(baker), pan: track.mixer.pan),
+        ] + RegionBake.placement(of: track, on: baker) + [
             .addMedia(media),
             .placeAudio(track: baker, id: RegionID(), media: media.id, start: region.start),
             .removeRegion(track: trackID, regionID),

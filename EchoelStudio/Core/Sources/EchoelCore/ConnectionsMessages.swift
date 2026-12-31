@@ -121,7 +121,8 @@ public enum ConnectionsOSC {
 /// ADM-OSC (github.com/immersive-audio-live/ADM-OSC): every track of the song as one audio
 /// object. An explicitly placed object keeps its number and three saved coordinates. Otherwise
 /// the first free number in song order and the track's stereo pan supply its position on the
-/// horizontal circle at the reference distance — what a stereo pan means in a room — sent as the
+/// horizontal circle at the reference distance — what a stereo pan means in a room — together with
+/// what the song's own clock moves on it (`lfo.1`, `weave.1`), as an export writes it. Sent as the
 /// packed `/aed` the standard's minimum implementation requires of a sender (and lets a receiver
 /// ignore the single leaves); its gain is the track's live level. Nothing of the body is in it:
 /// the namespace belongs to the renderer and carries no provenance flag.
@@ -166,7 +167,8 @@ public struct ADMObject: Equatable, Sendable {
             let number = numbers[track.id] ?? offset + 1
             let gain = level(track.id)
             guard var pose = track.spatialObject?.position else {
-                let pan = lanes[.pan(track.id)]?.value(atPosition: position) ?? track.mixer.pan
+                let pan = project.songClockPan(lanes[.pan(track.id)]?.value(atPosition: position) ?? track.mixer.pan,
+                                               of: track.id, at: position)
                 return ADMObject.track(index: number, pan: pan, level: gain)
             }
             for axis in SpatialAxis.allCases {
@@ -191,6 +193,24 @@ public struct ADMObject: Equatable, Sendable {
 
     public func hasSamePosition(as other: ADMObject) -> Bool {
         index == other.index && azimuth == other.azimuth && elevation == other.elevation && distance == other.distance
+    }
+}
+
+extension Project {
+    /// `pan` as the routes from the song's clock move it at `position`. Every other source stays out:
+    /// a reading of the body must not reach a namespace that cannot say where it comes from.
+    func songClockPan(_ pan: Double, of track: TrackID, at position: Double) -> Double {
+        let routes = modRoutes.filter {
+            $0.enabled && $0.target == .pan(track) && ($0.source == .lfo1 || $0.source == .weave1)
+        }
+        guard !routes.isEmpty else { return pan }
+        let meter = meterMap
+        let moved = routes.reduce((pan + 1) / 2) { sum, route in
+            let reading = route.source == .lfo1 ? Modulation.songLFO(at: position, meter: meter)
+                : Modulation.songWeave(at: position, meter: meter, seed: BarWeave.seed(keyMask: BarWeave.keyMask(context)))
+            return sum + Modulation.contribution(of: reading, depth: route.depth, curve: route.curve, polarity: route.polarity)
+        }
+        return Swift.min(1, Swift.max(0, moved)) * 2 - 1
     }
 }
 

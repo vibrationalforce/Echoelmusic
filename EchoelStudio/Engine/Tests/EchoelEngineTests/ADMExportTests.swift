@@ -170,6 +170,55 @@ final class ADMExportTests: XCTestCase {
         let place = try folder()
         XCTAssertNil(try ADMExport.export(Project(tempo: 120), title: "Empty", scratch: place, to: place.appendingPathComponent("x.wav")))
     }
+
+    func testAPlacedTrackOnItsOwnOutputIsNamedBecauseTheFileHoldsItInStereo() throws {
+        var s = try song()
+        try Command.setSpatialPosition(track: s.keys, position: .init(azimuth: 90, elevation: 30, distance: 1)).apply(to: &s.project)
+        let onMaster = try XCTUnwrap(ADMExport.plan(for: s.project, samples: s.samples))
+        XCTAssertNil(ADMExport.leftOut(of: onMaster))
+        try Command.setOutput(s.keys, channel: 2).apply(to: &s.project)
+        try Command.setOutput(s.lead, channel: 4).apply(to: &s.project)
+        let plan = try XCTUnwrap(ADMExport.plan(for: s.project, samples: s.samples))
+        let said = try XCTUnwrap(ADMExport.leftOut(of: plan))
+        XCTAssertTrue(said.contains("Keys"))
+        XCTAssertFalse(said.contains("Lead"), "a track without a place loses nothing")
+    }
+
+    /// What a renderer hears over the network is what the file says, also where the song's own
+    /// clock moves the pan.
+    func testTheObjectSentLiveStandsWhereTheFilePutsIt() throws {
+        for source in [ModulationSource.lfo1, .weave1] {
+            var s = try song()
+            for track in [s.keys, s.lead] {
+                try Command.setModRoute(ModulationRoute(source: source, target: .pan(track), depth: 0.25, polarity: .bipolar))
+                    .apply(to: &s.project)
+            }
+            let plan = try XCTUnwrap(ADMExport.plan(for: s.project, samples: s.samples))
+            let layout = ADMExport.layout(plan, title: "Song", frameCount: 384_000, sampleRate: 48_000)
+            let tempo = PlaybackPlan(compiling: s.project).tempoMap
+            var moved = Set<Float>()
+            for (index, object) in layout.objects.prefix(2).enumerated() {
+                for block in object.blocks.dropFirst() {
+                    let tick = tempo.position(atSeconds: Double(block.start + block.duration) / Double(ADMBWF.unitsPerSecond))
+                    let live = ADMObject.tracks(in: s.project, atPosition: tick) { _ in 1 }[index]
+                    XCTAssertEqual(live.azimuth, block.azimuth, accuracy: 0.5, "\(source) at tick \(tick)")
+                    if index == 0 { moved.insert(live.azimuth) }
+                }
+            }
+            XCTAssertGreaterThan(moved.count, 1, "\(source) moves the still track")
+        }
+    }
+
+    /// A reading of the body never reaches the namespace that cannot name its source.
+    func testABodyRouteDoesNotMoveTheObjectSentLive() throws {
+        var s = try song()
+        let still = ADMObject.tracks(in: s.project, atPosition: 960) { _ in 1 }
+        for source in ModulationSource.allCases where source != .lfo1 && source != .weave1 {
+            try Command.setModRoute(ModulationRoute(source: source, target: .pan(s.keys), depth: 0.25, polarity: .bipolar))
+                .apply(to: &s.project)
+        }
+        XCTAssertEqual(ADMObject.tracks(in: s.project, atPosition: 960) { _ in 1 }, still)
+    }
 }
 
 /// The chunks of a RIFF, RF64 or BW64 file; a `data` chunk sized 0xFFFFFFFF takes its size from `ds64`.

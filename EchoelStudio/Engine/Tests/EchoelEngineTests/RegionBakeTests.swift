@@ -282,4 +282,22 @@ final class RegionBakeTests: XCTestCase {
             XCTAssertEqual(right[i], expected[i], accuracy: 1e-5, "right \(i)")
         }
     }
+
+    func testTheBakedTrackKeepsLevelPanAndPlaceInTheRoom() throws {
+        var song = Project()
+        let source = TrackID(), baked = TrackID()
+        for id in [source, baked] { try Command.addTrack(id: id, name: "Voice", kind: .audio, index: nil).apply(to: &song) }
+        try Command.setVolume(.track(source), db: -6).apply(to: &song)
+        try Command.setPan(.track(source), pan: 0.25).apply(to: &song)
+        let plain = try XCTUnwrap(song.track(source))
+        for command in RegionBake.placement(of: plain, on: baked) { try command.apply(to: &song) }
+        XCTAssertNil(song.track(baked)?.spatialObject, "a track without a place gets none")
+        let place = SpatialPosition(azimuth: 90, elevation: 30, distance: 1)
+        try Command.setSpatialPosition(track: source, position: place).apply(to: &song)
+        let placed = try XCTUnwrap(song.track(source))
+        for command in RegionBake.placement(of: placed, on: baked) { try command.apply(to: &song) }
+        XCTAssertEqual(song.track(baked)?.spatialObject?.position, place)
+        XCTAssertEqual(song.track(baked)?.mixer.volumeDB, -6)
+        XCTAssertEqual(song.track(baked)?.mixer.pan, 0.25)
+    }
 }
