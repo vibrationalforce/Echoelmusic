@@ -475,6 +475,40 @@ final class PluginHost {
         }
     }
 
+    private func whyNotStarted(_ component: PluginComponent, timedOut: Bool, again: String) -> String {
+        let name = component.name
+        if timedOut {
+            let seconds = UnitInstantiation.deadline.components.seconds
+            return "\(name) did not start within \(seconds) seconds. To try again, \(again), or use another plugin."
+        }
+        return (instruments + effects).contains(component)
+            ? "\(name) is installed but did not start. Open the app it came with once, then \(again), or use another plugin."
+            : "\(name) is not installed on this device. Install it from the App Store, or choose another plugin."
+    }
+
+    /// Why `component` would not play here, or nil when it does: made and prepared once, beside what
+    /// plays, before it takes the place of an instrument that works. A plugin held back by the safe
+    /// start is not touched and counts as fine; its page says that it waits.
+    func refusal(of component: PluginComponent, isEffect: Bool) async -> String? {
+        if holdsPlugins, component.manufacturer != Self.ownManufacturer { return nil }
+        let description = AudioComponentDescription(componentType: component.type, componentSubType: component.subtype,
+                                                    componentManufacturer: component.manufacturer, componentFlags: 0,
+                                                    componentFlagsMask: 0)
+        let answer = await Self.instantiate(description)
+        guard let unit = answer.unit else {
+            return whyNotStarted(component, timedOut: answer.timedOut, again: "choose it again")
+        }
+        guard let rate = liveSampleRate else { return nil }
+        do {
+            try Self.prepare(unit, isEffect: isEffect, sampleRate: rate, state: nil, clock: HostClock())
+            unit.deallocateRenderResources()
+            return nil
+        } catch {
+            log.error("plugin: \(component.name, privacy: .public) refused on trial — \(error.localizedDescription, privacy: .public)")
+            return "\(component.name) cannot play in stereo or mono at this sample rate. Choose another plugin, or another audio output."
+        }
+    }
+
     private func finish(_ unit: AUAudioUnit?, failure: String?, timedOut: Bool = false, slot: Slot, number: Int) {
         // An answer to a request that was replaced or withdrawn changes nothing.
         guard let request = requests[slot], request.number == number else { return }
@@ -486,14 +520,7 @@ final class PluginHost {
             // Listed by the system and still not made: its extension did not start (or took too
             // long, or was stopped). "Not installed" sent the musician to the App Store for a
             // plugin that is on the device.
-            let listed = (instruments + effects).contains(request.component)
-            let name = request.component.name
-            let seconds = UnitInstantiation.deadline.components.seconds
-            let reason = timedOut
-                ? "\(name) did not start within \(seconds) seconds. Tap Reload Plugin to try again, or use another plugin."
-                : listed
-                ? "\(name) is installed but did not start. Open the app it came with once, then tap Reload Plugin, or use another plugin."
-                : "\(name) is not installed on this device. Install it from the App Store, or choose another plugin."
+            let reason = whyNotStarted(request.component, timedOut: timedOut, again: "tap Reload Plugin")
             fail(slot, request.component, reason: reason, detail: failure)
             if replaced != nil { onUnitsChanged?() }
             return
@@ -1023,14 +1050,75 @@ final class PluginHost {
     /// taken afterwards, the unit is gone.
     /// A step of its own where a hand moved something or the song knew other settings; what a unit
     /// started with, untouched, goes in without one. False when the song refused some.
+    /// The names of the units whose settings the song does not hold now, because they could not be
+    /// read or the song refused them: what is lost when the unit goes.
     @discardableResult
-    func keepSettings(of slots: [Slot], in songStore: ProjectStore) -> Bool {
-        var kept = true
+    func keepSettings(of slots: [Slot], in songStore: ProjectStore) -> [String] {
+        var lost: [String] = []
         for slot in slots where loaded[slot] != nil {
             let edited = handMoved.contains(slot) || syncedState[slot] != nil
-            kept = store(into: songStore, only: slot, title: edited ? "Plugin Settings" : nil) && kept
+            let stored = store(into: songStore, only: slot, title: edited ? "Plugin Settings" : nil)
+            if let name = loss(in: slot, stored: stored, of: songStore.project) { lost.append(name) }
         }
-        return kept
+        return lost
+    }
+
+    /// As `keepSettings`, for every unit of the song and without a step of their own.
+    func keepAllSettings(in songStore: ProjectStore) -> [String] {
+        let stored = store(into: songStore)
+        return slots(of: songStore.project).compactMap { loss(in: $0, stored: stored, of: songStore.project) }
+    }
+
+    /// The units in `slots` whose settings the song does not hold, after a hand's moves went in as
+    /// their own step. A unit whose settings drift by themselves changes nothing in the song here.
+    func unsaved(_ slots: [Slot], in songStore: ProjectStore) -> [String] {
+        var lost: [String] = []
+        for slot in slots where loaded[slot] != nil {
+            var stored = true
+            if handMoved.contains(slot) {
+                stored = store(into: songStore, only: slot, title: songStore.canRedo ? nil : "Plugin Settings")
+            } else {
+                _ = captureCommands(for: songStore.project, only: slot)
+                capturedState = [:]
+            }
+            if let name = loss(in: slot, stored: stored, of: songStore.project) { lost.append(name) }
+        }
+        return lost
+    }
+
+    private func loss(in slot: Slot, stored: Bool, of project: Project) -> String? {
+        guard let entry = loaded[slot] else { return nil }
+        return PluginSaveProblem.loss(after: captureResults[slot], stored: stored, name: entry.component.name,
+                                      isLoaded: component(in: slot, of: project) == entry.component)
+    }
+
+    /// Every slot of the song that holds a plugin.
+    func slots(of project: Project) -> [Slot] {
+        project.tracks.flatMap { slots(of: $0) } + project.masterInserts.map { .insert($0.id) }
+    }
+
+    func slots(of track: Track) -> [Slot] {
+        let plays = track.kind == .instrument && track.instrument.device == .plugin && track.instrument.plugin != nil
+        return (plays ? [.instrument(track.id)] : []) + track.inserts.map { .insert($0.id) }
+    }
+
+    private func component(in slot: Slot, of project: Project) -> PluginComponent? {
+        switch slot {
+        case .instrument(let id): project.track(id)?.instrument.plugin
+        case .insert(let id):
+            (project.tracks.flatMap(\.inserts) + project.masterInserts).first { $0.id == id }?.plugin
+        }
+    }
+
+    /// Takes units out by `edit` once the song holds what they play. When some of it could not be
+    /// saved, nothing happens yet: the question to ask is returned, and its answer does it.
+    func takingOut(_ slots: [Slot], in songStore: ProjectStore, _ edit: @escaping @MainActor () -> Void) -> PluginLossQuestion? {
+        let lost = keepSettings(of: slots, in: songStore)
+        guard lost.isEmpty else {
+            return PluginLossQuestion(text: PluginSaveProblem.question(losing: lost), goOn: edit)
+        }
+        edit()
+        return nil
     }
 
     private func setSaveProblem(_ text: String?, for slot: Slot) {

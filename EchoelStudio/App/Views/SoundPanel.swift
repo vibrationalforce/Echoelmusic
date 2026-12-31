@@ -18,6 +18,10 @@ struct SoundPanel: View {
     @State private var passPick: Int?
     let track: Track
 
+    @State private var losing: PluginLossQuestion?
+    /// The plugin being tried before it takes the instrument's place, and why the last one did not.
+    @State private var trying: PluginComponent?
+    @State private var notChosen: String?
     @State private var isPickingFile = false
     @State private var pickingWavetable = false
     @State private var sampleTarget: MediaBrowser.SampleTarget?
@@ -29,6 +33,9 @@ struct SoundPanel: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.l) {
                 devicePicker
+                if let line = trying.map({ "Starting \($0.displayName)…" }) ?? notChosen {
+                    Text(line).font(Theme.Font.caption).foregroundStyle(Theme.Color.textSecondary)
+                }
                 // Two settings of this instrument side by side, for the session (PRO-W1).
                 CompareRow(device: .instrument(track.id))
                 // A MIDI effect on whatever plays the track — a built-in instrument or a plugin. At
@@ -77,12 +84,17 @@ struct SoundPanel: View {
             .padding(Theme.Space.l)
         }
         .background(Theme.Color.background)
+        .asking($losing)
         // A field typed into opens Echoel's number pad at the page's bottom edge, not a sheet.
         .numberPadHost()
         // On the page, not on a picker: a device switch swaps the picker out, and a new view's
         // `onChange` never fires for the value it appears with.
         .onChange(of: writer.isWriting && engine.isPlaying) { _, on in if !on { passPick = nil } }
-        .onChange(of: track.id) { passPick = nil }
+        .onChange(of: track.id) {
+            passPick = nil
+            trying = nil
+            notChosen = nil
+        }
         .onChange(of: track.instrument.device) { passPick = nil }
         .onChange(of: currentSampleTarget) { sampleTarget = nil; pendingSample = nil }
         .fileImporter(isPresented: $isPickingFile, allowedContentTypes: [.audio]) { result in
@@ -113,10 +125,7 @@ struct SoundPanel: View {
         }
         return EchoelSegments("Instrument", selection: Binding(
             get: { track.instrument.device },
-            set: { device in
-                keepPluginSettings()
-                try? store.perform(.setInstrumentDevice(track.id, device))
-            }
+            set: { device in replaceInstrument { try? store.perform(.setInstrumentDevice(track.id, device)) } }
         ), options: devices)
     }
 
@@ -136,19 +145,35 @@ struct SoundPanel: View {
     /// The chosen plugin and the switch to it, as one undo step. One of Echoelmusic's own units
     /// switches the track to that built-in instrument; the app never hosts its own components.
     private func choose(_ component: PluginComponent) {
-        keepPluginSettings()
+        notChosen = nil
         if let device = InstrumentDevice(ownComponent: component) {
-            try? store.perform(.setInstrumentDevice(track.id, device))
+            replaceInstrument { try? store.perform(.setInstrumentDevice(track.id, device)) }
             return
         }
-        try? store.perform([.setInstrumentPlugin(track.id, component), .setInstrumentDevice(track.id, .plugin)],
-                           title: "Choose Plugin")
+        // Tried first, beside the one that plays: a plugin that does not start left the track silent,
+        // and the working instrument was gone.
+        let before = track.instrument, generation = store.documentGeneration, id = track.id
+        trying = component
+        Task {
+            let refusal = await engine.plugins.refusal(of: component, isEffect: false)
+            guard trying == component else { return }
+            trying = nil
+            guard generation == store.documentGeneration, let now = store.project.track(id)?.instrument,
+                  now.device == before.device, now.plugin == before.plugin else { return }
+            if let refusal {
+                notChosen = refusal + " This track keeps its instrument."
+                return
+            }
+            replaceInstrument {
+                try? store.perform([.setInstrumentPlugin(id, component), .setInstrumentDevice(id, .plugin)], title: "Choose Plugin")
+            }
+        }
     }
 
     /// A plug-in is asked for its settings before another instrument takes its place, so Undo
     /// brings back the sound that played.
-    private func keepPluginSettings() {
-        engine.plugins.keepSettings(of: [.instrument(track.id)], in: store)
+    private func replaceInstrument(_ edit: @escaping @MainActor () -> Void) {
+        losing = engine.plugins.takingOut([.instrument(track.id)], in: store, edit)
     }
 
     @ViewBuilder private var pluginStatus: some View {

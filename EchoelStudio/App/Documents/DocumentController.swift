@@ -215,7 +215,9 @@ final class DocumentController {
     /// Runs before another song replaces the open one. The app sets it to write the plugins'
     /// current settings into the song, which they keep to themselves until asked; without it a
     /// built-in effect's tweaks since the app last left the foreground were lost on a switch.
-    @ObservationIgnored var beforeLeavingSong: (() -> Void)?
+    /// Names the plugins whose settings could not go into the song: they are lost once it is left.
+    @ObservationIgnored var beforeLeavingSong: (() -> [String])?
+    @ObservationIgnored private var leavingWithoutSettings = PluginLossConsent()
     /// Synchronous, only after the store has accepted the new document. A refused open keeps its cue.
     @ObservationIgnored var didOpenProject: (() -> Void)?
 
@@ -773,7 +775,7 @@ final class DocumentController {
     /// disk, so it waits too. `next` is the song asked for, nil for a new one; the line names
     /// both, since a song that just arrived from Files would otherwise read as "this song".
     private func mayLeaveSong(for next: String?) -> Bool {
-        beforeLeavingSong?()
+        let lost = beforeLeavingSong?() ?? []
         guard saveNow() else {
             if recoveryTask != nil || oversizeRecovery != nil { return false }
             let open = currentURL?.deletingPathExtension().lastPathComponent ?? "the open song"
@@ -782,6 +784,10 @@ final class DocumentController {
             } else {
                 saveError = "Could not save \(open), so \(next ?? "no new song") \(next == nil ? "was started" : "did not open"). \(open) stays open with your changes."
             }
+            return false
+        }
+        guard leavingWithoutSettings.mayLeave(losing: lost, now: .now) else {
+            lastError = PluginSaveProblem.staysOpen(for: lost)
             return false
         }
         return true
@@ -3182,7 +3188,16 @@ final class DocumentController {
             lastError = "The song changed while loading. Please start Bake Effects again."
             return
         }
+        // The bake takes the region off its track, so it must have what the effects play now.
+        func effectsAreKept() -> Bool {
+            let slots = store.project.track(trackID).map { $0.inserts.filter { !$0.isBypassed }.map { PluginHost.Slot.insert($0.id) } } ?? []
+            let lost = plugins.unsaved(slots, in: store)
+            guard let name = lost.first else { return true }
+            lastError = "Nothing was baked: \(name)'s current settings could not be read, and the bake would sound different."
+            return false
+        }
         plugins.store(into: store)
+        guard effectsAreKept() else { return }
         let project = store.project
         let buffers = samples
         guard buffers[region.media] != nil else {
@@ -3201,7 +3216,7 @@ final class DocumentController {
             lastError = "Nothing was baked: \(offline.missing.joined(separator: ", ")) could not load."
             return
         }
-        guard song == songsOpened else { return }
+        guard song == songsOpened, effectsAreKept() else { return }
         guard store.project == project else {
             lastError = "The song changed before rendering. Please start Bake Effects again."
             return
@@ -3236,12 +3251,13 @@ final class DocumentController {
             }
             return
         }
-        // The offline render yielded to the editor. Only replace the region
-        // if the project still matches the rendered snapshot.
-        guard project == store.project else {
+        // The offline render yielded to the editor. Only replace the region if the project still
+        // matches the rendered snapshot, with a knob turned in a plugin meanwhile taken in first.
+        let kept = effectsAreKept()
+        guard kept, project == store.project else {
             try? FileManager.default.removeItem(at: url)
             takeAbandoned(target)
-            lastError = "The song changed during rendering. Your edit was kept. Please start Bake Effects again."
+            if kept { lastError = "The song changed during rendering. Your edit was kept. Please start Bake Effects again." }
             return
         }
         defer { takeLanded(target.id) }

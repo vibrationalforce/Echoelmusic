@@ -1,6 +1,6 @@
 import EchoelCore
 import XCTest
-@testable import EchoelHost
+@testable import EchoelEngine
 
 /// The sentence a plugin's page shows when its settings did not reach the song.
 final class PluginSaveProblemTests: XCTestCase {
@@ -33,6 +33,36 @@ final class PluginSaveProblemTests: XCTestCase {
     func testASongThatRefusesTheSettingsSaysWhyAndWhatItKeeps() {
         let text = PluginSaveProblem.refused(name: "Ripple", reason: "the track has no plugin")
         XCTAssertEqual(text, "The song did not take Ripple's settings (the track has no plugin). It keeps the settings saved before.")
+    }
+
+    /// Taking a unit out: read and stored loses nothing. Not readable, too large or refused by the song
+    /// is told apart from "nothing changed", which it was until 2026-12-31.
+    func testOnlySettingsTheSongHoldsAreNoLoss() {
+        func loss(_ capture: PluginStateCapture?, stored: Bool = true, isLoaded: Bool = true) -> String? {
+            PluginSaveProblem.loss(after: capture, stored: stored, name: "Ripple", isLoaded: isLoaded)
+        }
+        XCTAssertNil(loss(.unchanged))
+        XCTAssertNil(loss(.changed(Data([1]))))
+        XCTAssertEqual(loss(.changed(Data([1])), stored: false), "Ripple", "the song refused them")
+        for failed in [PluginStateCapture.unavailable, .notSerializable, .tooLarge(byteCount: 9)] {
+            XCTAssertEqual(loss(failed), "Ripple", "\(failed)")
+        }
+        XCTAssertEqual(loss(nil), "Ripple", "never asked is not saved")
+        XCTAssertNil(loss(.unavailable, isLoaded: false), "a unit that is not loaded plays nothing")
+        XCTAssertTrue(PluginSaveProblem.question(losing: ["Ripple", "Glow", "Fold"]).contains("Ripple, Glow and Fold"))
+        XCTAssertTrue(PluginSaveProblem.staysOpen(for: ["Ripple"]).contains("of Ripple could"))
+    }
+
+    func testLeavingASongAsksOnceAndNeverLocks() {
+        var consent = PluginLossConsent()
+        let start = ContinuousClock.now
+        XCTAssertTrue(consent.mayLeave(losing: [], now: start))
+        XCTAssertFalse(consent.mayLeave(losing: ["Ripple"], now: start))
+        XCTAssertFalse(consent.mayLeave(losing: ["Ripple", "Glow"], now: start + .seconds(1)), "another loss is another question")
+        XCTAssertTrue(consent.mayLeave(losing: ["Ripple", "Glow"], now: start + .seconds(5)))
+        XCTAssertFalse(consent.mayLeave(losing: ["Ripple", "Glow"], now: start + .seconds(6)), "the next song asks again")
+        XCTAssertFalse(consent.mayLeave(losing: ["Ripple", "Glow"], now: start + .seconds(600)), "an old answer is none")
+        XCTAssertTrue(consent.mayLeave(losing: [], now: start + .seconds(601)))
     }
 
     func testSizesReadAsMegabytesWithOneDecimal() {

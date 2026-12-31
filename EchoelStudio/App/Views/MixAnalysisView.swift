@@ -19,6 +19,7 @@ struct MixAnalysisView: View {
     @State private var isMeasuring = false
     @State private var failed = false
     @State private var applied = false
+    @State private var losing: PluginLossQuestion?
 
     var body: some View {
         List {
@@ -139,10 +140,12 @@ struct MixAnalysisView: View {
             ForEach(Array(suggestion.notes.enumerated()), id: \.offset) { _, note in NoteText(note) }
             Button("Apply to Master") {
                 // The replaced effects are asked first, so Undo brings back the sound that played.
-                engine.plugins.keepSettings(of: store.project.masterInserts.map { .insert($0.id) }, in: store)
-                applied = documents.apply(suggestion, measuredOn: song)
+                losing = engine.plugins.takingOut(store.project.masterInserts.map { .insert($0.id) }, in: store) {
+                    applied = documents.apply(suggestion, measuredOn: song)
+                }
             }
             .buttonStyle(EchoelRowButtonStyle())
+            .asking($losing)
             if applied { NoteText("Applied. Play the song, or export at \(target.loudness.title) to measure the result.") }
         }
     }

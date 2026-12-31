@@ -32,6 +32,29 @@ public enum PluginSaveProblem {
         }
     }
 
+    /// What goes with a unit that is about to be taken out, or nil when nothing does: it is not
+    /// loaded, or the song holds what it plays. A capture that could not read the unit is no "nothing
+    /// changed", and neither is a song that refused the settings (`stored`).
+    public static func loss(after capture: PluginStateCapture?, stored: Bool, name: String, isLoaded: Bool) -> String? {
+        guard isLoaded, !(stored && capture?.wasRead == true) else { return nil }
+        return name
+    }
+
+    /// The question before units named `names` are taken out for good.
+    public static func question(losing names: [String]) -> String {
+        "The settings of \(list(names)) could not be saved in the song. Without them, Undo brings back the settings saved before."
+    }
+
+    /// The line while the open song stays because of `names`; asked for again, the other song opens.
+    public static func staysOpen(for names: [String]) -> String {
+        "The song stays open: the settings of \(list(names)) could not be saved in it. Save them as a preset in the plugin, or open the other song again to go on without them."
+    }
+
+    private static func list(_ names: [String]) -> String {
+        guard let last = names.last, names.count > 1 else { return names.first ?? "a plugin" }
+        return names.dropLast().joined(separator: ", ") + " and " + last
+    }
+
     /// The song refused the settings the plugin gave (`ProjectStore` threw).
     public static func refused(name: String, reason: String) -> String {
         "The song did not take \(name)'s settings (\(reason)). It keeps the settings saved before."

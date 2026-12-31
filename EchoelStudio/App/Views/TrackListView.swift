@@ -59,6 +59,7 @@ struct TrackRow: View {
     /// growing with the text. Beside four buttons a 375 pt phone left it about 45 pt, a few letters
     /// (W18, M8); readable names come before short rows (founder decision, W18b-2).
     @ScaledMetric(relativeTo: .body) private var nameRoom: CGFloat = 90
+    @State private var losing: PluginLossQuestion?
     let track: Track
     let open: (TrackID) -> Void
 
@@ -107,9 +108,16 @@ struct TrackRow: View {
                     }
                 }
             }
-            Button("Delete Track", role: .destructive) {
-                documents.attempt(.removeTrack(track.id))
-            }
+            Button("Delete Track", role: .destructive) { deleteTrack() }
+        }
+        .asking($losing)
+    }
+
+    /// Its plugins are asked for their settings while they are there, so Undo brings the sound back.
+    private func deleteTrack() {
+        let id = track.id, documents = documents
+        losing = engine.plugins.takingOut(engine.plugins.slots(of: track), in: store) {
+            documents.attempt(.removeTrack(id))
         }
     }
 
@@ -136,9 +144,7 @@ struct TrackRow: View {
         .accessibilityAction(named: "Rename Track") { router.sheet = .rename(.track(track.id)) }
         .accessibilityAction(named: "Move Track Up") { move(by: -1) }
         .accessibilityAction(named: "Move Track Down") { move(by: 1) }
-        .accessibilityAction(named: "Delete Track") {
-            documents.attempt(.removeTrack(track.id))
-        }
+        .accessibilityAction(named: "Delete Track") { deleteTrack() }
     }
 
     /// Arm, the video doors, live play, mute and solo, side by side whatever the layout.

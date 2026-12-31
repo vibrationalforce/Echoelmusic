@@ -106,10 +106,10 @@ struct EchoelStudioApp: App {
         documents.didOpenProject = { [weak engine] in engine?.forgetCue() }
         // Opening another song saves this one first, with the plugins' settings in it.
         documents.beforeLeavingSong = { [weak store, weak engine, weak phoneMotion, weak recording] in
-            guard let store, let engine else { return }
+            guard let store, let engine else { return [] }
             phoneMotion?.finishMotionTake()
             recording?.finishBioPan()
-            engine.plugins.store(into: store)
+            return engine.plugins.keepAllSettings(in: store)
         }
         // A control moved in a plugin's own interface: the learn target while learning, else written.
         engine.plugins.onParameterMoved = { [weak writer, weak midi] address, position, phase in
