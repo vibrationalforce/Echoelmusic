@@ -111,7 +111,12 @@ enum StudioSheet: Identifiable, Hashable {
 @MainActor
 @Observable
 final class StudioRouter {
-    var sheet: StudioSheet?
+    var sheet: StudioSheet? {
+        didSet { if let sheet, sheet.picksForTheSong { pick = sheet } }
+    }
+    /// The picker last opened for the song that is open now. The system's own pickers can close their
+    /// sheet before they hand over the file, so the file is not judged by the sheet.
+    @ObservationIgnored private var pick: StudioSheet?
     /// A finished export or share that found another sheet open. It waits for that one to close
     /// instead of taking the slot from it — a pending song-tool preview, an editor in use, a
     /// file picker (audit 2026-10-23).
@@ -119,13 +124,15 @@ final class StudioRouter {
 
     /// Another song opened (`StudioSheet.picksForTheSong`).
     func songChanged() {
+        pick = nil
         if sheet?.picksForTheSong == true { sheet = nil }
     }
 
-    /// Whether `picker` may still hand over its file; closes it.
+    /// Whether `picker` may still hand over its file, once; closes it.
     func takesPick(_ picker: StudioSheet) -> Bool {
-        guard sheet == picker else { return false }
-        sheet = nil
+        guard pick == picker else { return false }
+        pick = nil
+        if sheet == picker { sheet = nil }
         return true
     }
 
