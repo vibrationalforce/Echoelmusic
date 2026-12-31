@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Resonanzfeld · Echoelmusic</title>
+<style>
+*{box-sizing:border-box}html{color-scheme:dark;background:#0b141a;color:#ecf0ef;font:100%/1.5 system-ui,sans-serif}
+body{margin:0}main{max-width:60rem;margin:auto;padding:clamp(1rem,4vw,3rem)}h1{font-size:clamp(2rem,7vw,4rem);line-height:1.04;margin:0 0 .4em;letter-spacing:-.04em}
+p{margin:.5rem 0 1.1rem}canvas{display:block;width:100%;height:auto;aspect-ratio:2/1;border:1px solid #536a71;border-radius:.75rem;background:#0b141a}
+input,button,audio{min-inline-size:0;max-width:100%;min-height:44px;font:inherit}input[type=range]{width:100%;accent-color:#6ed4c2}input[type=checkbox]{min-height:0;width:1.35rem;height:1.35rem;accent-color:#6ed4c2}
+input::file-selector-button{min-height:44px;margin-right:.65rem;padding:0 .9rem}audio{width:100%;margin:.5rem 0}
+fieldset{min-inline-size:0;margin:1rem 0;padding:.75rem 1rem;border:1px solid #536a71;border-radius:.6rem}fieldset label{display:flex;align-items:center;min-height:44px;gap:.45rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:1rem}
+:focus-visible{outline:3px solid #f4c679;outline-offset:3px}output{font-variant-numeric:tabular-nums;margin-left:auto}
+</style><main><h1>Resonanzfeld</h1>
+<p>Öffne eine eigene Audiodatei und drücke auf Wiedergabe. Anschläge und Klangfarbe zeichnen die Linien der Platte. Die Datei bleibt auf deinem Gerät.</p>
+<canvas id="view" width="960" height="480" aria-label="Knotenlinien der Klangplatte"></canvas>
+<fieldset><legend>Dein Klang</legend><label for="track">Audiodatei öffnen</label><input id="track" type="file" accept="audio/*"><audio id="audio" controls preload="metadata"></audio></fieldset>
+<fieldset><legend>Bild spielen</legend><div class="grid"><div><label for="phase">Drehung <output id="angle">0°</output></label><input type="range" id="phase" min="0" max="360" value="0"></div><div><label for="blend">Mustermischung <output id="mix">45 %</output></label><input type="range" id="blend" min="0" max="100" value="45"></div></div>
+<label><input id="still" type="checkbox"> Ruhiges Bild ohne Audiobewegung</label></fieldset>
+<p role="status" id="status">Bereit.</p></main>
+<script id="fragment" type="text/plain">__SHADER__</script>
+<script>
+'use strict';
+const byId=id=>document.getElementById(id);
+const view=byId('view'), player=byId('audio'), track=byId('track'), still=byId('still');
+const phase=byId('phase'), blend=byId('blend'), statusText=byId('status');
+const preference=matchMedia('(prefers-reduced-motion: reduce)');
+still.checked=preference.matches;
+preference.addEventListener('change',e=>{still.checked=e.matches; redraw();});
+let url='', ctx, analyser, bytes, draw, frame=0;
+const bands=new Uint8Array(16);
+function build(){
+  const gl=view.getContext('webgl',{antialias:false}); if(!gl) return;
+  const program=gl.createProgram();
+  function attach(type,source){const shader=gl.createShader(type);gl.shaderSource(shader,source);gl.compileShader(shader);
+    if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(shader));
+    gl.attachShader(program,shader);gl.deleteShader(shader);}
+  attach(gl.VERTEX_SHADER,'attribute vec2 pos; varying vec2 uv; void main(){uv=(pos+1.0)*0.5;gl_Position=vec4(pos,0.,1.);}');
+  const headers='precision highp float; varying vec2 uv; uniform vec2 RENDERSIZE; uniform float phase,blend; uniform bool still; uniform sampler2D spectrum;\n#define isf_FragNormCoord uv\n#define IMG_NORM_PIXEL(s,p) texture2D(s,p)\n';
+  attach(gl.FRAGMENT_SHADER,headers+byId('fragment').textContent); gl.linkProgram(program);
+  if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
+  gl.useProgram(program);const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+  const pos=gl.getAttribLocation(program,'pos');gl.enableVertexAttribArray(pos);gl.vertexAttribPointer(pos,2,gl.FLOAT,false,0,0);
+  const texture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,texture);
+  for(const [param,value] of [[gl.TEXTURE_MAG_FILTER,gl.NEAREST],[gl.TEXTURE_MIN_FILTER,gl.NEAREST],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,param,value);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.LUMINANCE,16,1,0,gl.LUMINANCE,gl.UNSIGNED_BYTE,bands);
+  const location=n=>gl.getUniformLocation(program,n);
+  const uf=location('phase'),ub=location('blend'),us=location('still');
+  gl.uniform2f(location('RENDERSIZE'),view.width,view.height);gl.uniform1i(location('spectrum'),0);
+  return ()=>{gl.uniform1f(uf,Number(phase.value)/360);gl.uniform1f(ub,Number(blend.value)/100);
+    gl.uniform1i(us,Number(still.checked));gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,16,1,gl.LUMINANCE,gl.UNSIGNED_BYTE,bands);gl.drawArrays(gl.TRIANGLES,0,3);};
+}
+function redraw(){cancelAnimationFrame(frame);frame=0;
+  if(analyser && !player.paused && !still.checked){analyser.getByteFrequencyData(bytes);
+    for(let i=0;i<16;i++){const start=Math.floor(i*bytes.length/16),end=Math.floor((i+1)*bytes.length/16);let peak=0;for(let j=start;j<end;j++)peak=Math.max(peak,bytes[j]);bands[i]=peak;}
+  }else bands.fill(0);
+  if(draw)draw();
+  if(draw && !player.paused && !player.ended && !still.checked)frame=requestAnimationFrame(redraw);
+}
+try{draw=build();}catch(e){draw=null;}
+if(!draw)statusText.textContent='WebGL ist hier nicht verfügbar. Die Audiodatei lässt sich weiterhin abspielen.';
+track.addEventListener('change',()=>{const file=track.files[0];if(!file)return;player.pause();if(url)URL.revokeObjectURL(url);
+  url=URL.createObjectURL(file);player.src=url;statusText.textContent=draw?'Datei bereit. Wiedergabe startet mit Play.':'Audio bereit. WebGL ist hier nicht verfügbar.';});
+player.addEventListener('play',async()=>{try{if(draw&&!ctx){ctx=new AudioContext();analyser=ctx.createAnalyser();
+  analyser.fftSize=1024;analyser.smoothingTimeConstant=0.82;const source=ctx.createMediaElementSource(player);
+  source.connect(analyser);analyser.connect(ctx.destination);bytes=new Uint8Array(analyser.frequencyBinCount);}
+  if(ctx)await ctx.resume();redraw();}catch(e){statusText.textContent='Die Audioanalyse konnte nicht gestartet werden.';}});
+player.addEventListener('error',()=>{statusText.textContent='Diese Datei lässt sich in diesem Browser nicht abspielen.';});
+for(const event of ['pause','ended'])player.addEventListener(event,redraw);
+for(const control of [phase,blend,still])control.addEventListener('input',()=>{byId('angle').value=phase.value+'°';byId('mix').value=blend.value+' %';redraw();});
+window.addEventListener('pagehide',()=>{cancelAnimationFrame(frame);});
+window.addEventListener('pageshow',redraw);redraw();
+</script></html>
