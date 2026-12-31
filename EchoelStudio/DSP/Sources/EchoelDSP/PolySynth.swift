@@ -447,7 +447,7 @@ public struct PolySynth: Sendable {
         voices = (0..<Swift.max(1, voiceCount)).map { _ in SynthVoice(patch: patch, sampleRate: rate) }
     }
 
-    public var activeVoiceCount: Int { voices.reduce(0) { $0 + ($1.isActive ? 1 : 0) } }
+    public var activeVoiceCount: Int { voices.indices.reduce(0) { $0 + (voices[$1].isActive ? 1 : 0) } }
 
     /// The tuning the next notes start in. A note already sounding keeps its pitch: retuning it
     /// would be a jump in the middle of a held tone. Arithmetic only: render-safe.
@@ -509,9 +509,10 @@ public struct PolySynth: Sendable {
     private func slideVoice(for pitch: UInt8) -> Int? {
         guard patch.slide.isFinite, patch.slide > 0, lastStartClock != clock else { return nil }
         var newest: (index: Int, order: UInt64)?
-        for (i, voice) in voices.enumerated() where voice.isActive && voice.isHeld {
-            if voice.pitch == pitch { return nil }
-            if newest.map({ voice.startOrder > $0.order }) ?? true { newest = (i, voice.startOrder) }
+        for i in voices.indices where voices[i].isActive && voices[i].isHeld {
+            if voices[i].pitch == pitch { return nil }
+            let order = voices[i].startOrder
+            if newest.map({ order > $0.order }) ?? true { newest = (i, order) }
         }
         return newest?.index
     }
@@ -700,14 +701,17 @@ public struct PolySynth: Sendable {
         var free: Int?
         var oldestReleased: (index: Int, order: UInt64)?
         var oldestHeld: (index: Int, order: UInt64)?
-        for (i, voice) in voices.enumerated() {
-            if voice.isActive, voice.pitch == pitch { return i }
-            if !voice.isActive {
+        // By index: a loop over the voices themselves copied each whole voice, on the render thread and
+        // for every note, and was a good part of what a chord's first block cost.
+        for i in voices.indices {
+            if voices[i].isActive, voices[i].pitch == pitch { return i }
+            let order = voices[i].startOrder
+            if !voices[i].isActive {
                 if free == nil { free = i }
-            } else if !voice.isHeld {
-                if oldestReleased.map({ voice.startOrder < $0.order }) ?? true { oldestReleased = (i, voice.startOrder) }
-            } else if oldestHeld.map({ voice.startOrder < $0.order }) ?? true {
-                oldestHeld = (i, voice.startOrder)
+            } else if !voices[i].isHeld {
+                if oldestReleased.map({ order < $0.order }) ?? true { oldestReleased = (i, order) }
+            } else if oldestHeld.map({ order < $0.order }) ?? true {
+                oldestHeld = (i, order)
             }
         }
         return free ?? oldestReleased?.index ?? oldestHeld?.index ?? 0
