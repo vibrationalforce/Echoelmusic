@@ -137,6 +137,17 @@ final class FilmTests: XCTestCase {
         XCTAssertEqual(project.tick(of: later), line)
     }
 
+    func testALandingSaysWhichHitItTakesOffItsLine() throws {
+        var project = Project(tempo: 120)
+        let near = FilmPoint(frame: 1_245, name: "Glass"), later = FilmPoint(frame: 1_253, name: "Fall"), early = FilmPoint(frame: 780, name: "Door")
+        project.film = Film(points: [early, near, later])
+        XCTAssertNil(project.landing(of: near)?.releases, "nothing stands on a line yet")
+        for command in try XCTUnwrap(project.landingCommands(for: later)) { try command.apply(to: &project) }
+        XCTAssertEqual(project.landing(of: near)?.releases, later)
+        XCTAssertNil(project.landing(of: early)?.releases)
+        XCTAssertNil(project.landing(of: later)?.releases)
+    }
+
     func testDropFrameKeepsAStartItHasNoLabelFor() {
         let ntsc = FilmRate(30_000, 1_001), double = FilmRate(60_000, 1_001)
         for (rate, label, kept) in [(ntsc, "09:59:00:00", "09:59:00;02"), (ntsc, "10:01:00:01", "10:01:00;02"), (double, "00:59:00:03", "00:59:00;04"),

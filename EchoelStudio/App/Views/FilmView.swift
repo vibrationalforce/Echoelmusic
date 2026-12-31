@@ -171,7 +171,9 @@ struct FilmPointActions: View {
     var body: some View {
         if let landing = store.project.landing(of: point) {
             // The tempo that puts the bar line on this frame; video and subtitles stay on theirs.
-            Button("Land Bar \(landing.bar + 1) Here (\(landing.bpm.formatted(.number.precision(.fractionLength(0...2)))) BPM)", systemImage: "metronome") {
+            let tempo = landing.bpm.formatted(.number.precision(.fractionLength(0...2)))
+            let release = landing.releases.map { ", Takes \($0.name) off Its Bar" } ?? ""
+            Button("Land Bar \(landing.bar + 1) Here (\(tempo) BPM)\(release)", systemImage: "metronome") {
                 guard let commands = store.project.landingCommands(for: point) else { return }
                 documents.attempt(commands, title: "Land Bar on Hit")
             }

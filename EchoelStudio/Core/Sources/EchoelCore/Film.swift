@@ -227,6 +227,9 @@ extension Project {
         /// already stands on a bar line, so a hit landed before stays landed.
         public let from: Tick
         public let bpm: Double
+        /// The next later point that stands on a bar line and would leave it: its line lies here
+        /// too, or no tempo of the app's range brings the song back to it.
+        public let releases: FilmPoint?
     }
 
     /// Nil when no tempo of the app's range does it, or a tempo ramp runs there: a ramp has no one tempo to set.
@@ -247,7 +250,11 @@ extension Project {
             let seconds = target - map.seconds(at: from)
             guard seconds > 0 else { continue }
             let bpm = 60 * Double(line.tick - from) / Double(MusicalTime.ticksPerQuarter) / seconds
-            if bpm.isFinite, Tempo.range.contains(bpm) { return Landing(bar: line.bar, tick: line.tick, from: from, bpm: bpm) }
+            if bpm.isFinite, Tempo.range.contains(bpm) {
+                let next = film.points.first { $0.frame > point.frame && landedTick(of: $0, map: map, meter: meter) != nil }
+                return Landing(bar: line.bar, tick: line.tick, from: from, bpm: bpm,
+                               releases: holdingLaterPoints(after: point, on: line.tick).isEmpty ? next : nil)
+            }
         }
         return nil
     }
@@ -271,11 +278,11 @@ extension Project {
 
     /// The tempo from `line` on, where `point` lands, that brings the song back to its old clock by
     /// the next tempo change or the next point on a bar line. Empty when no later point stands on
-    /// one, or no tempo of the app's range does it: then the later points move off their lines.
+    /// one, or no tempo of the app's range does it: then `Landing.releases` names the point that moves off.
     private func holdingLaterPoints(after point: FilmPoint, on line: Tick) -> [Command] {
         let map = tempoMap, meter = meterMap
         guard let film, let landed = film.points.lazy.filter({ $0.frame > point.frame })
-            .compactMap({ landedTick(of: $0, map: map, meter: meter) }).first(where: { $0 > line }) else { return [] }
+            .compactMap({ landedTick(of: $0, map: map, meter: meter) }).first, landed > line else { return [] }
         let here = tempoChanges.last { $0.tick <= line }, next = tempoChanges.first { $0.tick > line }
         guard ![here, next].contains(where: { $0.map { $0.curve != TempoCurve.step } ?? false }) else { return [] }
         let back = Swift.min(landed, next?.tick ?? landed)
