@@ -40,4 +40,49 @@ final class LaneScanTests: XCTestCase {
             }
         }
     }
+
+    /// The same after a tempo change, where one region reads on from where it was and others are over:
+    /// a block finds what a look at the whole lane finds there.
+    func testAfterATempoChangeABlockFindsTheSame() throws {
+        var seed: UInt64 = 0xD1B5_4A32_D192_ED03
+        func random(_ below: Int) -> Int {
+            seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17
+            return Int(seed % UInt64(below))
+        }
+        let media = MediaFile(name: "Tone", path: "Media/tone.wav", frameCount: 480_000, sampleRate: 48_000)
+        let buffer = try XCTUnwrap(SampleBuffer(samples: [Float](repeating: 0.1, count: media.frameCount), sampleRate: 48_000))
+        func lane(_ project: Project, _ generation: UInt64) throws -> EngineSnapshot.AudioLane {
+            try XCTUnwrap(EngineSnapshot(plan: PlaybackPlan(compiling: project), project: project, slots: [:], sampleRate: 48_000,
+                                         generation: generation, samples: [media.id: buffer]).audioLanes.first)
+        }
+        var readOn = 0
+        for (round, tempo) in [60.0, 90, 119, 121, 160, 240].enumerated() {
+            var project = Project(tempo: 120)
+            let track = TrackID()
+            try Command.addMedia(media).apply(to: &project)
+            try Command.addTrack(id: track, name: "A", kind: .audio, index: nil).apply(to: &project)
+            project.tracks[0].regions = (0..<60).map { _ in
+                AudioRegion(media: media.id, start: Tick(random(40_000)), offset: 0, length: 1_000 + random(30_000))
+            }.sorted { $0.start < $1.start }
+            let old = try lane(project, UInt64(2 * round + 1))
+            try Command.setTempo(bpm: tempo).apply(to: &project)
+            let new = try lane(project, UInt64(2 * round + 2))
+            for _ in 0..<40 {
+                let was = old.regions[random(old.regions.count)].startSample + Int64(1 + random(900))
+                let now = Int64(Double(was) * 120 / tempo)
+                let reading = LaneReading().following(old, at: was, in: new, at: now, retimed: true, glide: 0)
+                var all: [(region: EngineSnapshot.Region, index: Int)] = []
+                reading.forEachSounding(in: new, from: 0, to: .max) { all.append(($0, $1)) }
+                if all.contains(where: { $0.region.startSample != new.regions[$0.index].startSample }) { readOn += 1 }
+                for block in 0..<200 {
+                    let start = block < 100 ? now + Int64(block) * 512 : Int64(random(1_600_000)), end = start + 512
+                    var found: [Int] = []
+                    reading.forEachSounding(in: new, from: start, to: end) { found.append($1) }
+                    let expected = all.filter { $0.region.startSample < end && $0.region.endSample > start }.map(\.index)
+                    XCTAssertEqual(found.sorted(), expected.sorted(), "tempo \(tempo), from \(start)")
+                }
+            }
+        }
+        XCTAssertGreaterThan(readOn, 40, "a region that reads on was among them")
+    }
 }
