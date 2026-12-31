@@ -3,11 +3,11 @@
   "audit_date": "2026-12-30",
   "source": {
     "commit": "acb2fb9bc21abaa2029485c94a1aae71ce22157e",
-    "feature_matrix_blob": "54e77aeb6d3a1e7a301a517f23030a25b2f58907",
+    "feature_matrix_blob": "728ce3e5d52d9908cd9e90570f4b8f6491a56545",
     "auv3_plist_blob": "71a54dfef83b567f00532d0d1df958fa158745b5",
     "feature_snapshot": "2026-12-22"
   },
-  "note": "The song menu gained the score and the clip editor a third way to show its notes; the named lines were moved with their controls. No plug-in format or evidence changed.",
+  "note": "The piano roll counts its grid from the bar line; the named lines were moved with their controls. No plug-in format or evidence changed.",
   "formats": [
     {
       "id": "AUv3",

@@ -298,13 +298,12 @@ struct ScoreEditor: View {
     @AppStorage("score.finest") private var finest: Score.Finest = .sixteenth
     let track: Track
     let clip: Clip
-    /// The magnet's step for earlier and later; 0 with it off.
-    let grid: Tick
+    /// The magnet's step for earlier and later.
+    let step: Tick
     let audition: (Int, Int) -> Void
     @Binding var selected: Set<NoteID>
 
     private var chosen: [Note] { clip.notes.filter { selected.contains($0.id) } }
-    private var step: Tick { grid > 0 ? grid : NoteEditing.freeNoteLength }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {

@@ -100,13 +100,76 @@ public enum SnapGrid: String, CaseIterable, Sendable {
     /// step is never longer than what is left of the bar. Off returns the tick itself.
     public func nearest(_ tick: Tick, meter: MeterMap) -> Tick {
         let clamped = Swift.min(Swift.max(0, tick), MusicalTime.maximumTick)
-        guard let step = step(at: clamped, meter: meter), step > 0 else { return clamped }
-        let barStart = meter.barStart(at: clamped)
-        let barEnd = barStart + meter.ticksPerBar(at: clamped)
-        let lower = barStart + (clamped - barStart) / step * step
-        let upper = Swift.min(lower + step, barEnd)
+        guard let (lower, upper) = lines(around: clamped, meter: meter) else { return clamped }
         let rounded = clamped - lower >= (upper - lower + 1) / 2 ? upper : lower
         return rounded > MusicalTime.maximumTick ? lower : rounded
+    }
+
+    /// The grid line at or before `tick` and the one after it, counted from the bar line; nil with
+    /// the magnet off.
+    fileprivate func lines(around tick: Tick, meter: MeterMap) -> (before: Tick, after: Tick)? {
+        guard let step = step(at: tick, meter: meter), step > 0 else { return nil }
+        let bar = meter.barStart(at: tick)
+        let before = bar + (tick - bar) / step * step
+        return (before, Swift.min(before + step, bar + meter.ticksPerBar(at: tick)))
+    }
+}
+
+/// The lines notes are written on in one clip: the magnet's choice in the clip's own meter. They
+/// count from each bar line, as Quantize does, so a triplet in 3/4 or a bar after a meter change
+/// is written where it is drawn.
+public struct NoteGrid: Equatable, Sendable {
+    public let snap: SnapGrid
+    public let meter: MeterMap
+
+    public init(_ snap: SnapGrid, meter: MeterMap) {
+        self.snap = snap
+        self.meter = meter
+    }
+
+    /// The step the editor's actions count in: the magnet's, or a sixteenth with it off.
+    public var step: Tick {
+        let step = snap.editorStep(meter: meter)
+        return step > 0 ? step : NoteEditing.freeNoteLength
+    }
+
+    /// The step speech counts in, always one VoiceOver can name.
+    public var spokenStep: Tick { NoteEditing.spokenStep(for: snap.editorStep(meter: meter)) }
+
+    /// The grid an action in whole steps uses: this one, or a sixteenth's with the magnet off.
+    var counted: NoteGrid { snap == .off ? NoteGrid(.sixteenth, meter: meter) : self }
+
+    func nearest(_ tick: Tick) -> Tick { snap.nearest(tick, meter: meter) }
+
+    /// The line at or before `tick`; `tick` itself with the magnet off.
+    func line(atOrBefore tick: Tick) -> Tick { snap.lines(around: Swift.max(0, tick), meter: meter)?.before ?? Swift.max(0, tick) }
+
+    /// The line at or after `tick`; `tick` itself with the magnet off.
+    func line(atOrAfter tick: Tick) -> Tick {
+        guard let lines = snap.lines(around: Swift.max(0, tick), meter: meter) else { return Swift.max(0, tick) }
+        return lines.before == tick ? tick : lines.after
+    }
+
+    /// How long a note written at `start` is: to the next line from a line, a whole step from
+    /// anywhere else, nil with the magnet off.
+    func length(from start: Tick) -> Tick? {
+        guard let lines = snap.lines(around: start, meter: meter) else { return nil }
+        return lines.before == start ? lines.after - start : snap.step(at: start, meter: meter)
+    }
+
+    /// The lines to draw up to `length`, none closer than `spacing` ticks but at a bar line, which
+    /// is always there.
+    public func lines(upTo length: Tick, spacing: Double) -> [Tick] {
+        var lines: [Tick] = []
+        var bar: Tick = 0
+        while bar <= length {
+            let end = bar + meter.ticksPerBar(at: bar)
+            var step = Swift.max(counted.snap.step(at: bar, meter: meter) ?? NoteEditing.freeNoteLength, 1)
+            while Double(step) < spacing, step < end - bar { step *= 2 }
+            lines.append(contentsOf: stride(from: bar, to: Swift.min(end, length + 1), by: Tick.Stride(step)))
+            bar = end
+        }
+        return lines
     }
 }
 

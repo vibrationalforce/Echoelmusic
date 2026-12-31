@@ -31,12 +31,6 @@ public enum NoteEditing {
         noteValues.contains { $0.ticks == grid } ? grid : freeNoteLength
     }
 
-    /// `tick` rounded down to the grid; negative ticks snap to 0.
-    public static func snap(_ tick: Tick, to grid: Tick) -> Tick {
-        guard grid > 0 else { return Swift.max(0, tick) }
-        return Swift.max(0, tick) / grid * grid
-    }
-
     /// The note sounding at `pitch` and `tick`, the latest-starting one if several overlap.
     public static func note(in clip: Clip, pitch: Int, tick: Tick) -> Note? {
         clip.notes.last { $0.pitch == pitch && $0.start <= tick && tick < $0.start + $0.length }
@@ -44,23 +38,21 @@ public enum NoteEditing {
 
     /// A tap: on a note it removes that note; on empty space it adds one grid step at the
     /// snapped position. Nil when the tap lies outside the clip or the keyboard.
-    public static func tap(in clip: Clip, pitch: Int, tick: Tick, grid: Tick, velocity: Int = 100) -> Command? {
+    public static func tap(in clip: Clip, pitch: Int, tick: Tick, grid: NoteGrid, velocity: Int = 100) -> Command? {
         guard Note.pitchRange.contains(pitch), tick >= 0, tick < clip.length else { return nil }
         if let hit = note(in: clip, pitch: pitch, tick: tick) {
             return .removeNotes(clip.id, [hit.id])
         }
-        let start = snap(tick, to: grid)
-        let length = Swift.max(1, Swift.min(grid > 0 ? grid : freeNoteLength, clip.length - start))
+        let start = grid.line(atOrBefore: tick)
+        let length = Swift.max(1, Swift.min(grid.length(from: start) ?? freeNoteLength, clip.length - start))
         return .addNotes(clip.id, [Note(pitch: pitch, velocity: velocity, start: start, length: length)])
     }
 
     /// The note moved by a drag, snapped to the grid and kept inside the clip and the keyboard.
-    public static func moved(_ note: Note, byTicks delta: Tick, semitones: Int, grid: Tick, in clip: Clip) -> Note {
+    public static func moved(_ note: Note, byTicks delta: Tick, semitones: Int, grid: NoteGrid, in clip: Clip) -> Note {
         var moved = note
         let latestStart = Swift.max(0, clip.length - 1)
-        let target = note.start + delta
-        let snapped = grid > 0 ? (target + grid / 2) / grid * grid : target
-        moved.start = Swift.min(Swift.max(0, snapped), latestStart)
+        moved.start = Swift.min(grid.nearest(note.start + delta), latestStart)
         moved.pitch = Swift.min(Swift.max(note.pitch + semitones, Note.pitchRange.lowerBound), Note.pitchRange.upperBound)
         return moved
     }
@@ -70,7 +62,7 @@ public enum NoteEditing {
     /// keeps its shape. The shift is held back as a whole where one note would leave the clip or
     /// the keyboard — never one note squeezed against the edge while the others go on.
     public static func movedTogether(_ notes: [Note], leader: Note, byTicks delta: Tick, semitones: Int,
-                                     grid: Tick, in clip: Clip) -> [Note] {
+                                     grid: NoteGrid, in clip: Clip) -> [Note] {
         guard !notes.isEmpty else { return [] }
         let alone = moved(leader, byTicks: delta, semitones: semitones, grid: grid, in: clip)
         var ticks = alone.start - leader.start
@@ -92,11 +84,10 @@ public enum NoteEditing {
 
     /// The note with its end dragged to `endTick`, snapped; never shorter than one grid step
     /// (one tick without a grid) and never past the clip end.
-    public static func resized(_ note: Note, toEnd endTick: Tick, grid: Tick, in clip: Clip) -> Note {
+    public static func resized(_ note: Note, toEnd endTick: Tick, grid: NoteGrid, in clip: Clip) -> Note {
         var resized = note
-        let snappedEnd = grid > 0 ? (endTick + grid / 2) / grid * grid : endTick
-        let minimum = Swift.max(1, grid)
-        resized.length = Swift.min(Swift.max(snappedEnd - note.start, minimum), Swift.max(1, clip.length - note.start))
+        let minimum = grid.length(from: note.start) ?? 1
+        resized.length = Swift.min(Swift.max(grid.nearest(endTick) - note.start, minimum), Swift.max(1, clip.length - note.start))
         return resized
     }
 
@@ -105,13 +96,12 @@ public enum NoteEditing {
     /// that ends last, at that note's pitch — so done again and again it writes a line of notes —
     /// and C4 at the clip's start in an empty clip. It is a tap there (`tap`), so it lands where a
     /// finger would put it. Nil when the clip has no room left after its last note.
-    public static func addAfterLast(in clip: Clip, grid: Tick, velocity: Int = 100) -> Command? {
+    public static func addAfterLast(in clip: Clip, grid: NoteGrid, velocity: Int = 100) -> Command? {
         var pitch = 60
         var tick: Tick = 0
         if let last = noteEndingLast(in: clip) {
             pitch = last.pitch
-            let end = last.start + last.length
-            tick = grid > 0 ? (end + grid - 1) / grid * grid : end
+            tick = grid.line(atOrAfter: last.start + last.length)
         }
         // Nothing sounds at or after the last end, so the tap can only add.
         guard let command = tap(in: clip, pitch: pitch, tick: tick, grid: grid, velocity: velocity),
@@ -147,9 +137,9 @@ public enum NoteEditing {
 
     /// A note made longer (`steps` > 0) or shorter by whole grid steps at its end, snapped as a
     /// drag of its edge is (`resized`); nil when it cannot change that way — the clip ends there,
-    /// or it is already one step short.
-    public static func resized(_ note: Note, bySteps steps: Int, grid: Tick, in clip: Clip) -> Note? {
-        let edited = resized(note, toEnd: note.start + note.length + Tick(steps) * grid, grid: grid, in: clip)
+    /// or it is already one step short. With the magnet off a step is a sixteenth.
+    public static func resized(_ note: Note, bySteps steps: Int, grid: NoteGrid, in clip: Clip) -> Note? {
+        let edited = resized(note, toEnd: note.start + note.length + Tick(steps) * grid.step, grid: grid.counted, in: clip)
         if steps > 0, edited.length > note.length { return edited }
         if steps < 0, edited.length < note.length { return edited }
         return nil

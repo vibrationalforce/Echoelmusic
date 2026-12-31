@@ -34,9 +34,9 @@ struct ClipEditorView: View {
 
     private static let newClipBars: Tick = 4
 
-    /// The magnet's step in this clip's own meter; 0 with it off.
-    private func grid(for clip: Clip) -> Tick {
-        snap.editorStep(meter: store.project.clipMeter(clip.id))
+    /// The magnet's lines in this clip's own meter.
+    private func grid(for clip: Clip) -> NoteGrid {
+        NoteGrid(snap, meter: store.project.clipMeter(clip.id))
     }
 
     private func stepLengthPicker(meter: MeterMap) -> some View {
@@ -116,7 +116,7 @@ struct ClipEditorView: View {
         if let track, page == .sound {
             SoundPanel(track: track)
         } else if let track, let clip = editedClip(track), noteView(track) == .score, clip.audio == nil {
-            ScoreEditor(track: track, clip: clip, grid: grid(for: clip), audition: audition, selected: $rollSelection)
+            ScoreEditor(track: track, clip: clip, step: grid(for: clip).step, audition: audition, selected: $rollSelection)
         } else if let track, let clip = editedClip(track), !showsRoll && clip.audio == nil {
             let meter = store.project.clipMeter(clip.id)
             let choice = snap.stepGridChoice(meter: meter)
@@ -124,7 +124,7 @@ struct ClipEditorView: View {
                          drumKit: track.instrument.device == .drums, audition: audition, selected: $stepSelection)
         } else if let track, let clip = editedClip(track) {
             PianoRoll(clip: clip, color: Theme.Color.track(track.colorIndex), grid: grid(for: clip),
-                      snap: snap, audition: audition, selected: $rollSelection)
+                      audition: audition, selected: $rollSelection)
         } else if let track, clipID == nil {
             emptyState(track)
         } else if track != nil {
@@ -374,10 +374,8 @@ struct PianoRoll: View {
     @Environment(ProjectStore.self) private var store
     let clip: Clip
     let color: Color
-    /// The magnet's step in ticks; 0 with it off (stepless).
-    let grid: Tick
-    /// The magnet itself, for Quantize.
-    var snap: SnapGrid = .standard
+    /// The magnet's lines in the clip's own meter.
+    let grid: NoteGrid
     var canvas = EditorCanvasZoom(.notes)
     let audition: (Int, Int) -> Void
 
@@ -406,7 +404,7 @@ struct PianoRoll: View {
 
     nonisolated static let swingKey = "pianoRoll.quantizeSwing"
     /// The steps Quantize and VoiceOver count in: the magnet's, or a sixteenth with it off.
-    private var step: Tick { grid > 0 ? grid : NoteEditing.freeNoteLength }
+    private var step: Tick { grid.step }
 
     private var rowHeight: CGFloat { baseRowHeight * CGFloat(canvas.scale.y) }
     private var pointsPerSixteenth: CGFloat { Self.basePointsPerSixteenth * CGFloat(canvas.scale.x) }
@@ -526,13 +524,12 @@ struct PianoRoll: View {
     }
 
     private var noteGrid: some View {
-        let meter = store.project.clipMeter(clip.id)
         // Two or more chosen notes move together when one of them is dragged.
         let together = clip.notes.filter { selected.contains($0.id) }
         return ZStack(alignment: .topLeading) {
             gridCanvas
             ForEach(clip.notes) { note in
-                NoteBlock(note: note, clip: clip, color: color, grid: grid, meter: meter,
+                NoteBlock(note: note, clip: clip, color: color, grid: grid,
                           pointsPerTick: pointsPerTick, rowHeight: rowHeight, preview: $preview,
                           isSelected: selected.contains(note.id), select: { audition(note.pitch, note.velocity); choose(note.id) },
                           group: together.count > 1 && selected.contains(note.id) ? together : [])
@@ -894,7 +891,7 @@ struct PianoRoll: View {
     }
 
     /// The magnet Quantize uses: the chosen one, a sixteenth with it off.
-    private var quantizeSnap: SnapGrid { snap == .off ? .sixteenth : snap }
+    private var quantizeSnap: SnapGrid { grid.snap == .off ? .sixteenth : grid.snap }
 
     /// Quantize and Humanize, on the chosen note or, with none chosen, on every note of the clip.
     /// Each is one undo step; Humanize draws a new seed each time and redo replays its notes. The
@@ -1084,7 +1081,7 @@ struct PianoRoll: View {
         }
         do {
             try store.perform([command], title: "Chord")
-            let place = NoteEditing.spokenPosition(start, meter: meter, grid: NoteEditing.spokenStep(for: grid))
+            let place = NoteEditing.spokenPosition(start, meter: meter, grid: grid.spokenStep)
             announce("Added \(chord.name), \(place).")
         } catch {
             announce("The chord could not be added.", urgent: true)
@@ -1161,7 +1158,7 @@ struct PianoRoll: View {
             selected = [note.id]
             audition(note.pitch, note.velocity)
             let place = NoteEditing.spokenPosition(note.start, meter: store.project.clipMeter(clip.id),
-                                                   grid: NoteEditing.spokenStep(for: grid))
+                                                   grid: grid.spokenStep)
             announce("Added \(NoteEditing.name(of: note.pitch)), \(place).")
         } catch {
             announce("The note could not be added.", urgent: true)
@@ -1209,17 +1206,13 @@ struct PianoRoll: View {
             context.fill(Path(CGRect(x: 0, y: y - 1, width: size.width, height: 1)), with: .color(Theme.Color.border))
         }
         // Bar and beat lines of the clip's own meter: the song's from where the clip is placed.
-        let meter = store.project.clipMeter(clip.id)
-        var tick: Tick = 0
+        let meter = grid.meter
         // The magnet's lines (a sixteenth's with it off), thinned to at least 4 pt apart.
-        var lineStep = Swift.max(step, 1)
-        while CGFloat(lineStep) * pointsPerTick < 4 { lineStep *= 2 }
-        while tick <= clip.length {
+        for tick in grid.lines(upTo: clip.length, spacing: 4 / Double(pointsPerTick)) {
             let x = CGFloat(tick) * pointsPerTick
             let color = meter.isBarLine(tick) ? Theme.Color.textTertiary
                 : (meter.beatStart(at: tick) == tick ? Theme.Color.border : Theme.Color.surfaceRaised)
             context.fill(Path(CGRect(x: x, y: 0, width: 1, height: size.height)), with: .color(color))
-            tick += lineStep
         }
     }
 }
@@ -1236,9 +1229,7 @@ struct NoteBlock: View {
     let note: Note
     let clip: Clip
     let color: Color
-    let grid: Tick
-    /// The clip's meter (`Project.clipMeter`), for saying where the note is in bars and beats.
-    let meter: MeterMap
+    let grid: NoteGrid
     let pointsPerTick: CGFloat
     let rowHeight: CGFloat
     @Binding var preview: [NoteID: Note]
@@ -1314,7 +1305,7 @@ struct NoteBlock: View {
             .accessibilityElement()
             .accessibilityLabel("\(NoteEditing.name(of: note.pitch)) Note")
             .accessibilityAddTraits(isSelected ? .isSelected : [])
-            .accessibilityValue(NoteEditing.spokenDetails(of: note, meter: meter, grid: NoteEditing.spokenStep(for: grid)))
+            .accessibilityValue(NoteEditing.spokenDetails(of: note, meter: meter, grid: grid.spokenStep))
             .accessibilityAction { choose() }
             .accessibilityAction(named: "Up a Semitone") { nudge(semitones: 1) }
             .accessibilityAction(named: "Down a Semitone") { nudge(semitones: -1) }
@@ -1332,7 +1323,10 @@ struct NoteBlock: View {
     private var name: String { NoteEditing.name(of: note.pitch) }
 
     /// A step of the note's actions: the magnet's, or a sixteenth with it off.
-    private var step: Tick { grid > 0 ? grid : NoteEditing.freeNoteLength }
+    private var step: Tick { grid.step }
+
+    /// The clip's meter (`Project.clipMeter`), for saying where the note is in bars and beats.
+    private var meter: MeterMap { grid.meter }
 
     /// One bar of the meter where the note starts.
     private var bar: Tick { meter.ticksPerBar(at: note.start) }
@@ -1391,18 +1385,18 @@ struct NoteBlock: View {
             return announce("The note could not be moved.", urgent: true)
         }
         announce(semitones != 0 ? NoteEditing.name(of: moved.pitch)
-                                : NoteEditing.spokenPosition(moved.start, meter: meter, grid: NoteEditing.spokenStep(for: grid)))
+                                : NoteEditing.spokenPosition(moved.start, meter: meter, grid: grid.spokenStep))
     }
 
     private func resize(steps: Int) {
-        guard let resized = NoteEditing.resized(note, bySteps: steps, grid: step, in: clip) else {
+        guard let resized = NoteEditing.resized(note, bySteps: steps, grid: grid, in: clip) else {
             announce(steps > 0 ? "End of the clip." : "Shortest length.")
             return
         }
         guard perform(.updateNotes(clip.id, [resized])) else {
             return announce("The note could not be resized.", urgent: true)
         }
-        announce("\(NoteEditing.spokenLength(resized.length, grid: NoteEditing.spokenStep(for: grid))) long")
+        announce("\(NoteEditing.spokenLength(resized.length, grid: grid.spokenStep)) long")
     }
 
     private func delete() {
