@@ -10,7 +10,7 @@ Open the file in a browser with Web Audio. Some browsers require an HTTPS origin
 
 ## Play with one partner
 
-1. Set the host tempo. **Live** plays remote pads on arrival and skips strikes that are more than half a second late. **One bar later** schedules them on the next bar and skips late events. Both play your own pads locally. Neither mode shifts incoming microphone audio.
+1. Set the host tempo. **Live** plays remote pads on arrival and skips strikes that are more than half a second late. **One bar later** schedules them on the next bar and skips late events. **One beat later** does the same within a beat, for short links; both players need this version. All play your own pads locally. No mode shifts incoming microphone audio.
 2. On both devices choose the connection method in **Network settings**. The default is the local network. Internet discovery contacts Google STUN. Restrictive networks may require your own TURN service with short-lived credentials. The app supplies no relay. A code reveals connection details and can include addresses. Exchange codes privately with the intended partner.
 3. Choose **Create invitation**. The guest pastes the invitation, chooses **Use partner’s code** and returns the reply. The host pastes the reply and chooses **Use partner’s code**.
 4. Sharing a microphone is optional. The browser sends live audio using its negotiated codec, including when both peers are on Wi-Fi. Stopping the mic, losing capture or closing the link stops automatic sampling. In Studio, recording, monitoring, streaming or screen capture blocks the view and ends sharing. No automatic microphone restart.

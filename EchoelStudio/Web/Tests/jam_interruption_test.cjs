@@ -545,6 +545,29 @@ test("one bar later: a stalled line plays every strike in its place and skips wh
   assert.deepEqual(h.heard("triangle", first), struck.slice(3).map(t => t + 1600));
   assert.match(h.ui("timing").textContent, /skipped 3/);
 });
+test("one beat later: a strike keeps its place in the next beat, and one that misses it is skipped", async () => {
+  for (const bpm of [40, 150, 240]) {
+    const h = await jam("beat", bpm), beat = 60000 / bpm, struck = h.now;
+    assert.match(h.ui("timing").textContent, new RegExp("pad delay 1 beat \\(" + Math.round(beat) + " ms"));
+    h.hit(struck);
+    await h.advance(2000);
+    assert.deepEqual(h.heard("triangle", struck), [struck + beat], bpm + " BPM");
+    const late = h.now;
+    h.hit(late - beat);
+    await h.advance(7000);
+    assert.equal(h.heard("triangle", late).length, 0, bpm + " BPM");
+    assert.match(h.ui("timing").textContent, /skipped 1/);
+  }
+});
+test("one beat later: a strike that arrived keeps its place through a loss, once", async () => {
+  const h = await jam("beat", 40), struck = h.now;
+  h.hit(struck, 7);
+  await h.lose(300);
+  await h.comeBack();
+  h.hit(struck, 7);
+  await h.advance(4000);
+  assert.deepEqual(h.heard("triangle", struck), [struck + 1500]);
+});
 test("live: a stalled line does not play its old strikes as one chord", async () => {
   const h = await jam("live", 60), first = h.now;
   h.stall();

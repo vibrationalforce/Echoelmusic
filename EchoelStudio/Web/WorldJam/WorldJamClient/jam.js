@@ -102,6 +102,9 @@
     if (!old || sure <= since || Math.abs(offset - old.offset) > sure + since) s.sharp = {offset, sure, at: now()};
   }
 
+  // How much later the partner's strike sounds here, so it keeps its place in the groove.
+  const padDelay = s => s.mode === "live" ? 0 : (s.mode === "beat" ? 60000 : 240000) / s.bpm;
+
   // Where bar 1 lies on this device's clock. Without fresh probes the last answer still counts.
   function sharedBeat(s) {
     const best = clock(s);
@@ -149,13 +152,12 @@
       return;
     }
     if (!s.ready) {
-      progress(s, "Link ready. Your partner’s pads play " + (s.mode === "bar" ? "one bar later." : "on arrival."));
+      progress(s, "Link ready. Your partner’s pads play " + (s.mode === "live" ? "on arrival." : "one " + s.mode + " later."));
       s.ready = true;
     }
-    const barMs = 240000 / s.bpm;
     ui("timing").textContent = "Round trip " + Math.round(best.rtt) +
       " ms · clock estimate ±" + Math.ceil(best.rtt / 2) +
-      " ms at the probe · " + (s.mode === "bar" ? "pad delay 1 bar (" + Math.round(barMs) + " ms at " + s.bpm + " BPM)" :
+      " ms at the probe · " + (s.mode !== "live" ? "pad delay 1 " + s.mode + " (" + Math.round(padDelay(s)) + " ms at " + s.bpm + " BPM)" :
       "live pads on arrival") + " · late notes skipped " + s.late + ". Microphone audio follows the network.";
     ui("click").disabled = s.hostAnchor === null;
     for (const strike of s.waiting?.splice(0) ?? []) place(s, strike);
@@ -311,8 +313,8 @@
       pitch(m.key, context.currentTime);
       return;
     }
-    const ahead = playedAt + bar - arrival;
-    if (s.mode === "live" || ahead < 12 || ahead > bar + best.rtt / 2 + 25) {
+    const delay = padDelay(s), ahead = playedAt + delay - arrival;
+    if (!delay || ahead < 12 || ahead > delay + best.rtt / 2 + 25) {
       s.late++;
       updateTiming(s);
       return;
@@ -462,7 +464,7 @@
     if (code?.v !== 1 || !["offer", "answer"].includes(code.type) || typeof code.sdp !== "string" ||
         !Number.isInteger(code.bpm) || code.bpm < 40 || code.bpm > 240)
       throw new Error("Paste a complete World Jam invitation or reply.");
-    if (!["bar", "live"].includes(code.mode)) throw new Error("Use the same World Jam version on both devices.");
+    if (!["bar", "beat", "live"].includes(code.mode)) throw new Error("Use the same World Jam version on both devices.");
     return code;
   }
 
