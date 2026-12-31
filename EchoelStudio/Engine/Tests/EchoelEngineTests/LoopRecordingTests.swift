@@ -481,6 +481,13 @@ final class LoopRecordingTests: XCTestCase {
         XCTAssertEqual(passes.count, 1)
         XCTAssertEqual(passes.first?.start, bar, "placed on the bar the note began in")
     }
+
+    func testACountInCalledOffLeavesNoTake() {
+        let begin = LoopRecording.Moment(sample: 0, played: 0)
+        let events = [note(72, at: 0, sample: 0, on: true), note(72, at: 0, sample: 0, on: false)]
+        XCTAssertTrue(LoopRecording.midiPasses(events, from: begin, to: begin, wraps: [], loop: nil, latency: 0,
+                                               time: time, meter: meter).isEmpty, "keys touched in the clicks are no take")
+    }
 }
 
 extension LoopRecordingTests {

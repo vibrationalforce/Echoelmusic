@@ -459,11 +459,13 @@ public enum LoopRecording {
     /// The clips a MIDI take becomes, one per pass that holds a note, oldest first. Each note sits
     /// where it was heard (`latency`, the output latency, taken off) in the pass it was heard in; a
     /// key held across a wrap ends at the loop's end. Without a wrap it is the one clip a take has
-    /// always been. A pass shorter than a quarter bar is dropped.
+    /// always been. A pass shorter than a quarter bar is dropped, and so is a take whose count-in was
+    /// called off: no frame of the song played.
     public static func midiPasses(_ events: [Event], from start: Moment, to end: Moment, wraps: [Int64],
                                   loop: Range<Tick>?, latency: Int64, time: TimeConversion,
                                   meter: MeterMap, videoPads: Bool = false, hostedInstrument: Bool = false,
                                   builtInSynth: Bool = false, history: TempoHistory? = nil) -> [MIDIPass] {
+        guard end.played > start.played else { return [] }
         let later = wraps.filter { $0 > start.played }.sorted()
         let span = loop ?? 0..<1
         let looped = recordsPasses(over: loop, meter: meter) && !later.isEmpty
