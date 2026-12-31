@@ -63,8 +63,16 @@ public struct AutomationLane: Codable, Equatable, Sendable {
         if position >= Double(last.tick) { return last.value }
         let low = pointIndex(before: position), high = low + 1
         let a = points[low], b = points[high]
-        let t = (position - Double(a.tick)) / Double(b.tick - a.tick)
-        return a.value + (b.value - a.value) * AutomationPoint.shape(t, curve: a.curve)
+        return Self.value(from: a, to: b, at: (position - Double(a.tick)) / Double(b.tick - a.tick))
+    }
+
+    /// The value the share `t` of the way from `a` to `b`; `turning` as `turn(atPosition:)` reads it.
+    public static func value(from a: AutomationPoint, to b: AutomationPoint, at t: Double, turning: Bool = false) -> Double {
+        var way = b.value - a.value
+        if turning, way > 180 { way -= 360 } else if turning, way < -180 { way += 360 }
+        let value = a.value + way * AutomationPoint.shape(t, curve: a.curve)
+        guard turning else { return value }
+        return value > 180 ? value - 360 : value < -180 ? value + 360 : value
     }
 
     /// The value of a lane of degrees, −180 … 180: between two points it turns the shorter way,
@@ -76,11 +84,7 @@ public struct AutomationLane: Codable, Equatable, Sendable {
         if position >= Double(last.tick) { return last.value }
         let low = pointIndex(before: position)
         let a = points[low], b = points[low + 1]
-        var way = b.value - a.value
-        if way > 180 { way -= 360 } else if way < -180 { way += 360 }
-        let t = (position - Double(a.tick)) / Double(b.tick - a.tick)
-        let value = a.value + way * AutomationPoint.shape(t, curve: a.curve)
-        return value > 180 ? value - 360 : value < -180 ? value + 360 : value
+        return Self.value(from: a, to: b, at: (position - Double(a.tick)) / Double(b.tick - a.tick), turning: true)
     }
 
     /// Whether two neighbouring points lie more than half a circle apart by their numbers.

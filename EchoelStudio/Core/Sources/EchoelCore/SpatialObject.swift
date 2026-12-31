@@ -108,3 +108,16 @@ extension Project {
         return commands
     }
 }
+
+extension Project {
+    /// Whether the lane `target` turns the short way behind the listener once it holds `points`, or
+    /// as it stands. The first step of more than half a circle decides it for the whole lane: a lane
+    /// an earlier build gave such a step keeps going the way its numbers say, also for steps added now.
+    public func turnsShortWay(_ target: ParameterAddress, with points: [AutomationPoint]? = nil) -> Bool {
+        guard target.key == SpatialAxis.azimuth.key, case .track(let id) = target.owner,
+              let object = track(id)?.spatialObject else { return false }
+        guard let points else { return object.turnsShortWay == true }
+        guard AutomationLane.turnsPastHalf(points) else { return false }
+        return object.turnsShortWay == true || !AutomationLane.turnsPastHalf(automation(for: target)?.points ?? [])
+    }
+}

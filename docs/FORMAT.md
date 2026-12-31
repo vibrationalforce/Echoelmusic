@@ -205,7 +205,8 @@ keys `object.azimuth`, `object.elevation` and `object.distance`. ADM-OSC and the
 ADM BWF use the same authored coordinates. An ADM BWF object ID uses the hexadecimal value
 0x1001 plus the assigned number. With the optional `turnsShortWay` (format 9), the azimuth between two
 points turns the shorter way, also over ±180 degrees behind the listener; without it the numbers are
-followed through 0. Absent an authored position, the stereo pan supplies the
+followed through 0. The flag covers the whole lane: a lane that already holds a step of more than half a
+circle without it keeps following its numbers, also in steps added later. Absent an authored position, the stereo pan supplies the
 azimuth with zero elevation and unit distance as in earlier songs. Songs with an authored object require at least format 6, so earlier native readers
 refuse them before editing. Removing the last object, including through Undo, restores format 5.
 

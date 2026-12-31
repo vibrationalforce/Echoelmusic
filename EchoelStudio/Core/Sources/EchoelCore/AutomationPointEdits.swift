@@ -5,8 +5,9 @@ extension AutomationLane {
     /// on the same tick, a loop wrap or a seek edits only the destination, keeping its curve.
     /// The first movement of a pass (`last` nil) leaves the line before it as it was: a point one
     /// tick earlier holds what the lane played there, as long as the lane has room for it.
+    /// `turning` as in `Project.turnsShortWay(_:with:)`.
     public func pointsRecording(_ value: Double, at tick: Tick, after last: Tick?,
-                                initialValue: Double, stepped: Bool = false) -> [AutomationPoint] {
+                                initialValue: Double, stepped: Bool = false, turning: Bool = false) -> [AutomationPoint] {
         var edited = points
         if edited.isEmpty {
             if tick > 0 { edited.append(AutomationPoint(tick: 0, value: initialValue)) }
@@ -17,7 +18,7 @@ extension AutomationLane {
             let onPoint = edited.contains { $0.tick == tick }
             let before = Double(tick - 1)
             if last == nil || !onPoint, edited.count + (onPoint ? 1 : 2) <= Self.maximumPoints,
-               let played = stepped ? heldValue(atPosition: before) : self.value(atPosition: before) {
+               let played = stepped ? heldValue(atPosition: before) : turning ? turn(atPosition: before) : self.value(atPosition: before) {
                 edited = pointsPlacing(at: tick - 1, value: played, stepped: stepped)
             }
         }
@@ -42,8 +43,8 @@ extension AutomationLane {
     }
 
     /// Add at the playhead without changing the sound. Choices hold until the next point.
-    public func pointsAdding(at tick: Tick, fallback: Double, stepped: Bool = false) -> [AutomationPoint] {
-        let current = stepped ? heldValue(atPosition: Double(tick)) : value(at: tick)
+    public func pointsAdding(at tick: Tick, fallback: Double, stepped: Bool = false, turning: Bool = false) -> [AutomationPoint] {
+        let current = stepped ? heldValue(atPosition: Double(tick)) : turning ? turn(atPosition: Double(tick)) : value(at: tick)
         return pointsPlacing(at: tick, value: current ?? fallback, stepped: stepped)
     }
 

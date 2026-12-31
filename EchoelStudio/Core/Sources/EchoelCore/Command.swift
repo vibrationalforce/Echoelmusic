@@ -1068,13 +1068,8 @@ extension Command {
             try AutomationLane.validate(points, range: descriptor.range)
             if target.key == SpatialAxis.azimuth.key, case .track(let id) = target.owner,
                let track = project.tracks.firstIndex(where: { $0.id == id }), project.tracks[track].spatialObject != nil {
-                // A step of more than half a circle that comes in now turns the short way; one that an
-                // earlier build made keeps its way.
-                if !AutomationLane.turnsPastHalf(points) {
-                    project.tracks[track].spatialObject?.turnsShortWay = nil
-                } else if !AutomationLane.turnsPastHalf(project.automation(for: target)?.points ?? []) {
-                    project.tracks[track].spatialObject?.turnsShortWay = true
-                }
+                let turns = project.turnsShortWay(target, with: points)
+                project.tracks[track].spatialObject?.turnsShortWay = turns ? true : nil
             }
             if let index = project.automation.firstIndex(where: { $0.target == target }) {
                 if points.isEmpty {

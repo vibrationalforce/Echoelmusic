@@ -114,6 +114,30 @@ final class SpatialObjectTests: XCTestCase {
         XCTAssertEqual(song.formatVersion, 6)
     }
 
+    /// A point added at the playhead and the first movement of a pass leave what plays before them.
+    func testAnEditInsideATurnBehindKeepsTheTurn() throws {
+        let (song, track) = try behind()
+        let address = ParameterAddress(.track(track.id), SpatialAxis.azimuth.key)
+        let lane = try XCTUnwrap(song.automation(for: address))
+        XCTAssertTrue(song.turnsShortWay(address))
+        let before = stride(from: 0.0, through: 1_920, by: 60).map { song.spatialPosition(of: track, at: $0).azimuth }
+        var added = song
+        try Command.setAutomation(address, points: lane.pointsAdding(at: 960, fallback: 0, turning: true)).apply(to: &added)
+        XCTAssertEqual(added.automation(for: address)?.points.count, lane.points.count + 1)
+        let after = stride(from: 0.0, through: 1_920, by: 60).map { added.spatialPosition(of: added.tracks[0], at: $0).azimuth }
+        for (one, other) in zip(before, after) { XCTAssertEqual(Foundation.cos((one - other) * .pi / 180), 1, accuracy: 1e-9) }
+
+        var moved = song
+        let pass = lane.pointsRecording(150, at: 960, after: nil, initialValue: 0, turning: true)
+        try Command.setAutomation(address, points: pass).apply(to: &moved)
+        for tick in stride(from: 0.0, to: 960, by: 60) {
+            let way = moved.spatialPosition(of: moved.tracks[0], at: tick).azimuth - song.spatialPosition(of: track, at: tick).azimuth
+            XCTAssertEqual(Foundation.cos(way * .pi / 180), 1, accuracy: 1e-6)
+        }
+        XCTAssertFalse(song.turnsShortWay(address, with: [AutomationPoint(tick: 0, value: 10)]))
+        XCTAssertFalse(song.turnsShortWay(.init(.track(track.id), SpatialAxis.elevation.key)))
+    }
+
     /// The other way round is one point more; without points nothing of the new way is stored.
     func testAPointInFrontSendsItPastTheFrontAndClearingForgetsTheTurn() throws {
         var (song, track) = try behind()
