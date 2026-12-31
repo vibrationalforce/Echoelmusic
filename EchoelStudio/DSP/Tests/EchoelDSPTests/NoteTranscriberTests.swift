@@ -176,6 +176,20 @@ final class NoteTranscriberTests: XCTestCase {
         XCTAssertEqual(rising.notes.first?.isUncertain, true, "its pitch never rests")
     }
 
+    /// A note reached by a glide and left by one the same way rests between them.
+    func testALegatoScaleKeepsItsMiddleNotes() throws {
+        for (pitches, each, glide) in [([60.0, 62, 64], 0.3, 0.12), ([64, 62, 60], 0.3, 0.12), ([60, 62, 64, 65, 67], 0.2, 0.06),
+                                       ([67, 65, 64, 62, 60], 0.2, 0.06), ([60, 64, 67, 72], 0.35, 0.15)] {
+            let result = try heard(line(each * Double(pitches.count)) { time in
+                let index = Swift.min(Int(time / each), pitches.count - 1), into = time - Double(index) * each
+                let before = pitches[Swift.max(0, index - 1)]
+                return before + (pitches[index] - before) * Swift.min(1, into / glide)
+            })
+            XCTAssertEqual(result.notes.map { Double(midi($0)) }, pitches, "\(each) s, glide \(glide)")
+            XCTAssertEqual(result.tooShort, 0)
+        }
+    }
+
     /// What is too short to be a note beside another one is counted too, a slide is not.
     func testANoteLostInsideALineIsCounted() throws {
         let end = try heard(line(0.45) { $0 < 0.4 ? 60 : 64 })

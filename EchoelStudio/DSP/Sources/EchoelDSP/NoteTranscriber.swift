@@ -117,6 +117,8 @@ public enum NoteTranscriber {
     static let glideSpeed = 3.0
     /// A pitch that stays within this many semitones for `changeFrames` frames rests.
     static let restSemitones = 0.35
+    /// How long it rests at least inside a longer piece, in seconds.
+    static let restSeconds = 0.055
     /// A fundamental this far below its strongest partial, in dB, is not in the recording.
     static let fundamentalFloor = -40.0
 
@@ -438,14 +440,16 @@ public enum NoteTranscriber {
     }
 
     /// Whether a piece only passes through: its pitch moves on by `glideSemitones` from end to end,
-    /// and in a longer one both halves move the same way as fast as the whole.
+    /// and a longer one moves the same way as fast in both halves and rests nowhere, as a note does
+    /// that is reached by one glide and left by the next.
     private static func glides(_ piece: Segment, seconds: Double) -> Bool {
         let length = Double(piece.end - piece.start) * seconds
         guard piece.voiced.count >= 3, length <= longestGlide else { return false }
         let whole = slope(piece.voiced[...])
         guard Swift.abs(whole) * Double(piece.voiced.count) >= glideSemitones else { return false }
         if length <= vibratoHalf.upperBound { return true }
-        let half = piece.voiced.count / 2
+        let half = piece.voiced.count / 2, rest = Swift.max(changeFrames, Int((restSeconds / seconds).rounded()))
+        if let still = piece.stillest(rest), rests(still, in: piece, count: rest) { return false }
         return Swift.abs(whole) / seconds >= glideSpeed
             && [slope(piece.voiced[..<half]), slope(piece.voiced[half...])].allSatisfy { $0 * whole > 0 && Swift.abs($0) >= Swift.abs(whole) / 2 }
     }
