@@ -959,11 +959,12 @@ test("a loop that waits for bar 1 shows no step before it sounds, and a stop bef
   for (const early of [true, false]) {
     const h = await jam("bar", 150);
     await choose(h, 48000 * 6.4)();
-    await h.advance(1700);
+    // Just past bar 1, where the marker would run along the visible steps.
+    await h.advance(6500 - (h.now - h.anchor) % 6400);
     const from = h.now;
     await h.ui("run-score").onclick();
     assert.match(h.ui("score-note").textContent, /Waiting for bar 1/);
-    await h.advance(1500);
+    await h.advance(500);
     assert.equal(h.heard("render", from).length, 0);
     assert.ok(!marked(h), "a step was shown while nothing sounded");
     if (early) await h.ui("run-score").onclick();
