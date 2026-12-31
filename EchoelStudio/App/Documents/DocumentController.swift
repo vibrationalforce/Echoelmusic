@@ -1190,7 +1190,7 @@ final class DocumentController {
 
     /// Keep a file that a share sheet already owns intact even if a later
     /// export of the same song fails, is cancelled, or produces silence.
-    private static func newShareDirectory() throws -> URL {
+    nonisolated private static func newShareDirectory() throws -> URL {
         let files = FileManager.default
         let root = files.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
         try files.createDirectory(at: root, withIntermediateDirectories: true)
@@ -2003,13 +2003,13 @@ final class DocumentController {
             without.append("Exported without \(missing.joined(separator: ", ")): not available on this device.")
         }
         if !unread.missing.isEmpty {
-            without.append("Exported without \(audioFiles(unread.missing)): missing or unreadable in the song.")
+            without.append("Exported without \(files(unread.missing, kind: "audio ")): missing or unreadable in the song.")
         }
         if !unread.unfit.isEmpty {
-            without.append("Exported without \(audioFiles(unread.unfit)), not loaded: \(overBudget)")
+            without.append("Exported without \(files(unread.unfit, kind: "audio ")), not loaded: \(overBudget)")
         }
         if !unread.noFreeMemory.isEmpty {
-            without.append("Exported without \(audioFiles(unread.noFreeMemory)), not loaded: \(noFreeMemory)")
+            without.append("Exported without \(files(unread.noFreeMemory, kind: "audio ")), not loaded: \(noFreeMemory)")
         }
         return without.isEmpty ? nil : without.joined(separator: " ")
     }
@@ -2021,15 +2021,15 @@ final class DocumentController {
         var why: [String] = []
         if !unread.missing.isEmpty {
             let verb = unread.missing.count == 1 ? "is" : "are"
-            why.append("\(audioFiles(unread.missing)) \(verb) missing or unreadable in the song.")
+            why.append("\(files(unread.missing, kind: "audio ")) \(verb) missing or unreadable in the song.")
         }
         if !unread.unfit.isEmpty {
             let verb = unread.unfit.count == 1 ? "is" : "are"
-            why.append("\(audioFiles(unread.unfit)) \(verb) not loaded. \(overBudget)")
+            why.append("\(files(unread.unfit, kind: "audio ")) \(verb) not loaded. \(overBudget)")
         }
         if !unread.noFreeMemory.isEmpty {
             let verb = unread.noFreeMemory.count == 1 ? "is" : "are"
-            why.append("\(audioFiles(unread.noFreeMemory)) \(verb) not loaded. \(noFreeMemory)")
+            why.append("\(files(unread.noFreeMemory, kind: "audio ")) \(verb) not loaded. \(noFreeMemory)")
         }
         return why.isEmpty
             ? "Nothing to export: what the arrangement holds renders no sound."
@@ -2037,10 +2037,10 @@ final class DocumentController {
     }
 
     /// "the audio file “A”", or up to three names and how many more.
-    private static func audioFiles(_ names: [String]) -> String {
+    private static func files(_ names: [String], kind: String = "") -> String {
         let shown = names.prefix(3).map { "\u{201C}\($0)\u{201D}" }.joined(separator: ", ")
         let more = names.count > 3 ? " and \(names.count - 3) more" : ""
-        return "the audio \(names.count == 1 ? "file" : "files") \(shown)\(more)"
+        return "the \(kind)\(names.count == 1 ? "file" : "files") \(shown)\(more)"
     }
 
     /// Returns once the open song's audio files are decoded, also when reopening it started
@@ -2050,6 +2050,52 @@ final class DocumentController {
         while let load = mediaLoad, songsOpened == song {
             await load.value
             if mediaLoad == load { return }
+        }
+    }
+
+    /// What a hand-over wrote: the file or folder, the names of media it did not find, and
+    /// anything else it left out as whole sentences.
+    private struct HandOver: Sendable {
+        let url: URL
+        var missing: [String] = []
+        var leftOut: [String] = []
+    }
+
+    /// Writes a file for another program off the main thread, in a share folder of its own, and
+    /// returns it for the share sheet. What it lacks goes on the status line. When another song
+    /// opens before it is done, it stops and says so.
+    private func handOver(_ kind: String, refusal: (Error) -> String?,
+                          write: @escaping @Sendable (URL) throws -> HandOver) async -> URL? {
+        guard !isExporting else { return nil }
+        isExporting = true
+        defer { isExporting = false }
+        let exportedSong = songsOpened, songName = openSongName
+        let result: Result<(HandOver, URL), Error> = await Task.detached(priority: .userInitiated) {
+            Result {
+                let folder = try Self.newShareDirectory()
+                do {
+                    return (try write(folder), folder)
+                } catch {
+                    try? FileManager.default.removeItem(at: folder)
+                    throw error
+                }
+            }
+        }.value
+        switch result {
+        case let .success((made, folder)):
+            guard exportedSong == songsOpened else {
+                try? FileManager.default.removeItem(at: folder)
+                return exportStopped(songName)
+            }
+            let missing = made.missing.isEmpty ? [] : ["Exported without \(Self.files(made.missing)): missing in the song."]
+            let notes = missing + made.leftOut
+            lastError = notes.isEmpty ? nil : notes.joined(separator: " ")
+            return made.url
+        case .failure(let error):
+            guard exportedSong == songsOpened else { return exportStopped(songName) }
+            log.error("\(kind, privacy: .public) export failed — \(error.localizedDescription, privacy: .private)")
+            lastError = refusal(error) ?? "Could not export the \(kind). Try again."
+            return nil
         }
     }
 
@@ -2139,7 +2185,7 @@ final class DocumentController {
         switch result {
         case .success(let missing):
             lastExportIsNews = false
-            lastError = missing.isEmpty ? nil : "Shared without \(Self.audioFiles(missing)): missing from the song."
+            lastError = missing.isEmpty ? nil : "Shared without \(Self.files(missing, kind: "audio ")): missing from the song."
             return target
         case .failure(let error):
             log.error("share copy failed — \(error.localizedDescription, privacy: .private)")
@@ -2252,50 +2298,29 @@ final class DocumentController {
     /// Writes the full score, or one part, as a PDF or MusicXML file in a folder of its own and
     /// returns it for the share sheet. What a MusicXML file cannot hold is said on the status line.
     func exportScore(_ format: ScoreFormat, part: TrackID?, finest: Score.Finest) async -> URL? {
-        guard !isExporting else { return nil }
-        isExporting = true
-        defer { isExporting = false }
-        let exportedSong = songsOpened, songName = openSongName
+        let songName = openSongName
         var project = store.project
         project.name = songName
         let song = project
-        let partName = part.flatMap { song.track($0)?.name }
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let url = folder.appendingPathComponent(ProjectLibrary.safeFileName(for: ([songName, partName].compactMap { $0 }).joined(separator: " ")))
-            .appendingPathExtension(format == .pdf ? "pdf" : "musicxml")
+        let name = ProjectLibrary.safeFileName(for: [songName, part.flatMap { song.track($0)?.name }].compactMap { $0 }.joined(separator: " "))
         let paper: ScorePages.Layout = Locale.current.measurementSystem == .us ? .letter : .a4
-        let result: Result<[String], Error> = await Task.detached(priority: .userInitiated) {
-            Result {
-                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                let score = try Score(song, track: part, finest: finest)
-                if format == .pdf {
-                    try ScoreInk.writePDF(ScorePages(score, of: song, layout: paper), title: songName, to: url, checkpoint: {})
-                    return []
-                }
-                let version: MusicXMLExport.Version = format == .musicXML3 ? .v3 : .v4
-                try MusicXMLExport.data(for: score, of: song, version: version).write(to: url, options: .atomic)
-                return MusicXMLExport.leftOut(of: score, in: song, version: version)
-            }
-        }.value
-        if exportedSong != songsOpened {
-            try? FileManager.default.removeItem(at: folder)
-            return exportStopped(songName)
-        }
-        switch result {
-        case .success(let leftOut):
-            lastError = leftOut.isEmpty ? nil : leftOut.joined(separator: " ")
-            return url
-        case .failure(let error):
-            log.error("score export failed — \(error.localizedDescription, privacy: .private)")
-            try? FileManager.default.removeItem(at: folder)
-            lastError = switch error as? Score.Failure {
+        return await handOver("score", refusal: { error in
+            switch error as? Score.Failure {
             case .noInstrument: "There is no instrument track to write as a score."
             case .tooLong: "This song is too long for a score. Shorten the arrangement or export one part."
-            case nil: "Could not write the score. Try again."
+            case nil: nil
             }
-            return nil
-        }
+        }, write: { folder in
+            let score = try Score(song, track: part, finest: finest)
+            let url = folder.appendingPathComponent(name).appendingPathExtension(format == .pdf ? "pdf" : "musicxml")
+            if format == .pdf {
+                try ScoreInk.writePDF(ScorePages(score, of: song, layout: paper), title: songName, to: url, checkpoint: {})
+                return HandOver(url: url)
+            }
+            let version: MusicXMLExport.Version = format == .musicXML3 ? .v3 : .v4
+            try MusicXMLExport.data(for: score, of: song, version: version).write(to: url, options: .atomic)
+            return HandOver(url: url, leftOut: MusicXMLExport.leftOut(of: score, in: song, version: version))
+        })
     }
 
     /// The text formats subtitles leave the app in (SUBS).
@@ -2330,22 +2355,17 @@ final class DocumentController {
     /// and video file a region plays, each under its name in the song, so the editor relinks the
     /// clips by name. Returns the folder for the share sheet. Nothing in the song changes.
     func exportEDL(rate: EDLExport.FrameRate) async -> URL? {
-        guard !isExporting else { return nil }
-        isExporting = true
-        defer { isExporting = false }
         let project = store.project
         let songName = openSongName
         let name = ProjectLibrary.safeFileName(for: songName)
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
-            .appendingPathComponent(name + " EDL", isDirectory: true)
         let used = Set(project.tracks.flatMap { $0.regions.map(\.media) })
         // Each file a region plays, under its own name in the song, once; a second file of the same
         // name gets a number.
-        var copies: [(source: URL, name: String, id: MediaID)] = []
+        var copies: [(source: URL?, name: String, title: String, id: MediaID)] = []
         var taken = Set<String>()
         for file in project.media where used.contains(file.id) {
-            guard let source = mediaURL(file) else { continue }
-            let ext = source.pathExtension
+            let source = mediaURL(file)
+            let ext = URL(fileURLWithPath: file.path).pathExtension
             let stem = ProjectLibrary.safeFileName(for: file.name)
             var candidate = ext.isEmpty ? stem : "\(stem).\(ext)"
             var number = 2
@@ -2354,33 +2374,26 @@ final class DocumentController {
                 number += 1
             }
             taken.insert(candidate.lowercased())
-            copies.append((source, candidate, file.id))
+            copies.append((source, candidate, file.name, file.id))
         }
         let fileNames = Dictionary(uniqueKeysWithValues: copies.map { ($0.id, $0.name) })
         let text = EDLExport.text(for: project, title: songName, rate: rate, fileNames: fileNames)
-        let listName = name
-        let result: Result<Void, Error> = await Task.detached(priority: .userInitiated) {
-            Result {
-                let files = FileManager.default
-                if files.fileExists(atPath: folder.path) { try files.removeItem(at: folder) }
-                try files.createDirectory(at: folder, withIntermediateDirectories: true)
-                try Data(text.utf8).write(to: folder.appendingPathComponent(listName).appendingPathExtension("edl"),
-                                          options: .atomic)
-                for copy in copies where files.fileExists(atPath: copy.source.path) {
-                    try files.copyItem(at: copy.source, to: folder.appendingPathComponent(copy.name))
+        let media = copies
+        return await handOver("edit decision list", refusal: { _ in nil }, write: { share in
+            let files = FileManager.default
+            let folder = share.appendingPathComponent(name + " EDL", isDirectory: true)
+            try files.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: folder.appendingPathComponent(name).appendingPathExtension("edl"), options: .atomic)
+            var made = HandOver(url: folder)
+            for copy in media {
+                if let source = copy.source, files.fileExists(atPath: source.path) {
+                    try files.copyItem(at: source, to: folder.appendingPathComponent(copy.name))
+                } else {
+                    made.missing.append(copy.title)
                 }
             }
-        }.value
-        switch result {
-        case .success:
-            lastError = nil
-            return folder
-        case .failure(let error):
-            log.error("EDL export failed — \(error.localizedDescription, privacy: .private)")
-            try? FileManager.default.removeItem(at: folder)
-            lastError = "Could not export the edit decision list. Try again."
-            return nil
-        }
+            return made
+        })
     }
 
     /// The arrangement as an OpenTimelineIO bundle for DaVinci Resolve (`OTIOExport`, PRO-W2):
@@ -2389,60 +2402,43 @@ final class DocumentController {
     /// (`<song>.otio` beside `media/`) — Resolve reads that too. Returns the bundle or folder for
     /// the share sheet. Nothing in the song changes.
     func exportOTIO(rate: OTIOExport.FrameRate) async -> URL? {
-        guard !isExporting else { return nil }
-        isExporting = true
-        defer { isExporting = false }
         let project = store.project
         let songName = openSongName
         let name = ProjectLibrary.safeFileName(for: songName)
-        let exports = FileManager.default.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
         let names = ExportMedia.names(for: project, using: ExportMedia.arrangementMedia(of: project),
                                       folder: OTIOExport.bundleMediaFolder)
         let json = OTIOExport.json(for: project, title: songName, rate: rate, mediaURLs: names)
-        let media: [(source: URL, name: String)] = project.media.compactMap { file in
-            guard let inside = names[file.id], let source = mediaURL(file) else { return nil }
-            return (source, inside)
+        let media: [(source: URL?, name: String, title: String)] = project.media.compactMap { file in
+            names[file.id].map { (mediaURL(file), $0, file.name) }
         }
-        let bundle = exports.appendingPathComponent(name).appendingPathExtension("otioz")
-        let folder = exports.appendingPathComponent(name + " OTIO", isDirectory: true)
-        let result: Result<URL, Error> = await Task.detached(priority: .userInitiated) {
-            Result {
-                let files = FileManager.default
-                try files.createDirectory(at: exports, withIntermediateDirectories: true)
-                let present = media.filter { files.fileExists(atPath: $0.source.path) }
-                var parts = [
-                    ExportBundleWriter.Part(name: OTIOExport.bundleVersionFile,
-                                            source: .data(Data(OTIOExport.bundleVersion.utf8))),
-                    ExportBundleWriter.Part(name: OTIOExport.bundleContentFile, source: .data(Data(json.utf8))),
-                ]
-                parts += present.map { ExportBundleWriter.Part(name: $0.name, source: .file($0.source)) }
-                do {
-                    try ExportBundleWriter.write(parts, to: bundle)
-                    return bundle
-                } catch ZipArchive.Failure.tooLarge {
-                    if files.fileExists(atPath: folder.path) { try files.removeItem(at: folder) }
-                    let mediaFolder = folder.appendingPathComponent(OTIOExport.bundleMediaFolder, isDirectory: true)
-                    try files.createDirectory(at: mediaFolder, withIntermediateDirectories: true)
-                    try Data(json.utf8).write(to: folder.appendingPathComponent(name).appendingPathExtension("otio"),
-                                              options: .atomic)
-                    for item in present {
-                        try files.copyItem(at: item.source, to: folder.appendingPathComponent(item.name))
-                    }
-                    return folder
+        return await handOver("timeline for Resolve", refusal: { _ in nil }, write: { share in
+            let files = FileManager.default
+            var present: [(source: URL, name: String)] = []
+            var made = HandOver(url: share.appendingPathComponent(name).appendingPathExtension("otioz"))
+            for item in media {
+                if let source = item.source, files.fileExists(atPath: source.path) {
+                    present.append((source, item.name))
+                } else {
+                    made.missing.append(item.title)
                 }
             }
-        }.value
-        switch result {
-        case .success(let url):
-            lastError = nil
-            return url
-        case .failure(let error):
-            log.error("OTIO export failed — \(error.localizedDescription, privacy: .private)")
-            try? FileManager.default.removeItem(at: bundle)
-            try? FileManager.default.removeItem(at: folder)
-            lastError = "Could not export the timeline for Resolve. Try again."
-            return nil
-        }
+            var parts = [
+                ExportBundleWriter.Part(name: OTIOExport.bundleVersionFile, source: .data(Data(OTIOExport.bundleVersion.utf8))),
+                ExportBundleWriter.Part(name: OTIOExport.bundleContentFile, source: .data(Data(json.utf8))),
+            ]
+            parts += present.map { ExportBundleWriter.Part(name: $0.name, source: .file($0.source)) }
+            do {
+                try ExportBundleWriter.write(parts, to: made.url)
+                return made
+            } catch ZipArchive.Failure.tooLarge {
+                let folder = share.appendingPathComponent(name + " OTIO", isDirectory: true)
+                try files.createDirectory(at: folder.appendingPathComponent(OTIOExport.bundleMediaFolder, isDirectory: true),
+                                          withIntermediateDirectories: true)
+                try Data(json.utf8).write(to: folder.appendingPathComponent(name).appendingPathExtension("otio"), options: .atomic)
+                for item in present { try files.copyItem(at: item.source, to: folder.appendingPathComponent(item.name)) }
+                return HandOver(url: folder, missing: made.missing)
+            }
+        })
     }
 
     /// The Field alone as a movie with transparency, `shape`'s size, for compositing in Resolve or
@@ -2539,59 +2535,43 @@ final class DocumentController {
     /// PRO-W2): `<song>.dawproject` with `project.xml`, `metadata.xml` and a copy of every audio file
     /// the arrangement plays under `audio/`. Returns it for the share sheet. Nothing in the song changes.
     func exportDAWproject() async -> URL? {
-        guard !isExporting else { return nil }
-        isExporting = true
-        defer { isExporting = false }
         let project = store.project
         let songName = openSongName
         let name = ProjectLibrary.safeFileName(for: songName)
-        let exports = FileManager.default.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
         let used = ExportMedia.arrangementMedia(of: project)
             .filter { id in project.mediaFile(id)?.kind == .audio }
         let paths = ExportMedia.names(for: project, using: used, folder: DAWprojectExport.mediaFolder)
-        let media: [(id: MediaID, source: URL, name: String)] = project.media.compactMap { file in
-            guard let inside = paths[file.id], let source = mediaURL(file) else { return nil }
-            return (file.id, source, inside)
+        let media: [(id: MediaID, source: URL?, name: String, title: String)] = project.media.compactMap { file in
+            paths[file.id].map { (file.id, mediaURL(file), $0, file.name) }
         }
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
-        let bundle = exports.appendingPathComponent(name).appendingPathExtension("dawproject")
-        let result: Result<URL, Error> = await Task.detached(priority: .userInitiated) {
-            Result {
-                let files = FileManager.default
-                try files.createDirectory(at: exports, withIntermediateDirectories: true)
-                let present = media.filter { files.fileExists(atPath: $0.source.path) }
-                // The format names each file's channel count; read from the file, stereo if it cannot say.
-                var channels: [MediaID: Int] = [:]
-                for item in present {
-                    if let file = try? AVAudioFile(forReading: item.source) {
-                        channels[item.id] = Int(file.fileFormat.channelCount)
-                    }
+        return await handOver("DAWproject", refusal: { error in
+            (error as? ZipArchive.Failure) == .tooLarge
+                ? "The song's audio is larger than 4 GB, more than a DAWproject can hold. Export stems instead." : nil
+        }, write: { share in
+            var made = HandOver(url: share.appendingPathComponent(name).appendingPathExtension("dawproject"))
+            var present: [(id: MediaID, source: URL, name: String)] = []
+            // The format names each file's channel count; read from the file, stereo if it cannot say.
+            var channels: [MediaID: Int] = [:]
+            for item in media {
+                guard let source = item.source, FileManager.default.fileExists(atPath: source.path) else {
+                    made.missing.append(item.title)
+                    continue
                 }
-                let presentPaths = Dictionary(uniqueKeysWithValues: present.map { ($0.id, $0.name) })
-                let xml = DAWprojectExport.projectXML(for: project, mediaPaths: presentPaths, channels: channels,
-                                                      version: version)
-                var parts = [
-                    ExportBundleWriter.Part(name: DAWprojectExport.projectFile, source: .data(Data(xml.utf8))),
-                    ExportBundleWriter.Part(name: DAWprojectExport.metadataFile,
-                                            source: .data(Data(DAWprojectExport.metadataXML(title: songName).utf8))),
-                ]
-                parts += present.map { ExportBundleWriter.Part(name: $0.name, source: .file($0.source)) }
-                try ExportBundleWriter.write(parts, to: bundle)
-                return bundle
+                present.append((item.id, source, item.name))
+                if let file = try? AVAudioFile(forReading: source) { channels[item.id] = Int(file.fileFormat.channelCount) }
             }
-        }.value
-        switch result {
-        case .success(let url):
-            lastError = nil
-            return url
-        case .failure(let error):
-            log.error("DAWproject export failed — \(error.localizedDescription, privacy: .private)")
-            try? FileManager.default.removeItem(at: bundle)
-            lastError = (error as? ZipArchive.Failure) == .tooLarge
-                ? "The song's audio is larger than 4 GB, more than a DAWproject can hold. Export stems instead."
-                : "Could not export the DAWproject. Try again."
-            return nil
-        }
+            let presentPaths = Dictionary(uniqueKeysWithValues: present.map { ($0.id, $0.name) })
+            let xml = DAWprojectExport.projectXML(for: project, mediaPaths: presentPaths, channels: channels, version: version)
+            var parts = [
+                ExportBundleWriter.Part(name: DAWprojectExport.projectFile, source: .data(Data(xml.utf8))),
+                ExportBundleWriter.Part(name: DAWprojectExport.metadataFile,
+                                        source: .data(Data(DAWprojectExport.metadataXML(title: songName).utf8))),
+            ]
+            parts += present.map { ExportBundleWriter.Part(name: $0.name, source: .file($0.source)) }
+            try ExportBundleWriter.write(parts, to: made.url)
+            return made
+        })
     }
 
     /// Reads a Standard MIDI File (a copy the picker handed over) and adds its tracks to the song
