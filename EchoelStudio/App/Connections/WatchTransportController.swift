@@ -117,7 +117,10 @@ final class WatchTransportController: NSObject, WCSessionDelegate {
     }
     #endif
 
-    private var running: Bool { engine.isPlaying || engine.countsIn || recording.isRecording }
+    private var runsNow: Bool { engine.isPlaying || engine.countsIn || recording.isRecording }
+    /// A jam start that waits for its bar line counts too: Stop found "nothing to stop", the watch
+    /// showed it as done, and the song began a moment later.
+    private var running: Bool { runsNow || JamRegistry.shared.plansStart(of: engine) }
 
     private func receive(_ data: Data, from sender: ObjectIdentifier) async -> Data {
         guard let request = WatchTransportWire.decode(WatchTransportRequest.self, data) else {
@@ -145,7 +148,13 @@ final class WatchTransportController: NSObject, WCSessionDelegate {
                 engine.play()
             } else {
                 // Same Stop as the transport; finish an active take before returning the playhead.
-                await recording.stopTransport()
+                // A song that has not begun keeps its cue: a second Stop would take it to the start.
+                if runsNow {
+                    await recording.stopTransport()
+                } else {
+                    JamRegistry.shared.stoppedByHand(engine)
+                    engine.forgetPlayingOn()
+                }
             }
             checkDocument()
             reply = gate.finish(request, playing: running)

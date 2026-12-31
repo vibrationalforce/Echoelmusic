@@ -595,6 +595,8 @@ final class RecordController {
     /// A touch, Magic Tap, Shortcut or Watch Stop can arrive while the writer is
     /// closing. Join that Stop without consuming the cue or halting a later Play.
     func stopTransport() async {
+        // Also a jam start that waits for its bar line, or the song begins after "Stopped".
+        JamRegistry.shared.stoppedByHand(engine)
         var ended: EndedTake?
         let ownsStop = await stopGate.perform {
             let countedIn = engine.countsIn

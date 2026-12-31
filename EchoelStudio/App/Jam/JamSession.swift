@@ -77,7 +77,7 @@ final class JamSession {
         JamRegistry.shared.add(self)
     }
 
-    @ObservationIgnored private var engine: AudioEngine?
+    @ObservationIgnored fileprivate var engine: AudioEngine?
     @ObservationIgnored private var store: ProjectStore?
     @ObservationIgnored private var midi: MIDIInput?
     @ObservationIgnored private var link: JamLink?
@@ -436,6 +436,21 @@ final class JamSession {
         return true
     }
 
+    /// Whether this phone will start by itself on a bar line: the host's announced start, or a
+    /// guest's on the host's next bar.
+    var startIsPlanned: Bool { startIsPending || startTask != nil }
+
+    /// Someone stopped this phone — the transport, the watch, a Shortcut: no planned start is left, and
+    /// a guest sits out until Play or the host's next start, also when the link goes and comes back.
+    fileprivate func stoppedByHand() {
+        cancelPendingStart()
+        guard case .joined = role else { return }
+        startTask?.cancel()
+        startTask = nil
+        follower.sitOut()
+        publishPhase()
+    }
+
     /// Stop while the host counts in: the start is called off, here and on every phone.
     func cancelPendingStart() {
         guard startIsPending else { return }
@@ -723,6 +738,14 @@ final class JamRegistry {
 
     func add(_ jam: JamSession) {
         jams.add(jam)
+    }
+
+    func plansStart(of engine: AudioEngine) -> Bool {
+        jams.allObjects.contains { $0.engine === engine && $0.startIsPlanned }
+    }
+
+    func stoppedByHand(_ engine: AudioEngine) {
+        for jam in jams.allObjects where jam.engine === engine { jam.stoppedByHand() }
     }
 
     func hostingChanged() {

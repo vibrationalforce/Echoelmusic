@@ -325,6 +325,9 @@ public struct JamFollower: Sendable {
     private var lock = PhaseLock()
     private var needsLock = false
     private var settledAt = -Double.infinity
+    /// Someone stopped this phone (`sitOut`), not a call or a sleep, and has not played since. The link's
+    /// return is no new start of the host, so it goes on sitting out.
+    private var stoppedByHand = false
 
     public init() {}
 
@@ -344,7 +347,12 @@ public struct JamFollower: Sendable {
         timeline = JamTimeline(state)
         guard state.isPlaying else {
             phase = .stopped
+            stoppedByHand = false
             return playing ? .pause : .none
+        }
+        if phase == .hostLost, stoppedByHand, !playing {
+            phase = .sittingOut
+            return .none
         }
         switch phase {
         case .starting, .following, .sittingOut:
@@ -385,8 +393,25 @@ public struct JamFollower: Sendable {
         case .sittingOut:
             if playing { comeIntoStep() }
             return .none
-        case .stopped, .starting, .hostLost, .ended:
+        case .hostLost:
+            if playing { stoppedByHand = false }
             return .none
+        case .stopped, .starting, .ended:
+            return .none
+        }
+    }
+
+    /// Stop by hand, also while this phone waits for the host's next bar or the host is lost: it sits out
+    /// until Play or the host's next start.
+    public mutating func sitOut() {
+        switch phase {
+        case .starting, .following:
+            phase = .sittingOut
+            stoppedByHand = true
+        case .sittingOut, .hostLost:
+            stoppedByHand = true
+        case .waiting, .stopped, .ended:
+            break
         }
     }
 
@@ -459,6 +484,7 @@ public struct JamFollower: Sendable {
     private mutating func comeIntoStep() {
         phase = .following
         needsLock = true
+        stoppedByHand = false
     }
 
     /// The host plays and this phone does not: its next bar, once the clocks are measured.

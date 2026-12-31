@@ -306,6 +306,83 @@ final class JamTests: XCTestCase {
         }
     }
 
+    /// Someone sits out, or stops while the link is gone, and the link comes back: the phone started
+    /// by itself on the next bar. It stays silent until Play or the host's next start.
+    func testAStopByHandOutlastsALostLink() {
+        for silence in [false, true] {
+            for stop in ["before", "during", "just before the word"] {
+                var follower = joinedFollower()
+                _ = follower.received(host(playing: true), at: 10.05, playing: false)
+                follower.started(true)
+                if stop == "before" { follower.sitOut() }
+                XCTAssertEqual(follower.check(at: 11, playing: stop != "before"), .none)
+                if silence { _ = follower.check(at: 15, playing: stop != "before") } else { follower.linkDropped() }
+                XCTAssertEqual(follower.phase, .hostLost)
+                _ = follower.check(at: 15.5, playing: stop != "before")
+                if stop == "during" { follower.sitOut() }
+                follower.linkReturned(at: 17)
+                for n in 0..<JamClockEstimate.minimumSamples {
+                    let asked = 17 + 0.1 * Double(n + 1)
+                    follower.received(JamPong(id: UInt32(n), guestSentAt: asked, hostReceivedAt: asked + 0.005,
+                                              hostSentAt: asked + 0.005), at: asked + 0.010)
+                }
+                if stop == "just before the word" { follower.sitOut() }
+                let what = "\(stop), silence \(silence)"
+                XCTAssertEqual(follower.received(host(playing: true, tick: 8_020, at: 18), at: 18.02, playing: false), .none, what)
+                XCTAssertEqual(follower.phase, .sittingOut, what)
+                XCTAssertEqual(follower.check(at: 18.5, playing: false), .none, what)
+                // The host's own new start is joined, as after any sitting out.
+                _ = follower.received(host(playing: false, tick: 9_000, at: 19), at: 19.02, playing: false)
+                guard case .start = follower.received(host(playing: true, tick: 0, at: 20), at: 20.02, playing: false) else {
+                    XCTFail(what)
+                    continue
+                }
+            }
+        }
+    }
+
+    /// Who never stopped is still brought in after a loss: a start that was planned, and Play by hand.
+    func testALostLinkIsNoStopByHand() {
+        var planned = joinedFollower()
+        _ = planned.received(host(playing: true), at: 10.05, playing: false)
+        XCTAssertEqual(planned.phase, .starting)
+        planned.linkDropped()
+        _ = planned.check(at: 11, playing: false)
+        guard case .start = planned.received(host(playing: true, tick: 1_604, at: 12), at: 12.02, playing: false) else {
+            return XCTFail("planned again")
+        }
+
+        var again = joinedFollower()
+        _ = again.received(host(playing: true), at: 10.05, playing: false)
+        again.started(true)
+        again.sitOut()
+        again.linkDropped()
+        _ = again.check(at: 12, playing: true)
+        XCTAssertEqual(again.received(host(playing: true, tick: 3_208, at: 13), at: 13.02, playing: true), .none)
+        XCTAssertEqual(again.phase, .following, "played by hand during the loss")
+
+        // A call took the audio away: nobody pressed Stop.
+        var called = joinedFollower()
+        _ = called.received(host(playing: true), at: 10.05, playing: false)
+        called.started(true)
+        _ = called.check(at: 11, playing: false)
+        called.linkDropped()
+        guard case .start = called.received(host(playing: true, tick: 3_208, at: 13), at: 13.02, playing: false) else {
+            return XCTFail("comes back in after a call")
+        }
+    }
+
+    /// Stop on the watch while a guest waits for the host's bar: no start is left.
+    func testAStopWhileAStartIsPlannedSitsOut() {
+        var follower = joinedFollower()
+        _ = follower.received(host(playing: true), at: 10.05, playing: false)
+        follower.sitOut()
+        XCTAssertEqual(follower.phase, .sittingOut)
+        follower.started(true)
+        XCTAssertEqual(follower.phase, .sittingOut, "a start that was called off begins nothing")
+        XCTAssertEqual(follower.received(host(playing: true, tick: 1_604, at: 11), at: 11.02, playing: false), .none)
+    }
+
     func testALostHostLeavesThePhonePlayingAtTheLastTempo() {
         var follower = joinedFollower()
         _ = follower.received(host(playing: true), at: 10.05, playing: false)

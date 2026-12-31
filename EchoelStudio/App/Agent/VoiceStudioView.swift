@@ -288,7 +288,12 @@ struct VoiceStudioView: View {
         Section("In the studio") {
             Button(engine.isPlaying ? "Pause song" : "Play song", systemImage: engine.isPlaying ? "pause.fill" : "play.fill") {
                 stopListening()
-                if engine.isPlaying { engine.pause() } else { engine.play() }
+                if engine.isPlaying {
+                    JamRegistry.shared.stoppedByHand(engine)
+                    engine.pause()
+                } else {
+                    engine.play()
+                }
             }
             .disabled(blocked || busy || engine.followsExternalClock || engine.timecodeRuns)
             Button("Undo" + (store.undoTitle.map { " · " + $0 } ?? "")) {
