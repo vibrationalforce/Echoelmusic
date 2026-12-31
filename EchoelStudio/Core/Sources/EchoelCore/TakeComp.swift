@@ -614,6 +614,8 @@ extension Project {
                 case .start: gained = span.lowerBound..<Swift.max(span.lowerBound, Swift.min(was.lowerBound, span.upperBound))
                 case .end: gained = Swift.min(span.upperBound, Swift.max(was.upperBound, span.lowerBound))..<span.upperBound
                 }
+                // A take may reach past the longest song, a comp may not: such a song would not open again.
+                gained = gained.clamped(to: 0..<MusicalTime.maximumTick)
                 let edge = edges.edge == .start ? was.lowerBound : was.upperBound - 1
                 guard !gained.isEmpty, TakeComp.chosen(take, in: groups[g].comp).contains(where: { $0.contains(edge) }) else { continue }
                 let heard = heardComps(of: groups, within: now)
