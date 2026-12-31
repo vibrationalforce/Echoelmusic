@@ -48,6 +48,8 @@ final class JamSession {
     private(set) var followedTempo: Double?
     private(set) var followedSignature: TimeSignature?
     private(set) var followPhase: JamFollower.Phase = .waiting
+    /// This guest comes in by itself on the host's next bar, also while its clock is still measured.
+    private(set) var guestStartIsComing = false
     /// Updated only when the guest asks, cleared when its connection changes.
     private(set) var linkQuality: JamProbeWindow.Summary?
     private(set) var canInspectLink = false
@@ -438,11 +440,7 @@ final class JamSession {
 
     /// Whether this phone will start by itself on a bar line: the host's announced start, or a
     /// guest's on the host's next bar.
-    var startIsPlanned: Bool {
-        if startIsPending || startTask != nil { return true }
-        guard case .joined = role else { return false }
-        return follower.startIsComing
-    }
+    var startIsPlanned: Bool { startIsPending || guestStartIsComing }
 
     /// Someone stopped this phone — the transport, the watch, a Shortcut: no planned start is left, and
     /// a guest sits out until Play or the host's next start, also when the link goes and comes back.
@@ -651,6 +649,7 @@ final class JamSession {
 
     private func publishPhase() {
         if followPhase != follower.phase { followPhase = follower.phase }
+        if guestStartIsComing != follower.startIsComing { guestStartIsComing = follower.startIsComing }
         if hostIsGone { groupCue = nil }
     }
 

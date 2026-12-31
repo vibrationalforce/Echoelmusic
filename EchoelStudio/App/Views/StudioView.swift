@@ -2454,7 +2454,7 @@ enum PlayStopKey {
     /// This device will start by itself on a bar line and nothing sounds yet.
     static func waits(engine: AudioEngine, jam: JamSession?) -> Bool {
         guard let jam, !engine.isPlaying else { return false }
-        return jam.startIsPending || jam.followPhase == .starting
+        return jam.startIsPlanned
     }
 
     static func press(engine: AudioEngine, recording: RecordController, jam: JamSession?) {
