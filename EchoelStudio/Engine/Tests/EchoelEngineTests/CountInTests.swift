@@ -131,6 +131,73 @@ final class CountInTests: XCTestCase {
         XCTAssertEqual(core.positionSample, 9_600, "the song plays on without a pause")
     }
 
+    /// Stop and Record again before the next buffer: the render thread has not seen the stop yet. The
+    /// count-in was dropped as "asked for while playing", and the song started at once.
+    func testACountInRightAfterStopIsCounted() throws {
+        for block in [64, 128, 256, 512] {
+            let project = Project(tempo: 120)
+            let core = try playingCore(project)
+            core.play()
+            _ = render(core, frames: 4_800, block: block)
+            let countIn = try oneBar(project)
+            core.stop()
+            core.startCountIn(countIn)
+            XCTAssertTrue(core.countsIn)
+            let played = core.playedFrames
+            let before = render(core, frames: Int(countIn.preRollSamples), block: block)
+            // The song's own last click may still ring in the first buffer, so its beats are checked, not its start.
+            XCTAssertEqual(onsets(in: before).filter { $0 > 1_000 }, [24_000, 48_000, 72_000], "block \(block)")
+            XCTAssertEqual(core.positionSample, 0, "the song waits for the downbeat")
+            XCTAssertEqual(core.playedFrames, played)
+            XCTAssertFalse(core.countsIn)
+            _ = render(core, frames: 4_800, block: block)
+            XCTAssertEqual(core.positionSample, 4_800)
+
+            // And called off in the same moment, nothing starts.
+            core.stop()
+            core.startCountIn(countIn)
+            core.cancelCountIn()
+            _ = render(core, frames: 120_000, block: block)
+            XCTAssertFalse(core.countsIn)
+            XCTAssertEqual(core.positionSample, 0)
+        }
+    }
+
+    /// The recorder reads the count-in's end on the input's thread, while the output may still render the
+    /// very block it ends in. Whoever sees that nothing counts in any more also sees how many frames came
+    /// before the downbeat, and the playhead past the rest of the block — or the take starts early by up
+    /// to a buffer (audit F22).
+    func testTheEndOfACountInIsSeenWholeFromAnotherThread() throws {
+        let core = try playingCore(Project(tempo: 999))
+        let countIn = try XCTUnwrap(CountIn(bars: 1, at: 0, tempoMap: TempoMap(bpm: 999),
+                                            meterMap: MeterMap(signature: .common), sampleRate: rate))
+        let block = 4_096
+        let lead = countIn.preRollSamples % Int64(block)
+        XCTAssertGreaterThan(lead, 0)
+        final class Seen: @unchecked Sendable {
+            var lead: Int64 = -1, position: Int64 = -1
+        }
+        var early = 0
+        for _ in 0..<150 {
+            core.stop()
+            _ = render(core, frames: block, block: block)
+            let seen = Seen(), ready = DispatchSemaphore(value: 0), read = DispatchSemaphore(value: 0)
+            core.startCountIn(countIn)
+            Thread.detachNewThread {
+                ready.signal()
+                while !core.acceptsRecordedInput {}
+                seen.lead = core.countInLeadFrames
+                seen.position = core.positionSample
+                read.signal()
+            }
+            ready.wait()
+            while core.countsIn { _ = render(core, frames: block, block: block) }
+            read.wait()
+            if seen.lead != lead || seen.position != Int64(block) - lead { early += 1 }
+        }
+        XCTAssertEqual(early, 0, "of 150 takes start at the wrong place")
+    }
+
     // MARK: Helpers
 
     /// A core holding an empty song at bar 1, stopped, its click on.

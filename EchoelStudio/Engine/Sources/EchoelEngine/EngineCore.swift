@@ -739,8 +739,10 @@ public final class EngineCore: @unchecked Sendable {
 
     /// Main thread: clicks `countIn` from the next chunk and starts the transport on the sample
     /// after its last beat — the downbeat, where the playhead stands now. Then `play()`: the
-    /// transport is held until the downbeat, whatever the buffer size. Ignored while playing.
+    /// transport is held until the downbeat, whatever the buffer size. Ignored while playing, as
+    /// asked here: a Stop just before is not rendered yet, and the count-in after it still counts.
     public func startCountIn(_ countIn: CountIn) {
+        guard !transportPlays else { return }
         countInRequest.store(countIn.packed, ordering: .releasing)
         isPlayingFlag.store(true, ordering: .releasing)
     }
@@ -1159,7 +1161,7 @@ public final class EngineCore: @unchecked Sendable {
             guardOutput(frames: rendered)
             done += rendered
         }
-        countInLeadWord.store(countInLead, ordering: .releasing)
+        endOfCountIn()
         publishAnchor(frames: frameCount)
     }
 
@@ -1194,7 +1196,7 @@ public final class EngineCore: @unchecked Sendable {
             }
             done += rendered
         }
-        countInLeadWord.store(countInLead, ordering: .releasing)
+        endOfCountIn()
         publishAnchor(frames: frameCount)
     }
 
@@ -1573,7 +1575,7 @@ public final class EngineCore: @unchecked Sendable {
         // Marked before the request is drained, so `countsIn` never reads false in between.
         countingIn.store(true, ordering: .releasing)
         let word = countInRequest.exchange(0, ordering: .acquiringAndReleasing)
-        guard word != Self.countInCancel, !wasPlaying, let asked = CountIn(packed: word) else {
+        guard word != Self.countInCancel, let asked = CountIn(packed: word) else {
             endCountIn()
             return word == Self.countInCancel
         }
@@ -1614,8 +1616,19 @@ public final class EngineCore: @unchecked Sendable {
         countInLeftShown.store(Swift.max(0, countInLeft), ordering: .relaxed)
         if countInLeft <= 0 {
             countInLead = Int64(chunkStart + frames)
-            endCountIn()
+            // `countsIn` goes false with the end of this render call (`endOfCountIn`).
+            countIn = nil
+            countInDone = 0
+            countInLeft = 0
         }
+    }
+
+    /// Render thread, last in a render call: how many of its frames came before the downbeat, and only
+    /// then that nothing counts in any more. Said in the middle of the call, an input block read on
+    /// another thread found no count-in, no lead yet and the playhead still on the line (audit F22).
+    private func endOfCountIn() {
+        countInLeadWord.store(countInLead, ordering: .releasing)
+        if countIn == nil, countInLead > 0 { countingIn.store(false, ordering: .releasing) }
     }
 
     /// The loop's start and end as samples of this snapshot's time; nil while it is off.
