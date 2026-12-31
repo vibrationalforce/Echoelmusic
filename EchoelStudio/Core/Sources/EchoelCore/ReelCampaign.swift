@@ -16,6 +16,7 @@ public struct ReelCampaign: Sendable {
         public var hooks = ["", "", ""]
         public var closing = ""
         public var look = FieldLookPreset.prism
+        public var material = FieldVoxelMaterial()
         public var compareHooks = false
         public init() {}
     }
@@ -34,6 +35,7 @@ public struct ReelCampaign: Sendable {
     public struct Version: Sendable {
         public let label: String
         public let look: FieldLookPreset
+        public let choice: FieldLookChoice
         public let lettering: ReelTextTrack
         public let shots: [VideoPlan.Segment]
     }
@@ -84,7 +86,8 @@ public struct ReelCampaign: Sendable {
             else {
                 shots = try BeatMontage.program(in: project, range: range, pace: settings.pace, rotation: rotation)
             }
-            planned.append(Version(label: ["A", "B", "C"][index], look: looks[rotation], lettering: text, shots: shots))
+            planned.append(Version(label: ["A", "B", "C"][index], look: looks[rotation],
+                                   choice: looks[rotation].choice(material: settings.material), lettering: text, shots: shots))
         }
         source = project
         fit = settings.fit

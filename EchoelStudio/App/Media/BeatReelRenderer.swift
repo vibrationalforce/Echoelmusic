@@ -42,11 +42,11 @@ struct BeatReelRenderer: Sendable {
             }
         }
         for version in campaign.versions {
-            guard version.look.choice.allowsVideoOverlay,
+            guard version.choice.allowsVideoOverlay,
                   version.shots.allSatisfy({ urls[$0.media] != nil }) else { throw VideoExport.ExportError.unreadablePicture }
         }
         let exportFolder = FileManager.default.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
-        let listen = campaign.versions.contains { !$0.look.choice.listening.isEmpty }
+        let listen = campaign.versions.contains { !$0.choice.listening.isEmpty }
         guard let prepared = try VideoExport.preparedMix(mix, from: span.from, to: span.to, loudness: .off,
                                                         partials: listen, into: exportFolder.appendingPathComponent("Mix"))
         else { throw Failure.mix(nil) }
@@ -73,7 +73,7 @@ struct BeatReelRenderer: Sendable {
         options.reelText = version.lettering
         if picture == .field { options.fieldLayer = FieldLayer(blend: .normal, opacity: 1) }
         let field = VideoExport.FieldOverPicture(pass: pass, project: campaign.source, fromSeconds: origin,
-                                                 peaks: peaks, look: version.look.choice, partials: partials)
+                                                 peaks: peaks, look: version.choice, partials: partials)
         do {
             try await VideoExport.write(segments: version.shots, files: files, grades: grades, mix: audio,
                                         duration: version.shots.last?.songEnd ?? campaign.clip.seconds,

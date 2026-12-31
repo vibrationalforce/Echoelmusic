@@ -186,14 +186,7 @@ struct FilmDirectorView: View {
                         if selected[index] != nil {
                             Stepper("Start in take · \(offsets[index] ?? 0) s", value: Binding(get: { offsets[index] ?? 0 }, set: { offsets[index] = $0 }), in: 0...604_800)
                         } else {
-                            FilmStillGeneration(shotDescription: film.continuity + "\n" + film.shots[index].visual) { url in
-                                if let old = images.files.updateValue(url, forKey: index) { try? FileManager.default.removeItem(at: old) }
-                            }
-                            if images.files[index] != nil {
-                                Button("Remove Shot Image") {
-                                    if let url = images.files.removeValue(forKey: index) { try? FileManager.default.removeItem(at: url) }
-                                }
-                            }
+                            generatedSource(at: index)
                         }
                     }
                 }
@@ -297,6 +290,31 @@ struct FilmDirectorView: View {
                 let read = try FilmStoryboard.read(content)
                 requestDraft(.script(read))
             } catch { feedback = error.localizedDescription }
+        }
+    }
+
+    @ViewBuilder private func generatedSource(at index: Int) -> some View {
+        if let material = film.shots[index].voxelMaterial, images.files[index] == nil {
+            LabeledContent("Voxel material", value: "\(material.surface.title) · \(material.mixPercent)%")
+            Text("The title and visual direction set how the blocks move. Save Script keeps this shot’s material.")
+                .font(.footnote)
+            Button("Update Material from Field") { film.shots[index].voxelMaterial = .current }
+                .accessibilityIdentifier("studio.film.voxel.update.\(index)")
+            Button("Return to Illustration") { film.shots[index].voxelMaterial = nil }
+                .accessibilityIdentifier("studio.film.voxel.reset.\(index)")
+        } else {
+            FilmStillGeneration(shotDescription: film.continuity + "\n" + film.shots[index].visual) { url in
+                if let old = images.files.updateValue(url, forKey: index) { try? FileManager.default.removeItem(at: old) }
+            }
+            if images.files[index] != nil {
+                Button("Remove Shot Image") {
+                    if let url = images.files.removeValue(forKey: index) { try? FileManager.default.removeItem(at: url) }
+                }
+            } else {
+                Button("Use Voxel Material from Field") { film.shots[index].voxelMaterial = .current }
+                    .accessibilityHint("Copies the current Field material into this shot and animates it when rendered.")
+                    .accessibilityIdentifier("studio.film.voxel.use.\(index)")
+            }
         }
     }
 

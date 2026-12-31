@@ -4,6 +4,7 @@ import EchoelCore
 import EchoelDSP
 import EchoelEngine
 import Foundation
+import Metal
 import UIKit
 
 @MainActor enum FilmDirectorAcceptance {
@@ -23,7 +24,9 @@ import UIKit
         guard documents.open(package) else { throw CocoaError(.fileReadCorruptFile) }
 
         let film = FilmStoryboard(title: "Harbour", continuity: "Quiet evening", shots: [
-            .init(title: "Quay", visual: "Hold on the quay", narration: "Low tide.", durationSeconds: 1),
+            // The supplied still must win even when a material is saved, including without Metal.
+            .init(title: "Quay", visual: "Hold on the quay", narration: "Low tide.", durationSeconds: 1,
+                  voxelMaterial: .init(surface: .copper, mixPercent: 70)),
             .init(title: "Ferry", visual: "Follow the ferry", narration: "", durationSeconds: 1)
         ])
         var pictures: [MediaFile] = []
@@ -43,6 +46,7 @@ import UIKit
             pictures.append(try await VideoFileImport.importFile(movie, into: staging))
         }
         var devices = [String: String]()
+        devices["voxel"] = try await checkVoxel(in: root, film: film)
         if let voice = FilmNarrationRenderer.availableVoices().first(where: { $0.language.hasPrefix("en") }) {
             do {
                 let audio = try await FilmNarrationRenderer.render("Low tide at the quay.", voiceID: voice.id,
@@ -100,6 +104,51 @@ import UIKit
         }
         try fm.copyItem(at: sound, to: root.appendingPathComponent("film-location.m4a"))
         try await checkVideoPads(root: root, take: take, silent: pictures[0], store: store, documents: documents, package: package)
+    }
+
+    /// Decode the reopened script's first shot without its still. The ordinary film above should
+    /// keep the still's warm colour, while this silent 720p source must move on its own 24 Hz clock.
+    private static func checkVoxel(in root: URL, film: FilmStoryboard) async throws -> String {
+        let script = try FilmStoryboard.read(JSONEncoder().encode(film))
+        let movie = root.appendingPathComponent("film-voxel.mp4")
+        let metal = MTLCreateSystemDefaultDevice() != nil
+        do {
+            try await FilmShotRenderer.render([script.shots[0]], to: movie)
+        } catch FilmShotRenderer.RenderError.voxelUnavailable where !metal {
+            guard !FileManager.default.fileExists(atPath: movie.path) else { throw MusicClipCheck.Failure.picture }
+            return "Metal unavailable. Checked refusal only."
+        }
+        let asset = AVURLAsset(url: movie)
+        guard metal, let track = try await asset.loadTracks(withMediaType: .video).first,
+              var clock = MusicClipTiming(seconds: 1, framesPerSecond: 24) else { throw MusicClipCheck.Failure.picture }
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
+        ])
+        guard reader.canAdd(output) else { throw MusicClipCheck.Failure.picture }
+        reader.add(output)
+        guard reader.startReading() else { throw MusicClipCheck.Failure.picture }
+        defer { if reader.status == .reading { reader.cancelReading() } }
+        var cells = VideoFlashCells(), guardPicture = MusicClipCheck.FinalPicture()
+        var openingLight = [Double](), changed = false, count = 0
+        while let sample = output.copyNextSampleBuffer() {
+            let time = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+            guard clock.acceptPicture(at: time), let frame = CMSampleBufferGetImageBuffer(sample),
+                  CVPixelBufferGetWidth(frame) == 1280, CVPixelBufferGetHeight(frame) == 720
+            else { throw MusicClipCheck.Failure.picture }
+            try guardPicture.check(frame, at: time)
+            if count == 0 || count == 23 {
+                guard VideoExport.measure(frame, into: &cells) else { throw MusicClipCheck.Failure.picture }
+                if count == 0 { openingLight = cells.luminance }
+                else { changed = zip(openingLight, cells.luminance).contains { abs($0.0 - $0.1) > 0.001 } }
+            }
+            count += 1
+        }
+        guard reader.status == .completed, count == 24, clock.pictureComplete, changed else {
+            throw MusicClipCheck.Failure.picture
+        }
+        try guardPicture.checkRepeat(after: 1)
+        return "Decoded 24 frames at 1280 × 720, detected motion and checked the loop."
     }
 
     private static func plate(width: Int, height: Int, level: UInt8 = 0) throws -> CVPixelBuffer {

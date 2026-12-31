@@ -4,23 +4,25 @@ import CoreVideo
 import EchoelCore
 import Foundation
 import ImageIO
+import Metal
 
 /// Draws an ordered, silent, 24 fps animatic. A local imported or generated still takes precedence
-/// over a procedural illustration. The caller adds narration, captions and music on the timeline.
+/// over a voxel shot or procedural illustration. The caller adds narration, captions and music.
 enum FilmShotRenderer {
     private static let width = 1280
     private static let height = 720
-    private static let fps: Int32 = 24
+    private static let fps = Int32(FilmStoryboard.Shot.framesPerSecond)
     private static let bitmapInfo = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
 
     enum RenderError: LocalizedError {
-        case invalidBoard, invalidDestination, unreadableStill(Int), encoder(String)
+        case invalidBoard, invalidDestination, unreadableStill(Int), voxelUnavailable, encoder(String)
 
         var errorDescription: String? {
             switch self {
             case .invalidBoard: "An image refers to a shot outside this storyboard."
             case .invalidDestination: "Choose a local MP4 file."
             case .unreadableStill(let index): "Shot \(index + 1) needs a readable local image."
+            case .voxelUnavailable: "The Field renderer is unavailable. Use a still or return to an illustrated shot."
             case .encoder(let reason): "The shot movie could not be written. \(reason)"
             }
         }
@@ -44,6 +46,14 @@ enum FilmShotRenderer {
             throw RenderError.unreadableStill(still.key)
         }
         guard let space = CGColorSpace(name: CGColorSpace.itur_709) else { throw RenderError.encoder("Rec. 709 is unavailable.") }
+        let needsVoxels = shots.indices.contains { shots[$0].voxelMaterial != nil && stills[$0] == nil }
+        let pass: FieldLayerPass?
+        if needsVoxels {
+            guard let made = await FieldLayerPass.make() else { throw RenderError.voxelUnavailable }
+            pass = made
+            try Task.checkCancellation()
+        } else { pass = nil }
+        var flash = needsVoxels ? MusicClipCheck.FinalPicture() : nil
         let fm = FileManager.default
         let staged = outputURL.deletingLastPathComponent().appendingPathComponent("echoel-shot-\(UUID().uuidString).mp4")
         defer { try? fm.removeItem(at: staged) }
@@ -68,6 +78,7 @@ enum FilmShotRenderer {
             kCVPixelBufferWidthKey as String: width, kCVPixelBufferHeightKey as String: height,
             kCVPixelBufferCGImageCompatibilityKey as String: true,
             kCVPixelBufferCGBitmapContextCompatibilityKey as String: true,
+            kCVPixelBufferMetalCompatibilityKey as String: needsVoxels,
             kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any]()
         ])
         guard writer.canAdd(input) else { throw RenderError.encoder("A video track could not be created.") }
@@ -80,9 +91,10 @@ enum FilmShotRenderer {
             var index: Int64 = 0
             for (ordinal, shot) in shots.enumerated() {
                 try Task.checkCancellation()
-                let seed = stableSeed(shot.visual + "\n" + shot.title)
-                let image: CGImage = try autoreleasepool {
+                let seed = shot.visualSeed
+                let image: CGImage? = try autoreleasepool {
                     if let url = stills[ordinal] { return try loadStill(url, index: ordinal) }
+                    if shot.voxelMaterial != nil { return nil }
                     return try illustration(for: shot.visual, seed: seed, space: space)
                 }
                 let frames = shot.durationSeconds * Int(fps)
@@ -99,8 +111,15 @@ enum FilmShotRenderer {
                                 let status = CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(nil, pool, poolLimit, &pixel)
                                 if status == kCVReturnWouldExceedAllocationThreshold { return false }
                                 guard status == kCVReturnSuccess, let pixel else { throw RenderError.encoder("A frame could not be allocated.") }
-                                let progress = Double(frame) / Double(max(1, frames - 1))
-                                try draw(image, into: pixel, progress: progress, seed: seed, space: space)
+                                tagPicture(pixel)
+                                if let image {
+                                    let progress = Double(frame) / Double(max(1, frames - 1))
+                                    try draw(image, into: pixel, progress: progress, seed: seed, space: space)
+                                } else {
+                                    guard let pass, let look = shot.voxelFrame(at: frame) else { throw RenderError.voxelUnavailable }
+                                    try drawVoxel(look, with: pass, into: pixel)
+                                }
+                                try flash?.check(pixel, at: Double(index) / Double(fps))
                                 guard adaptor.append(pixel, withPresentationTime: CMTime(value: index, timescale: fps)) else {
                                     throw failure(writer)
                                 }
@@ -115,6 +134,7 @@ enum FilmShotRenderer {
                     index += 1
                 }
             }
+            try flash?.checkRepeat(after: Double(index) / Double(fps))
             writer.endSession(atSourceTime: CMTime(value: index, timescale: fps))
             input.markAsFinished()
             await writer.finishWriting()
@@ -159,12 +179,29 @@ enum FilmShotRenderer {
         return image
     }
 
-    /// Treat the still as a full-bleed camera plate. Smoothstep gives both ends zero velocity.
-    private static func draw(_ image: CGImage, into pixel: CVPixelBuffer, progress: Double,
-                             seed: UInt64, space: CGColorSpace) throws {
+    private static func tagPicture(_ pixel: CVPixelBuffer) {
         CVBufferSetAttachment(pixel, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, .shouldPropagate)
         CVBufferSetAttachment(pixel, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2, .shouldPropagate)
         CVBufferSetAttachment(pixel, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, .shouldPropagate)
+    }
+
+    /// The Field shader draws a whole frame from the saved scene. Wait for its texture before
+    /// measuring the picture or handing the buffer to H.264. No live sensors or audio are read.
+    private static func drawVoxel(_ look: FieldLookMotion.Shown, with pass: FieldLayerPass, into pixel: CVPixelBuffer) throws {
+        guard let surface = pass.texture(pixel), let target = CVMetalTextureGetTexture(surface),
+              let buffer = pass.queue.makeCommandBuffer(),
+              pass.encode(field: FieldMotion.Shown(), look: look, plate: nil, over: nil, placement: nil,
+                          layer: FieldLayer(blend: .normal, opacity: 1), into: target, on: buffer)
+        else { throw RenderError.voxelUnavailable }
+        buffer.commit()
+        withExtendedLifetime(surface) { buffer.waitUntilCompleted() }
+        pass.flush()
+        guard buffer.status == .completed else { throw RenderError.voxelUnavailable }
+    }
+
+    /// Treat the still as a full-bleed camera plate. Smoothstep gives both ends zero velocity.
+    private static func draw(_ image: CGImage, into pixel: CVPixelBuffer, progress: Double,
+                             seed: UInt64, space: CGColorSpace) throws {
         guard CVPixelBufferLockBaseAddress(pixel, []) == kCVReturnSuccess else { throw RenderError.encoder("A frame could not be locked.") }
         defer { CVPixelBufferUnlockBaseAddress(pixel, []) }
         guard let address = CVPixelBufferGetBaseAddress(pixel),
@@ -183,11 +220,6 @@ enum FilmShotRenderer {
         context.fill(CGRect(x: 0, y: 0, width: w, height: h))
         context.interpolationQuality = .medium
         context.draw(image, in: rect)
-    }
-
-    /// Swift's Hasher intentionally varies by process; this seed also holds after reopening.
-    private static func stableSeed(_ text: String) -> UInt64 {
-        text.utf8.reduce(14_695_981_039_346_656_037) { ($0 ^ UInt64($1)) &* 1_099_511_628_211 }
     }
 
     private struct Ink {

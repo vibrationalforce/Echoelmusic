@@ -38,6 +38,7 @@ struct MetalFieldView: UIViewRepresentable {
     var mix: Double = 0
     /// The kaleidoscope's segments (`FieldFold`; 1: none) — cold too.
     var fold = 1
+    var material = FieldVoxelMaterial()
 
     func makeCoordinator() -> MetalFieldRenderer { MetalFieldRenderer() }
 
@@ -79,7 +80,7 @@ struct MetalFieldView: UIViewRepresentable {
         renderer.engine = engine
         renderer.reduceMotion = reduceMotion
         renderer.lowFlicker = lowFlicker
-        renderer.setLooks(primary: pattern, partner: partner, mix: mix, fold: fold)
+        renderer.setLooks(primary: pattern, partner: partner, mix: mix, fold: fold, material: material)
     }
 
     /// The view goes: the renderer stops asking the engine for the spectrum.
@@ -233,72 +234,7 @@ final class MetalFieldRenderer: NSObject, MTKViewDelegate {
         }
     }
 
-    /// The looks' numbers, read by the shader at buffer 2 — mirrored by BYTE LAYOUT in the MSL
-    /// `Look` struct (27 scalar `float` values): changed in both places in one commit. All zero draws the
-    /// rings alone; the video layer binds the film's looks (`FieldExport.film`).
-    private struct LookUniforms {
-        var primary: Float = 0
-        var partner: Float = 0
-        var blend: Float = 0
-        var dishK: Float = 0
-        var dishStrength: Float = 0
-        var dishHex: Float = 0
-        var moireK1: Float = 0
-        var moireK2: Float = 0
-        var moirePhase: Float = 0
-        var rippleK: Float = 0
-        var filmPhase: Float = 0
-        var turns: Float = 0
-        var auroraRays: Float = 0
-        var fold: Float = 1
-        /// 1 − the fold's fade light, so all-zero uniforms still draw at full light.
-        var foldDark: Float = 0
-        var cloud0: Float = 0
-        var cloud1: Float = 0
-        var cloud2: Float = 0
-        var cloud3: Float = 0
-        var cloud4: Float = 0
-        var cloud5: Float = 0
-        var cloud6: Float = 0
-        var cloud7: Float = 0
-        var cloud8: Float = 0
-        var cloud9: Float = 0
-        var cloud10: Float = 0
-        var cloud11: Float = 0
-
-        init() {}
-
-        /// One frame of `FieldLookMotion`.
-        init(_ shown: FieldLookMotion.Shown) {
-            primary = Float(shown.primary.shaderIndex)
-            partner = Float(shown.partner.shaderIndex)
-            blend = Float(shown.mix)
-            dishK = Float(shown.dishK)
-            dishStrength = Float(shown.dishStrength)
-            dishHex = Float(shown.dishHex)
-            moireK1 = Float(shown.moireK1)
-            moireK2 = Float(shown.moireK2)
-            moirePhase = Float(shown.moirePhase)
-            rippleK = Float(shown.rippleK)
-            filmPhase = Float(shown.filmPhase)
-            turns = Float(shown.turns)
-            auroraRays = Float(shown.auroraRays)
-            fold = Float(shown.fold)
-            foldDark = Float(1 - shown.foldLight)
-            cloud0 = shown.clouds.weights[0]
-            cloud1 = shown.clouds.weights[1]
-            cloud2 = shown.clouds.weights[2]
-            cloud3 = shown.clouds.weights[3]
-            cloud4 = shown.clouds.weights[4]
-            cloud5 = shown.clouds.weights[5]
-            cloud6 = shown.clouds.weights[6]
-            cloud7 = shown.clouds.weights[7]
-            cloud8 = shown.clouds.weights[8]
-            cloud9 = shown.clouds.weights[9]
-            cloud10 = shown.clouds.weights[10]
-            cloud11 = shown.clouds.weights[11]
-        }
-    }
+    private typealias LookUniforms = FieldShader.LookUniforms
 
     /// Sand grains along one side of the plate at full detail: 180 × 180 ≈ 32 000 grains, one per
     /// cell of the grid the shader lays over the plate. The detail level scales the side
@@ -314,6 +250,7 @@ final class MetalFieldRenderer: NSObject, MTKViewDelegate {
     private var partner: FieldPattern?
     private var mixShare = 0.0
     private var foldSegments = 1
+    private var material = FieldVoxelMaterial()
     private weak var listeningTo: AudioEngine?
     private var look = LookUniforms()
     private var lastEncodedLook = LookUniforms()
@@ -341,7 +278,9 @@ final class MetalFieldRenderer: NSObject, MTKViewDelegate {
     /// Switches the picture and its blend; every look but the rings listens to the master while it
     /// is drawn, and only then.
     @MainActor
-    func setLooks(primary: FieldPattern, partner requested: FieldPattern?, mix: Double, fold: Int = 1) {
+    func setLooks(primary: FieldPattern, partner requested: FieldPattern?, mix: Double, fold: Int = 1,
+                  material: FieldVoxelMaterial = .init()) {
+        self.material = material
         let choice = FieldLookChoice(primary: primary, partner: requested, mix: mix, fold: fold)
         let next = choice.partner
         foldSegments = choice.fold
@@ -571,7 +510,8 @@ final class MetalFieldRenderer: NSObject, MTKViewDelegate {
                                     after: seconds, still: still, patternScale: detail.patternScale,
                                     beat: frame.tuningBeat, bars: frame.bars, keyMask: frame.keyMask,
                                     fold: foldSegments,
-                                    cloudInput: .init(frequencies: peaks.frequencies, amplitudes: peaks.amplitudes, count: peaks.count))
+                                    cloudInput: .init(frequencies: peaks.frequencies, amplitudes: peaks.amplitudes, count: peaks.count),
+                                    material: material, body: FieldVoxelBody(frame: frame, shown: shown, still: still))
         // What no shown look reads is set to rest, so an unshown moiré's drift does not redraw a
         // picture that has not changed.
         look = LookUniforms(looks.onScreen)

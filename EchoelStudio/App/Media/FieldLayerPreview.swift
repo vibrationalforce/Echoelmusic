@@ -263,6 +263,6 @@ extension FieldLookChoice {
                                storedPartner: defaults.string(forKey: FieldPattern.blendStorageKey),
                                mixPercent: defaults.object(forKey: FieldPattern.blendMixStorageKey) as? Int
                                    ?? FieldPattern.standardMixPercent,
-                               storedFold: defaults.object(forKey: FieldFold.storageKey) as? Int)
+                               storedFold: defaults.object(forKey: FieldFold.storageKey) as? Int, material: .current)
     }
 }

@@ -59,13 +59,16 @@ public struct FieldColourClouds: Equatable, Sendable {
 
     /// Each partial contributes squared linear amplitude, continuously split on the octave circle.
     /// A fixed -60 to -6 dBFS display scale avoids normalizing background noise into a bright scene.
-    public static func targets(_ input: Input) -> SIMD16<Double> {
+    public static func targets(_ input: Input, spanningSpectrum: Bool = false) -> SIMD16<Double> {
         var power = SIMD16<Double>(repeating: 0)
         for index in 0..<input.count {
             let hz = input.frequencies[index], amp = input.amplitudes[index]
             guard hz.isFinite, (20...20_000).contains(hz), amp.isFinite, amp > 0 else { continue }
             let octave = log2(hz / referenceHz)
-            let phase = (octave - floor(octave)) * Double(count)
+            // The voxel grid shares the power and dB scale, but runs from bass to treble.
+            let phase = spanningSpectrum
+                ? min(Double(count - 1), log2(hz / 20) / log2(1_000.0) * Double(count - 1))
+                : (octave - floor(octave)) * Double(count)
             let base = min(count - 1, Int(floor(phase)))
             let share = min(1, max(0, phase - Double(base)))
             let energy = min(1, amp) * min(1, amp)

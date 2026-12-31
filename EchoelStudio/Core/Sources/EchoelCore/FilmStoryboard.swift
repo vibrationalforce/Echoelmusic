@@ -8,12 +8,30 @@ public struct FilmStoryboard: Codable, Equatable, Sendable {
         public var visual: String
         public var narration: String
         public var durationSeconds: Int
+        /// A local copy of the chosen material. Older scripts and ordinary shots omit it.
+        public var voxelMaterial: FieldVoxelMaterial?
 
-        public init(title: String, visual: String, narration: String, durationSeconds: Int) {
+        public init(title: String, visual: String, narration: String, durationSeconds: Int,
+                    voxelMaterial: FieldVoxelMaterial? = nil) {
             self.title = title
             self.visual = visual
             self.narration = narration
             self.durationSeconds = durationSeconds
+            self.voxelMaterial = voxelMaterial
+        }
+
+        /// Same camera seed as the original illustrations, independent of process and narration.
+        public var visualSeed: UInt64 {
+            (visual + "\n" + title).utf8.reduce(14_695_981_039_346_656_037) { ($0 ^ UInt64($1)) &* 1_099_511_628_211 }
+        }
+
+        public static let framesPerSecond = 24
+
+        /// Shot-local time means that lengthening a preceding shot leaves this one intact.
+        public func voxelFrame(at frame: Int) -> FieldLookMotion.Shown? {
+            guard let voxelMaterial, (1...30).contains(durationSeconds),
+                  frame >= 0, frame < durationSeconds * Self.framesPerSecond else { return nil }
+            return FieldVoxel.studioFrame(seed: visualSeed, frame: frame, fps: Self.framesPerSecond, material: voxelMaterial)
         }
     }
     public var title: String

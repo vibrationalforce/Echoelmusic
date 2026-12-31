@@ -68,4 +68,74 @@ final class FilmStoryboardTests: XCTestCase {
         XCTAssertThrowsError(try wrong.validate())
         XCTAssertThrowsError(try film.boundaries(in: Project(), startingAt: MusicalTime.maximumTick))
     }
+
+    func testVoxelMaterialIsExplicitPerShotAndReopensAtTheSameFrame() throws {
+        var board = film
+        let material = FieldVoxelMaterial(surface: .copper, mixPercent: 70)
+        board.shots[0].voxelMaterial = material
+        let reopened = try FilmStoryboard.read(JSONEncoder().encode(board))
+        XCTAssertEqual(reopened, board)
+        let shot = reopened.shots[0]
+        XCTAssertEqual(shot.visualSeed, 16_527_837_527_806_149_168)
+        let frame = try XCTUnwrap(shot.voxelFrame(at: 47))
+        XCTAssertEqual(frame.primary, .voxel)
+        XCTAssertEqual(frame, FieldVoxel.studioFrame(seed: shot.visualSeed, frame: 47, fps: 24, material: material))
+        XCTAssertNil(shot.voxelFrame(at: -1))
+        XCTAssertNil(shot.voxelFrame(at: 48))
+        XCTAssertNil(reopened.shots[1].voxelFrame(at: 0))
+        board.shots[0].durationSeconds += 1
+        board.shots[0].narration = "An extended voice take."
+        XCTAssertEqual(board.shots[0].voxelFrame(at: 47), frame)
+        board.shots[0].visual += " in winter"
+        XCTAssertNotEqual(board.shots[0].visualSeed, shot.visualSeed)
+        board.shots[0].voxelMaterial = nil
+        XCTAssertNil(board.shots[0].voxelFrame(at: 0))
+    }
+
+    func testOldScriptsDoNotOptIntoVoxelsByKeywordAndInvalidMaterialIsRejected() throws {
+        let legacy = #"{"title":"Test","continuity":"","shots":[{"title":"Port","visual":"Voxel coast","narration":"","durationSeconds":1}]}"#
+        let old = try FilmStoryboard.read(Data(legacy.utf8))
+        XCTAssertNil(old.shots[0].voxelMaterial)
+        XCTAssertNil(old.shots[0].voxelFrame(at: 0))
+        let data = try JSONEncoder().encode(old.shots[0])
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertNil(object["voxelMaterial"])
+        for material in [#"{"surface":"unknown","mixPercent":70}"#, #"{"surface":"copper","mixPercent":101}"#] {
+            let invalid = legacy.replacingOccurrences(of: #""visual":"#, with: #""voxelMaterial":\#(material),"visual":"#)
+            XCTAssertThrowsError(try FilmStoryboard.read(Data(invalid.utf8)))
+        }
+    }
+
+    /// Exercise the same one-second edit as the Apple decoder probe, including the loop seam.
+    /// This samples the Swift projection directly. The Apple probe measures the encoded movie.
+    func testMovingVoxelShotOnTheFlashGridAcrossARepeat() throws {
+        let shot = FilmStoryboard.Shot(title: "Quay", visual: "Hold on the quay", narration: "Low tide.",
+                                       durationSeconds: 1, voxelMaterial: .init(surface: .copper, mixPercent: 70))
+        let side = VideoFlashCells.pixelsPerSide
+        var pixels = [UInt8](repeating: 255, count: side * side * 4)
+        var frames: [VideoFlashCells] = []
+        func byte(_ value: Double) -> UInt8 { UInt8(clamping: Int((value * 255).rounded())) }
+        for index in 0..<24 {
+            let shown = try XCTUnwrap(shot.voxelFrame(at: index)).voxel
+            for y in 0..<side {
+                let v = 1 - (Double(y) + 0.5) / Double(side)
+                for x in 0..<side {
+                    let u = (Double(x) + 0.5) / Double(side)
+                    let colour = FieldVoxel.colour(u: u, v: v, aspect: 16.0 / 9, shown: shown).encoded
+                    let offset = 4 * (y * side + x)
+                    pixels[offset] = byte(colour.blue)
+                    pixels[offset + 1] = byte(colour.green)
+                    pixels[offset + 2] = byte(colour.red)
+                }
+            }
+            var cells = VideoFlashCells()
+            XCTAssertTrue(pixels.withUnsafeBytes { cells.measure(bgra: $0, width: side, height: side, bytesPerRow: 4 * side) })
+            frames.append(cells)
+        }
+        XCTAssertTrue(zip(frames[0].luminance, frames[23].luminance).contains { abs($0.0 - $0.1) > 0.001 })
+        var gate = VideoFlashLimit()
+        for i in 0..<48 {
+            XCTAssertEqual(gate.next(time: Double(i) / 24, frame: frames[i % 24], blended: false), 1)
+        }
+    }
 }
