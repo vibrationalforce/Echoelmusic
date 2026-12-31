@@ -491,7 +491,9 @@ public enum LoopRecording {
                 }
             }
             let tick = clock.tick(atSample: Swift.max(0, sample))
-            return (heard.pass, heard.pass == 0 ? Swift.max(tick, rest ?? 0) : tick)
+            // Only what was heard before the first frame. A jam can move the playhead back later.
+            let early = moment.played - Swift.max(0, latency) <= start.played
+            return (heard.pass, early ? Swift.max(tick, rest ?? 0) : tick)
         }
         var takes: [Int: MIDITake] = [:]
         var pads = VideoPadTake()

@@ -506,6 +506,16 @@ final class LoopRecordingTests: XCTestCase {
             }
         }
     }
+
+    /// A jam guest's playhead can be moved to the host's bar after Record: the notes go along.
+    func testNotesStandWhereTheyWereHeardAfterThePlayheadMovedBack() {
+        let events = [note(60, at: 24_000, sample: 24_000, on: true), note(60, at: 30_000, sample: 30_000, on: false),
+                      note(60, at: 48_000, sample: 48_000, on: true), note(60, at: 60_000, sample: 60_000, on: false)]
+        let passes = LoopRecording.midiPasses(events, from: .init(sample: 16 * 96_000, played: 0), to: .init(sample: 96_000, played: 96_000),
+                                              wraps: [], loop: nil, latency: 0, time: time, meter: meter, rest: 16 * bar)
+        XCTAssertEqual(passes.first?.start, 0)
+        XCTAssertEqual(passes.first?.notes.map(\.start), [bar / 4, bar / 2])
+    }
 }
 
 extension LoopRecordingTests {
