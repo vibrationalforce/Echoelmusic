@@ -408,11 +408,20 @@ public struct JamFollower: Sendable {
         case .starting, .following:
             phase = .sittingOut
             stoppedByHand = true
+        case .waiting where startIsComing:
+            phase = .sittingOut
+            stoppedByHand = true
         case .sittingOut, .hostLost:
             stoppedByHand = true
         case .waiting, .stopped, .ended:
             break
         }
+    }
+
+    /// The host plays and this phone comes in by itself: planned already, or as soon as its clock knows
+    /// the host's.
+    public var startIsComing: Bool {
+        phase == .starting || phase == .waiting && timeline?.state.isPlaying == true
     }
 
     /// The app started the transport for a planned start: in step from the next check — or, when

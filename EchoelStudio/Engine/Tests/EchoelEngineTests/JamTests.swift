@@ -373,6 +373,25 @@ final class JamTests: XCTestCase {
     }
 
     /// Stop on the watch while a guest waits for the host's bar: no start is left.
+    func testAStopBeforeTheClocksAreMeasuredSitsOut() {
+        var follower = JamFollower()
+        follower.joined(at: 10)
+        XCTAssertEqual(follower.received(host(playing: true), at: 10.05, playing: false), .none, "no clock yet")
+        XCTAssertEqual(follower.phase, .waiting)
+        XCTAssertTrue(follower.startIsComing)
+        follower.sitOut()
+        XCTAssertFalse(follower.startIsComing)
+        for i in 0..<8 {
+            let sent = 10.1 + Double(i) * 0.05
+            follower.received(JamPong(id: UInt32(i), guestSentAt: sent, hostReceivedAt: sent + 0.005, hostSentAt: sent + 0.005), at: sent + 0.01)
+        }
+        XCTAssertEqual(follower.check(at: 10.6, playing: false), .none, "nothing begins by itself")
+        XCTAssertEqual(follower.received(host(playing: false), at: 10.7, playing: false), .none)
+        guard case .start = follower.received(host(playing: true, tick: 100, at: 10.8), at: 10.82, playing: false) else {
+            return XCTFail("the host's next start brings it in")
+        }
+    }
+
     func testAStopWhileAStartIsPlannedSitsOut() {
         var follower = joinedFollower()
         _ = follower.received(host(playing: true), at: 10.05, playing: false)

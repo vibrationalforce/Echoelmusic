@@ -617,6 +617,9 @@ final class RecordController {
             } else {
                 engine.transportStop()
             }
+            // Said again now that it stands: the jam looked while the take was being closed, and a
+            // phone that still played counted as one that had come back in.
+            JamRegistry.shared.stoppedByHand(engine)
         }
         guard ownsStop else { return }
         // Reading the file is outside the gate. A later Stop remains a new press.

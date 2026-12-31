@@ -1092,7 +1092,12 @@ final class AudioEngine {
         lockScreen = LockScreenTransport(play: { [weak self] in
             guard let self, !self.isPlaying else { return }
             self.play()
-        }, pause: { [weak self] in self?.pauseForAudioChange(nil) })
+        }, pause: { [weak self] in
+            guard let self else { return }
+            // Someone's press, unlike a call: a jam does not start this phone again by itself.
+            JamRegistry.shared.stoppedByHand(self)
+            self.pauseForAudioChange(nil)
+        })
         updateLockScreen()
     }
 

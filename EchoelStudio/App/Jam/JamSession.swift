@@ -438,7 +438,11 @@ final class JamSession {
 
     /// Whether this phone will start by itself on a bar line: the host's announced start, or a
     /// guest's on the host's next bar.
-    var startIsPlanned: Bool { startIsPending || startTask != nil }
+    var startIsPlanned: Bool {
+        if startIsPending || startTask != nil { return true }
+        guard case .joined = role else { return false }
+        return follower.startIsComing
+    }
 
     /// Someone stopped this phone — the transport, the watch, a Shortcut: no planned start is left, and
     /// a guest sits out until Play or the host's next start, also when the link goes and comes back.
