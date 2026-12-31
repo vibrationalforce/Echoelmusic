@@ -488,6 +488,24 @@ final class LoopRecordingTests: XCTestCase {
         XCTAssertTrue(LoopRecording.midiPasses(events, from: begin, to: begin, wraps: [], loop: nil, latency: 0,
                                                time: time, meter: meter).isEmpty, "keys touched in the clicks are no take")
     }
+
+    /// A key in the last click, or early by the output latency, belongs to the line the song waits on.
+    func testAFirstKeyBeforeTheDownbeatStandsOnTheDownbeat() {
+        for bpm in [110.0, 120, 145, 174] {
+            let time = TimeConversion(tempoMap: Project(tempo: bpm).tempoMap, sampleRate: 48_000)
+            for latency: Int64 in [0, 480] {
+                let start = time.sample(at: 2 * bar), length: Int64 = 48_000
+                let events = [note(72, at: 0, sample: start, on: true), note(72, at: 24_000, sample: start + 24_000, on: false)]
+                func pass(rest: Tick?) -> LoopRecording.MIDIPass? {
+                    LoopRecording.midiPasses(events, from: .init(sample: start, played: 0), to: .init(sample: start + length, played: length),
+                                             wraps: [], loop: nil, latency: latency, time: time, meter: meter, rest: rest).first
+                }
+                XCTAssertEqual(pass(rest: 2 * bar)?.start, 2 * bar, "\(bpm) BPM, latency \(latency)")
+                XCTAssertEqual(pass(rest: 2 * bar)?.notes.first?.start, 0)
+                if latency > 0 { XCTAssertEqual(pass(rest: nil)?.start, bar, "Record in a rolling song keeps what was heard before it") }
+            }
+        }
+    }
 }
 
 extension LoopRecordingTests {

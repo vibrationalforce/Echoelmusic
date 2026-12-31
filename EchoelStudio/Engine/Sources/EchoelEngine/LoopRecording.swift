@@ -460,11 +460,12 @@ public enum LoopRecording {
     /// where it was heard (`latency`, the output latency, taken off) in the pass it was heard in; a
     /// key held across a wrap ends at the loop's end. Without a wrap it is the one clip a take has
     /// always been. A pass shorter than a quarter bar is dropped, and so is a take whose count-in was
-    /// called off: no frame of the song played.
+    /// called off: no frame of the song played. `rest` is the tick a take began on out of a standing
+    /// song; a first key in the clicks, or early by the latency, stands there and not a bar before.
     public static func midiPasses(_ events: [Event], from start: Moment, to end: Moment, wraps: [Int64],
                                   loop: Range<Tick>?, latency: Int64, time: TimeConversion,
                                   meter: MeterMap, videoPads: Bool = false, hostedInstrument: Bool = false,
-                                  builtInSynth: Bool = false, history: TempoHistory? = nil) -> [MIDIPass] {
+                                  builtInSynth: Bool = false, history: TempoHistory? = nil, rest: Tick? = nil) -> [MIDIPass] {
         guard end.played > start.played else { return [] }
         let later = wraps.filter { $0 > start.played }.sorted()
         let span = loop ?? 0..<1
@@ -489,7 +490,8 @@ public enum LoopRecording {
                     sample = moment.sample - Swift.max(0, latency)
                 }
             }
-            return (heard.pass, clock.tick(atSample: Swift.max(0, sample)))
+            let tick = clock.tick(atSample: Swift.max(0, sample))
+            return (heard.pass, heard.pass == 0 ? Swift.max(tick, rest ?? 0) : tick)
         }
         var takes: [Int: MIDITake] = [:]
         var pads = VideoPadTake()

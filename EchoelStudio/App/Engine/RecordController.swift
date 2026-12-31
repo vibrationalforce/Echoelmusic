@@ -81,7 +81,7 @@ final class RecordController {
         /// clocks: its passes of the loop are counted from there. `latency` is the output latency
         /// in samples at its start, the output's measured offset included — read then, as an audio
         /// take's is, because headphones that drop out end the take with the next output current.
-        case midi(track: MIDISource, start: LoopRecording.Moment, latency: Int64, document: Int)
+        case midi(track: MIDISource, start: LoopRecording.Moment, latency: Int64, rest: Tick?, document: Int)
         /// Stopped; the engine writes the audio take's file out.
         case committing
     }
@@ -246,6 +246,7 @@ final class RecordController {
             let input = MIDISource(id: track, expressivePads: pads, hostedInstrument: source.instrument.device == .plugin,
                                    builtInSynth: source.instrument.device == .synth)
             takePhase = .midi(track: input, start: start, latency: engine.outputLatencySamples,
+                              rest: engine.isPlaying ? nil : engine.restingTick,
                               document: store.documentGeneration)
             beginTakeWithoutFile()
             beginLoopStatus()
@@ -499,7 +500,7 @@ final class RecordController {
     /// Ends a running MIDI take at once and commits it. Synchronous, so it reads the rate and the
     /// position of the core the take was played on.
     func endMIDITake() {
-        guard case .midi(let track, let start, let latency, let document) = takePhase else { return }
+        guard case .midi(let track, let start, let latency, let rest, let document) = takePhase else { return }
         takePhase = .none
         defer { endTakeWithoutFile() }
         isLoopRecording = false
@@ -508,7 +509,7 @@ final class RecordController {
         // The graph is stopped during a rate change. Its count-in may still be waiting for
         // the first downbeat, in which case even keys touched during the clicks are discarded.
         guard !engine.countsIn, document == store.documentGeneration else { return }
-        commitMIDI(events.events, original: events.performance, from: start, loop: loop, latency: latency, onto: track)
+        commitMIDI(events.events, original: events.performance, from: start, loop: loop, latency: latency, rest: rest, onto: track)
     }
 
     /// The notes of a MIDI take as one new clip on `track`, placed on the bar it began in —
@@ -517,7 +518,7 @@ final class RecordController {
     /// with the ones before it so the newest sounds — the whole loop record still one undo step,
     /// as one take always was (Loop record, `LoopRecording`).
     private func commitMIDI(_ captured: [LiveRouter.Captured], original: LiveRouter.OriginalRecordings?, from start: LoopRecording.Moment,
-                            loop: AudioEngine.MIDICaptureEnd, latency: Int64, onto held: MIDISource) {
+                            loop: AudioEngine.MIDICaptureEnd, latency: Int64, rest: Tick?, onto held: MIDISource) {
         guard let rate = engine.sampleRate else { return }
         let time = TimeConversion(tempoMap: engine.playedTempoMap(of: store.project), sampleRate: rate)
         let events = captured.map {
@@ -530,7 +531,7 @@ final class RecordController {
         let passes = LoopRecording.midiPasses(events, from: start, to: loop.end, wraps: loop.wraps, loop: loop.loop,
                                               latency: latency, time: time, meter: meter, videoPads: held.expressivePads,
                                               hostedInstrument: held.hostedInstrument,
-                                              builtInSynth: held.builtInSynth, history: loop.history)
+                                              builtInSynth: held.builtInSynth, history: loop.history, rest: rest)
         guard !passes.isEmpty else { return }
         let commands = LoopRecording.midiCommands(passes, track: held.id, in: store.project)
         let title = passes.count > 1 ? "Loop Record MIDI" : "Record MIDI"
