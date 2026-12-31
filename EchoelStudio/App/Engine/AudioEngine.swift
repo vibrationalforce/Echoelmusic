@@ -1796,8 +1796,11 @@ final class AudioEngine {
     func undo(in store: ProjectStore) {
         guard store.canUndo else { return }
         let moved = plugins.handMoved
-        for slot in moved { plugins.store(into: store, only: slot) }
-        store.undo()
+        // A knob turned and turned back leaves nothing to take back: the button then names the step
+        // before, and only the next tap undoes it.
+        store.undo(promisingNewStep: plugins.hasOpenMove && !store.canRedo) {
+            for slot in moved { plugins.store(into: store, only: slot) }
+        }
         if !moved.isEmpty { update(store.project) }
     }
 

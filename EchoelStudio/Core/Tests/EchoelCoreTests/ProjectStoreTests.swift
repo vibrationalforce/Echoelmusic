@@ -22,6 +22,32 @@ final class ProjectStoreTests: XCTestCase {
         }
     }
 
+    /// A plugin knob goes A → B → A after a take. The button says "Undo Plugin Settings", the unit is
+    /// read and nothing changed: Undo took the take away instead.
+    func testAnUndoThatNamesNothingNewLeavesTheStepBefore() async throws {
+        try await MainActor.run {
+            let store = ProjectStore()
+            store.undoLimit = 2
+            try store.perform(.setTempo(bpm: 140))
+            try store.perform(.renameProject(name: "Take 1"))
+            XCTAssertFalse(store.undo(promisingNewStep: true) {})
+            XCTAssertEqual(store.project.name, "Take 1")
+            XCTAssertEqual(store.undoTitle, "Rename Song")
+            XCTAssertFalse(store.canRedo)
+
+            // The knob did move: its step goes, also where the full stack stays as long as it was.
+            XCTAssertTrue(store.undo(promisingNewStep: true) { try? store.perform(.setTempo(bpm: 90)) })
+            XCTAssertEqual(store.project.tempo, 140)
+            XCTAssertEqual(store.project.name, "Take 1")
+            store.redo()
+            XCTAssertEqual(store.project.tempo, 90)
+
+            // Nothing promised: the plain Undo.
+            XCTAssertTrue(store.undo(promisingNewStep: false) {})
+            XCTAssertEqual(store.project.tempo, 140)
+        }
+    }
+
     // `async throws` although nothing is thrown at runtime: the closure passed to the
     // rethrowing `MainActor.run` is INFERRED throwing because `XCTAssertThrowsError(try …)`
     // holds a `try` syntactically inside its body (Linux run #4, Swift 6.2.4, 2026-10-19).

@@ -26,6 +26,9 @@ public final class ProjectStore {
 
     @ObservationIgnored private var gestureOverride: String?
 
+    /// How many steps were ever added. The length of the stack says nothing once it is full.
+    @ObservationIgnored private var stepsMade = 0
+
     /// One control can move several automation lanes per event. Only writes inside this call
     /// take the shared key, so another control used between events keeps its own history.
     public func withGesture<T>(key: String, _ body: () throws -> T) rethrows -> T {
@@ -93,6 +96,7 @@ public final class ProjectStore {
             undoStack[undoStack.count - 1] = Step(title: last.title, before: last.before, after: draft)
         } else {
             undoStack.append(Step(title: title, before: project, after: draft))
+            stepsMade += 1
             if undoStack.count > undoLimit {
                 let dropped = undoStack.count - undoLimit
                 undoStack.removeFirst(dropped)
@@ -163,6 +167,19 @@ public final class ProjectStore {
         openCoalescingKey = nil
         project = step.before
         redoStack.append(step)
+    }
+
+    /// Undo for a button that names a change the song does not hold yet: `takeIn` hands it over, and
+    /// that step is taken back. When nothing came of it (a knob turned and turned back, settings that
+    /// cannot be read) nothing is undone: the step before was not what the button named, and it can be
+    /// a take. False then. Without such a promise it is `undo` after `takeIn`.
+    @discardableResult
+    public func undo(promisingNewStep promised: Bool, takeIn: () -> Void) -> Bool {
+        let before = stepsMade
+        takeIn()
+        guard !promised || stepsMade != before else { return false }
+        undo()
+        return true
     }
 
     public func redo() {
