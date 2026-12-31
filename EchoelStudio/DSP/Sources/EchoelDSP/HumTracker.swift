@@ -64,7 +64,7 @@ public final class HumTracker {
     public init(sampleRate: Double, concertA: Double = 440) {
         let valid = sampleRate.isFinite && (8_000.0...384_000.0).contains(sampleRate)
         let rate = valid ? sampleRate : 48_000
-        let yin = PitchTracker(sampleRate: rate)
+        let yin = PitchTracker(sampleRate: rate, leavesEdgeOut: true)
         tracker = yin
         reference = (400.0...480.0).contains(concertA) ? concertA : 440
         limit = valid ? Int(rate * Self.maximumSeconds) : 0

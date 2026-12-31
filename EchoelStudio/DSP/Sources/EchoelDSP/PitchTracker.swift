@@ -36,6 +36,7 @@ public final class PitchTracker: @unchecked Sendable {
     private let rate: Double
     private let tauMin: Int
     private let tauMax: Int
+    private let leavesEdgeOut: Bool
     private let window: Int
     private let ring: UnsafeMutablePointer<Float>
     private let flat: UnsafeMutablePointer<Float>
@@ -48,7 +49,11 @@ public final class PitchTracker: @unchecked Sendable {
 
     /// The limits stay as they are on the render thread; a reading of a file may look higher
     /// (`NoteTranscriber`), where a whistle would otherwise read as a lower multiple of its period.
-    public init(sampleRate: Double, minimumHertz: Double = PitchTracker.minimumHertz, maximumHertz: Double = PitchTracker.maximumHertz) {
+    /// With `leavesEdgeOut` a tone a little below the lowest pitch has none; without it the lowest
+    /// one is returned, as the harmonies and the pitch correction of saved songs hear it.
+    public init(sampleRate: Double, minimumHertz: Double = PitchTracker.minimumHertz, maximumHertz: Double = PitchTracker.maximumHertz,
+                leavesEdgeOut: Bool = false) {
+        self.leavesEdgeOut = leavesEdgeOut
         self.sampleRate = sampleRate > 0 && sampleRate.isFinite ? sampleRate : 48_000
         factor = Swift.max(1, Int((self.sampleRate / 24_000).rounded()))
         rate = self.sampleRate / Double(factor)
@@ -143,9 +148,9 @@ public final class PitchTracker: @unchecked Sendable {
             tau += 1
         }
         // Still falling at the longest lag: the pitch lies below what the window holds, not on its edge.
-        guard estimate > 0, estimate < tauMax else { return 0 }
+        guard estimate > 0, estimate < tauMax || !leavesEdgeOut else { return 0 }
         var refined = Double(estimate)
-        if estimate > tauMin {
+        if estimate > tauMin, estimate < tauMax {
             let before = difference[estimate - 1], at = difference[estimate], after = difference[estimate + 1]
             let curve = before + after - 2 * at
             if abs(curve) > 1e-12 { refined += 0.5 * (before - after) / curve }

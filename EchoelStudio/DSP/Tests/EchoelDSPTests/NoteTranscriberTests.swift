@@ -274,4 +274,13 @@ final class NoteTranscriberTests: XCTestCase {
         }
         XCTAssertEqual(try XCTUnwrap(NoteTranscriber.transcribe(silence(1), sampleRate: rate)).voicedShare, 0)
     }
+
+    /// Saved songs hear a voice a little below the window as before; a note finder must not name it.
+    func testAToneBelowTheWindowKeepsItsReadingForEffectsOnly() {
+        for (hertz, leavesEdgeOut, heard) in [(67.0, false, 70.0), (67, true, 0), (75, false, 75), (75, true, 75)] {
+            let tracker = PitchTracker(sampleRate: rate, leavesEdgeOut: leavesEdgeOut)
+            for sample in tone(hertz, seconds: 0.3) { tracker.push(sample) }
+            XCTAssertEqual(tracker.period > 0 ? tracker.frequency : 0, heard, accuracy: 0.4, "\(hertz), \(leavesEdgeOut)")
+        }
+    }
 }

@@ -132,7 +132,7 @@ public enum NoteTranscriber {
     public static func transcribe(_ samples: [Float], sampleRate: Double,
                                   isCancelled: () -> Bool = { false }) -> Transcription? {
         let rate = sampleRate.isFinite && sampleRate >= 8_000 ? sampleRate : 48_000
-        let tracker = PitchTracker(sampleRate: rate, maximumHertz: maximumHertz)
+        let tracker = PitchTracker(sampleRate: rate, maximumHertz: maximumHertz, leavesEdgeOut: true)
         let hop = tracker.hop
         let frameCount = samples.count / hop
         guard frameCount > 0 else { return Transcription(notes: [], voicedShare: 0) }
