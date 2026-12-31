@@ -51,7 +51,7 @@ public enum AudioToMIDI {
         public var snap: SnapGrid
         public var snapsToKey: Bool
         /// Whether each note keeps the way its pitch moved — vibrato, a slide, singing sharp — as
-        /// its own bend, within the two semitones the built-in synth bends.
+        /// its own bend.
         public var keepsPitchCurve: Bool
 
         public init(snap: SnapGrid = .off, snapsToKey: Bool = false, keepsPitchCurve: Bool = false) {
@@ -90,8 +90,8 @@ public enum AudioToMIDI {
         public var note: Note
     }
 
-    /// The bend of the built-in synth to either side, in semitones.
-    static let bendSemitones = 2.0
+    /// The range a kept curve is written over, in semitones.
+    static let bendRange = 24
     /// A curve point is kept when it moved this far from the last one, in semitones.
     static let bendStep = 0.03
 
@@ -184,10 +184,9 @@ public enum AudioToMIDI {
                     guard seconds >= 0, seconds <= regionSeconds, let at = tick(seconds) else { continue }
                     let offset = bends.isEmpty && last == 0 && point == note.contour.first ? 0 : Swift.max(0, at - from)
                     let away = 69 + 12 * Foundation.log2(point.hertz * pitchFactor(seconds) / 440) - key
-                    let bent = Swift.min(Swift.max(away, -bendSemitones), bendSemitones)
+                    let bent = Swift.min(Swift.max(away, -Double(bendRange)), Double(bendRange))
                     guard offset < stop - start, offset > (bends.last?.offset ?? -1), Swift.abs(bent - last) >= bendStep else { continue }
-                    let value = Double(0x8000_0000 as UInt32) + bent / bendSemitones * Double(0x7FFF_FFFF)
-                    bends.append(Note.PitchBend(offset: offset, value: UInt32(Swift.min(Swift.max(value, 0), Double(UInt32.max)))))
+                    bends.append(Note.PitchBend(offset: offset, semitones: bent, range: bendRange))
                     last = bent
                 }
             }

@@ -185,7 +185,7 @@ public struct Score: Equatable, Sendable {
             let interval = placed.interval
             guard interval.end > interval.start,
                   seen.insert(Copy(start: interval.start, end: interval.end, pitch: interval.pitch,
-                                   bends: (interval.bends ?? []).flatMap { [$0.offset, Tick($0.value)] })).inserted else { return nil }
+                                   bends: (interval.bends ?? []).flatMap { [$0.offset, Tick($0.value), Tick($0.range ?? 0)] })).inserted else { return nil }
             return Played(start: interval.start, end: interval.end, pitch: interval.pitch, velocity: interval.velocity, note: placed.note)
         }
     }

@@ -1717,6 +1717,7 @@ extension Command {
             guard !points.isEmpty, points.allSatisfy({ point in
                 defer { last = point.offset }
                 return point.offset > last && point.offset < note.length
+                    && point.range.map(Note.PitchBend.rangeLimits.contains) != false
             }) else {
                 throw CommandError.invalidValue(parameter: "pitchBends", reason: "offsets must increase within the note")
             }

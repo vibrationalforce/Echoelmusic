@@ -11,10 +11,12 @@ public struct Project: Codable, Equatable, Sendable {
     /// 6: a track can carry an authored 3D object. Older writers would discard the object.
     /// 7: an editable note can carry its MIDI 2.0 pitch curve in note-relative ticks.
     /// 8: MIDI events beyond the playback end are retained, never silently dropped by an older build.
-    public static let currentFormatVersion = 8
+    /// 9: a note's pitch curve can state its own range in semitones; an older build would play it 24 times too narrow.
+    public static let currentFormatVersion = 9
     /// Songs without spatial objects remain editable on format-5 builds.
     public static let baselineFormatVersion = 5
     private static func version(for tracks: [Track]) -> Int {
+        if tracks.contains(where: { $0.clips.contains { $0.hasRangedBends || $0.retainedTail?.hasRangedBends == true } }) { return 9 }
         if tracks.contains(where: { $0.clips.contains { $0.retainedTail != nil } }) { return 8 }
         if tracks.contains(where: { $0.clips.contains(where: \.hasPitchBends) }) { return 7 }
         return tracks.contains { $0.spatialObject != nil } ? 6 : baselineFormatVersion
@@ -476,10 +478,19 @@ public struct Clip: Codable, Equatable, Sendable, Identifiable {
     /// Loop length. Notes are positioned relative to the clip start.
     public var length: Tick
     public var notes: [Note] {
-        didSet { hasPitchBends = notes.contains { $0.pitchBends != nil } }
+        didSet {
+            hasPitchBends = notes.contains { $0.pitchBends != nil }
+            hasRangedBends = Self.rangedBends(notes)
+        }
     }
     /// Keep document-version checks independent of note count when moving a fader.
     private(set) var hasPitchBends: Bool
+    /// Whether a curve states its own range (format 9).
+    private(set) var hasRangedBends: Bool
+
+    private static func rangedBends(_ notes: [Note]) -> Bool {
+        notes.contains { $0.pitchBends?.contains { $0.range != nil } == true }
+    }
     /// Set for an audio clip, a session loop on an audio track: the stretch of a file it plays,
     /// from the start of each pass. An audio clip has no notes.
     public var audio: ClipAudio?
@@ -491,6 +502,7 @@ public struct Clip: Codable, Equatable, Sendable, Identifiable {
         let sourceLength: Tick
         let notes: [Note]
         let controls: [ControlChange]
+        var hasRangedBends: Bool { Clip.rangedBends(notes) }
     }
     var retainedTail: RetainedTail?
     /// Length before an event-bearing tail was hidden, if there is material to recover.
@@ -520,6 +532,7 @@ public struct Clip: Codable, Equatable, Sendable, Identifiable {
         self.length = length
         self.notes = notes
         self.hasPitchBends = notes.contains { $0.pitchBends != nil }
+        self.hasRangedBends = Self.rangedBends(notes)
         self.audio = audio
         self.controls = controls
         self.retainedTail = nil
@@ -534,6 +547,7 @@ public struct Clip: Codable, Equatable, Sendable, Identifiable {
         length = try c.decode(Tick.self, forKey: .length)
         notes = try c.decode([Note].self, forKey: .notes)
         hasPitchBends = notes.contains { $0.pitchBends != nil }
+        hasRangedBends = Self.rangedBends(notes)
         audio = try c.decodeIfPresent(ClipAudio.self, forKey: .audio)
         controls = try c.decodeIfPresent([ControlChange].self, forKey: .controls) ?? []
         retainedTail = try c.decodeIfPresent(RetainedTail.self, forKey: .retainedTail)
@@ -594,19 +608,37 @@ public struct Note: Codable, Equatable, Sendable, Identifiable {
     public struct PitchBend: Codable, Equatable, Sendable {
         public var offset: Tick
         public var value: UInt32
-        public init(offset: Tick, value: UInt32) {
+        /// The semitones full scale stands for, 1 … 96. Nil in a curve recorded for the instrument
+        /// that plays it, which then reads it over its own range (the synth 2, video pads 48).
+        public var range: Int?
+
+        public static let rangeLimits: ClosedRange<Int> = 1...96
+
+        public init(offset: Tick, value: UInt32, range: Int? = nil) {
             self.offset = offset
             self.value = value
+            self.range = range
+        }
+
+        /// The point that sounds `semitones` away from the key, held to `range`.
+        public init(offset: Tick, semitones: Double, range: Int) {
+            let share = Swift.min(Swift.max(semitones.isFinite ? semitones / Double(range) : 0, -1), 1)
+            self.init(offset: offset, value: UInt32(clamping: Int64(2_147_483_648) + Int64((share * 2_147_483_648).rounded())), range: range)
+        }
+
+        /// How far from the key it sounds on an instrument whose own range is `own`.
+        public func semitones(own: Int) -> Double {
+            (Double(value) - 2_147_483_648) / 2_147_483_648 * Double(range ?? own)
         }
 
         /// Clip a note-relative step curve, carrying the sounding value into a cut note.
         static func slice(_ points: [Self]?, from start: Tick, length: Tick) -> [Self]? {
             guard let points else { return nil }
             var kept = points.filter { $0.offset >= start && $0.offset - start < length }
-                .map { Self(offset: $0.offset - start, value: $0.value) }
+                .map { Self(offset: $0.offset - start, value: $0.value, range: $0.range) }
             if kept.first?.offset != 0, let previous = points.last(where: { $0.offset < start }),
                previous.value != 0x8000_0000 {
-                kept.insert(Self(offset: 0, value: previous.value), at: 0)
+                kept.insert(Self(offset: 0, value: previous.value, range: previous.range), at: 0)
             }
             return kept.isEmpty ? nil : kept
         }

@@ -115,9 +115,9 @@ public struct VideoPadPerformance: Sendable {
             case .pitchBend(let value):
                 wheel = (Double(value) - 8192) * 2 / 8192
                 for index in active.indices { active[index].bend(at: now, wheel: wheel) }
-            case .notePitchBend(let value):
+            case .notePitchBend(let value, let range):
                 guard let index = active.lastIndex(where: { $0.pitch == event.pitch && $0.held }) else { continue }
-                let member = (Double(value) - 2_147_483_648) * 48 / 2_147_483_648
+                let member = (Double(value) - 2_147_483_648) * Double(range == 0 ? 48 : range) / 2_147_483_648
                 active[index].bend(at: now, wheel: wheel, member: member)
             default: break
             }

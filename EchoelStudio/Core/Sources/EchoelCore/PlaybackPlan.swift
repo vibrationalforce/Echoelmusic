@@ -133,7 +133,8 @@ public struct PlaybackPlan: Equatable, Sendable {
             /// 14-bit, centre 8192; `pitch` is unused.
             case pitchBend(UInt16)
             /// For this sounding pitch only. Full MIDI 2.0 precision, midway at 0x80000000.
-            case notePitchBend(UInt32)
+            /// A note's own bend; `range` is the semitones of full scale, 0 the instrument's own.
+            case notePitchBend(UInt32, range: UInt8 = 0)
         }
 
         public var tick: Tick
@@ -391,7 +392,7 @@ public struct PlaybackPlan: Equatable, Sendable {
             if let bends = interval.bends {
                 for point in bends where point.offset < interval.end - interval.start {
                     events.append(NoteEvent(tick: interval.start + point.offset, pitch: UInt8(interval.pitch),
-                                            kind: .notePitchBend(point.value)))
+                                            kind: .notePitchBend(point.value, range: UInt8(clamping: point.range ?? 0))))
                 }
             }
             events.append(NoteEvent(tick: interval.end, pitch: UInt8(interval.pitch), kind: .noteOff))

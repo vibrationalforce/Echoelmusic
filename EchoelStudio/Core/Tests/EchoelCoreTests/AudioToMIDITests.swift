@@ -212,11 +212,10 @@ final class AudioToMIDITests: XCTestCase {
         XCTAssertNil(try made(sung, project, track, id).first?.pitchBends, "off by default")
         let note = try XCTUnwrap(try made(sung, project, track, id, .init(keepsPitchCurve: true)).first)
         let bends = try XCTUnwrap(note.pitchBends)
-        func semitones(_ value: UInt32) -> Double { (Double(value) - 2_147_483_648) / 2_147_483_647 * 2 }
-        XCTAssertEqual(bends.map { semitones($0.value) }.max() ?? 0, 0.5, accuracy: 0.04)
-        XCTAssertEqual(bends.map { semitones($0.value) }.min() ?? 0, -0.5, accuracy: 0.04)
+        XCTAssertEqual(bends.map { $0.semitones(own: 2) }.max() ?? 0, 0.5, accuracy: 0.04)
+        XCTAssertEqual(bends.map { $0.semitones(own: 2) }.min() ?? 0, -0.5, accuracy: 0.04)
         for bend in bends {
-            XCTAssertEqual(semitones(bend.value), 0.5 * Foundation.sin(2 * Double.pi * 5 * Double(bend.offset) / 1_920), accuracy: 0.03)
+            XCTAssertEqual(bend.semitones(own: 2), 0.5 * Foundation.sin(2 * Double.pi * 5 * Double(bend.offset) / 1_920), accuracy: 0.03)
         }
         // It goes through the door, and every offset rises inside the note.
         for command in try XCTUnwrap(AudioToMIDI.commands(heard: sung, region: id, on: track, in: project,
@@ -229,7 +228,7 @@ final class AudioToMIDITests: XCTestCase {
         let lower = try XCTUnwrap(try made([HeardNote(start: 0, length: 0.5, hertz: 440, velocity: 90, contour: [.init(time: 0, hertz: 440)])],
                                            project, track, id, .init(keepsPitchCurve: true)).first)
         XCTAssertEqual(lower.pitch, 69)
-        XCTAssertEqual(semitones(try XCTUnwrap(lower.pitchBends?.first?.value)), 12 * Foundation.log2(440 / 432.0), accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(lower.pitchBends?.first).semitones(own: 2), 12 * Foundation.log2(440 / 432.0), accuracy: 0.001)
         XCTAssertEqual(lower.pitchBends?.first?.offset, 0)
     }
 

@@ -152,9 +152,9 @@ struct ConvertToMIDIView: View {
         Toggle("Keep Pitch Curve", isOn: $keepsPitchCurve)
             .toggleStyle(EchoelToggleStyle())
             .disabled(isLocked)
-            .accessibilityHint("Writes vibrato and slides into each note, up to two semitones to either side.")
+            .accessibilityHint("Writes vibrato and slides into each note.")
         if keepsPitchCurve {
-            Text("Vibrato and slides are heard on the built-in synth, up to two semitones to either side. Other instruments play the plain notes.")
+            Text("Vibrato and slides are heard on the built-in synth. Other instruments play the plain notes.")
                 .font(Theme.Font.caption)
                 .foregroundStyle(Theme.Color.textSecondary)
         }

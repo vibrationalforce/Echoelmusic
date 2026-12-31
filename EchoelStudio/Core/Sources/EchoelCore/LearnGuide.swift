@@ -469,7 +469,7 @@ public enum LearnGuide {
             paragraphs: [
                 "Touch and hold an audio region in “Arrange” and choose “Convert to MIDI…”. It hears one voice at a time, not chords and not drums, and nothing changes in the song yet: every note it finds stands in a list with its time and its pitch.",
                 "Listen to the notes alone, leave out the ones you do not want and move a wrong one by semitones. A note marked Uncertain may never have been played: two tones at once can read as a third.",
-                "The notes can keep vibrato and slides, up to two semitones to either side on the built-in synth, or land on a grid and in the song's key. Added to the song, they are one Undo; the recording still plays beside them.",
+                "The notes can keep vibrato and slides, heard on the built-in synth, or land on a grid and in the song's key. Added to the song, they are one Undo; the recording still plays beside them.",
             ],
             paths: [[.arrange]],
             keywords: ["transcribe", "transcription", "audio", "midi", "melody", "sing", "vibrato", "slide", "notes"]),

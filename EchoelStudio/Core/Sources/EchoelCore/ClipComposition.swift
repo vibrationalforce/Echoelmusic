@@ -242,11 +242,11 @@ public enum ClipComposition {
             // A note-relative MIDI 2 pitch curve is a held step function. Reverse its
             // segments exactly in source ticks before scaling; never reverse the sample audio.
             var sourceBends = note.pitchBends ?? []
-            if reverse, let bends = note.pitchBends, let finalValue = bends.last?.value {
-                sourceBends = [.init(offset: 0, value: finalValue)]
+            if reverse, let bends = note.pitchBends, let final = bends.last {
+                sourceBends = [.init(offset: 0, value: final.value, range: final.range)]
                 for index in bends.indices.reversed() where bends[index].offset > 0 {
-                    let before = index == bends.startIndex ? UInt32(0x8000_0000) : bends[index - 1].value
-                    sourceBends.append(.init(offset: note.length - bends[index].offset, value: before))
+                    let before = index == bends.startIndex ? .init(offset: 0, value: 0x8000_0000, range: bends[index].range) : bends[index - 1]
+                    sourceBends.append(.init(offset: note.length - bends[index].offset, value: before.value, range: before.range))
                 }
             }
             var newBends: [Note.PitchBend] = []
@@ -254,9 +254,9 @@ public enum ClipComposition {
                 let offset = floorTick(sourceStart + point.offset) - start
                 guard offset >= 0, offset < duration else { continue }
                 if newBends.last?.offset == offset {
-                    newBends[newBends.count - 1].value = point.value
+                    newBends[newBends.count - 1] = .init(offset: offset, value: point.value, range: point.range)
                 } else {
-                    newBends.append(.init(offset: offset, value: point.value))
+                    newBends.append(.init(offset: offset, value: point.value, range: point.range))
                 }
             }
             rendered.append(Note(pitch: pitch, velocity: velocity, start: start, length: duration,

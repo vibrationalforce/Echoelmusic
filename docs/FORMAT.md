@@ -21,8 +21,8 @@ that would be larger fails, and the song on disk stays as it was.
 
 ## Versioning
 
-- `formatVersion` (integer) is required. This document describes **5–8**. The current reader opens formats 1 through 8.
-  Format 8 preserves hidden MIDI beyond a clip playback end; format 7 preserves pitch curves on individual notes. A song with authored spatial objects otherwise uses format 6. Other songs use format 5.
+- `formatVersion` (integer) is required. This document describes **5–9**. The current reader opens formats 1 through 9.
+  Format 9 preserves the range a pitch curve states for itself; format 8 preserves hidden MIDI beyond a clip playback end; format 7 preserves pitch curves on individual notes. A song with authored spatial objects otherwise uses format 6. Other songs use format 5.
 - A file with a **newer** number is refused rather than opened with parts missing; a number below
   1 is refused as damaged.
 - Saving selects the version required by the song. Undo or removal restores the lowest version that can preserve the remaining song.
@@ -360,9 +360,15 @@ shared file contains the performance and never includes a device identifier.
 `pitchBends` array. Each point has an `offset` in whole ticks from the note attack and a `value`
 between 0 and 4,294,967,295 inclusive. The neutral value is 2,147,483,648. Offsets increase strictly,
 starting at zero or later and ending before the note length. A value holds until the next point or
-the end of the note. The built-in synth uses its existing ±2-semitone range. A single-channel MIDI 1
+the end of the note. The built-in synth reads such a curve over ±2 semitones, video pads over ±48. A single-channel MIDI 1
 file carries the notes and channel wheel. A native MIDI 2.0 performance can preserve its original
 addressed messages separately.
+
+**A pitch curve with its own range (format 9).** A point may also carry `range`, a whole number of
+semitones from 1 to 96 that full scale stands for. An instrument that bends single notes then plays
+`(value - 2,147,483,648) / 2,147,483,648 × range` semitones, whatever its own range is. A point
+without `range` keeps the reading above. An older build would play the curve too narrow, so it
+refuses the song.
 
 **Retained MIDI beyond the playback end (format 8).** A MIDI clip may carry an optional
 `retainedTail` object `{sourceLength, notes, controls}`. The visible `length` remains the

@@ -1674,8 +1674,14 @@ public final class EngineCore: @unchecked Sendable {
         switch event.kind {
         case .noteOn: soundingNotes.sequencedOn(lane.slot, event.pitch)
         case .noteOff: soundingNotes.sequencedOff(lane.slot, event.pitch)
-        case let .notePitchBend(value):
+        case let .notePitchBend(value, range):
             // Live UMP owners are odd. The sequencer owns one resolved note per slot and pitch.
+            if range > 0 {
+                let semitones = Float(Int64(value) - 0x8000_0000) / 2_147_483_648 * Float(range)
+                kernel(lane.slot, lane.builtInIndex)?.applyLiveNoteExpression(.bend(semitones: semitones), pitch: event.pitch,
+                                                                             owner: Self.sequenceNoteOwner)
+                return
+            }
             kernel(lane.slot, lane.builtInIndex)?.bendLiveNote(pitch: event.pitch, owner: Self.sequenceNoteOwner, value: value, detach: false)
             return
         case .control: soundingNotes.sequencerMovedControllers(lane.slot)

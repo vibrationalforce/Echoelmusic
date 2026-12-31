@@ -72,6 +72,8 @@ public struct SynthPatch: Equatable, Codable, Sendable {
 /// Expression for one addressed native MIDI 2.0 strike. A detached strike keeps its sound.
 public enum SynthNoteExpression: Equatable, Sendable {
     case pitchBend(UInt32)
+    /// A bend in semitones, for a sender that states its own range.
+    case bend(semitones: Float)
     case pressure(UInt32)
     case brightness(UInt32)
     case reset
@@ -548,6 +550,9 @@ public struct PolySynth: Sendable {
             case .pitchBend(let value):
                 let centered = Float(Int64(value) - 0x8000_0000) / 2_147_483_648
                 voices[i].noteBendTarget = exp2f(centered * Self.bendRange / 12)
+            case .bend(let semitones):
+                guard semitones.isFinite else { return }
+                voices[i].noteBendTarget = exp2f(Swift.min(Swift.max(semitones, -96), 96) / 12)
             case .pressure(let value):
                 voices[i].notePressureGain = 1 + 0.41253754 * (Float(value) / Float(UInt32.max))
             case .brightness(let value):

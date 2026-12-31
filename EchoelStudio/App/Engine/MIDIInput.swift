@@ -458,6 +458,7 @@ final class ControlInbox: Sendable {
         switch expression {
         case .pitchBend(let value), .brightness(let value):
             return abs(Int(UMP.scaleDown(value, from: 32, to: 14)) - 8192) <= 128
+        case .bend(let semitones): return abs(semitones) < 0.1
         case .pressure(let value): return UMP.scaleDown(value, from: 32, to: 7) == 0
         case .reset, .detach: return true
         }
@@ -1465,7 +1466,7 @@ final class MIDIInput {
                                 if let byte = message.liveMIDI1?.first {
                                     play(byte.status, byte.data1, byte.data2, normalized: Double(byte.data2) / 127, owner: owner)
                                 }
-                            case .pitchBend, .brightness:
+                            case .pitchBend, .bend, .brightness:
                                 if unheard.post() { drainUnheard = true }
                             case .reset, .detach: break
                             }

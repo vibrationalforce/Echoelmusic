@@ -126,7 +126,7 @@ extension EngineInstrumentKernel {
         case .pitchBend(let value): bendLiveNote(pitch: pitch, owner: owner, value: value, detach: false)
         case .reset: bendLiveNote(pitch: pitch, owner: owner, value: 0x8000_0000, detach: false)
         case .detach: bendLiveNote(pitch: pitch, owner: owner, value: 0x8000_0000, detach: true)
-        case .pressure, .brightness: break
+        case .pressure, .brightness, .bend: break
         }
     }
 }
