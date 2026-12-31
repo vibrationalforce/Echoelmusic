@@ -50,6 +50,21 @@ final class LiveRouter: Sendable {
         var expression = LiveExpression()
         /// What each keyboard announced about its fingers' channels.
         var fingers = MPEPorts()
+
+        /// The name a key is held under. On a finger's channel of an announced zone the key has none
+        /// of its own, whatever `native` a MIDI 2.0 message gives it: the finger names the voice. A
+        /// key struck before the zone came or went keeps the name it was struck with.
+        func keyName(source: UInt8, channel: UInt8, key: UInt8, native: UInt64) -> UInt64 {
+            guard native != 0, keys.held(source: source, channel: channel, key: key, owner: native) == nil else { return native }
+            return fingers.owner(source: source, channel: channel) != 0 || keys.held(source: source, channel: channel, key: key) != nil ? 0 : native
+        }
+
+        /// Whether `channel` holds a key on the built-in synth, on whatever track is live now.
+        func holdsVoice(source: UInt8, channel: UInt8) -> Bool {
+            fingers.owner(source: source, channel: channel) != 0 && (0...127).contains { key in
+                keys.held(source: source, channel: channel, key: key).map { directSynthSlots.contains($0.slot) } == true
+            }
+        }
     }
 
     /// Also what keeps the engine's live ring single-producer (`EngineCore.playLive`): the MIDI
@@ -203,8 +218,10 @@ final class LiveRouter: Sendable {
     /// The render thread checks the owner again because its voice may since have been stolen.
     func applyToHeldKey(_ expression: EngineCore.NoteExpression, source: UInt8, channel: UInt8, key: UInt8, owner: UInt64) -> Bool {
         target.withLock { state in
-            guard let core = state.core, let held = state.keys.held(source: source, channel: channel, key: key, owner: owner),
+            let name = state.keyName(source: source, channel: channel, key: key, native: owner)
+            guard let core = state.core, let held = state.keys.held(source: source, channel: channel, key: key, owner: name),
                   state.directSynthSlots.contains(held.slot) else { return false }
+            let owner = name == 0 ? state.fingers.owner(source: source, channel: channel) : name
             core.applyLiveNoteExpression(expression, slot: held.slot, pitch: held.pitch, owner: owner)
             if held.slot == state.slot {
                 state.videoMonitor?.express(expression, pitch: held.pitch, owner: owner)
@@ -237,18 +254,29 @@ final class LiveRouter: Sendable {
         var struck = false
         target.withLock { (state: inout Target) in
             var onset: UInt64 = 0
+            let channel = status & 0x0F
             // A zone counts from its announcement on, also while no engine or track takes the notes.
-            let reading = noteOwner == 0 ? state.fingers.receive(source: source, status: status, data1, data2) : .ordinary
+            let reading = state.fingers.receive(source: source, status: status, data1, data2)
+            let noteOwner = state.keyName(source: source, channel: channel, key: data1, native: noteOwner)
             guard let core = state.core else { return }
             // The built-in synth hears a finger as one note. Video pads read the member channels
             // themselves, and every other instrument takes the messages as they are.
             let direct = state.videoPads == nil && state.slot.map(state.directSynthSlots.contains) == true
-            if direct {
+            if state.videoPads == nil {
                 switch reading {
                 case .ordinary: break
-                case .parameter: return
+                case .parameter: if direct { return }
                 case .finger(let change):
-                    express(change, source: source, channel: status & 0x0F, in: state, core: core)
+                    // A held note goes on following its finger after another track became the live one.
+                    guard direct || state.holdsVoice(source: source, channel: channel) else { break }
+                    express(change, source: source, channel: channel, in: state, core: core)
+                    // Coming to rest, a wheel or pressure reaches the instruments it had moved as a whole.
+                    var others = state.expression.others(source: source, status: status, data1, data2, slot: nil)
+                    while others != 0 {
+                        let other = others.trailingZeroBitCount
+                        others &= others - 1
+                        core.playLive(slot: other, status: status, data1, data2, source: source)
+                    }
                     return
                 }
             }
