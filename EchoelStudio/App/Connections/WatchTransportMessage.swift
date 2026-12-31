@@ -32,6 +32,9 @@ struct WatchTransportReply: Codable, Sendable {
     let result: WatchTransportResult
     let lease: UUID?
     let playing: Bool?
+    /// A jam start waits for its bar line: nothing sounds yet, and Stop calls it off.
+    /// Older peers ignore this field.
+    var waiting: Bool?
     /// Only a status acknowledgement carries the phone clock. Older peers ignore this field.
     var phoneTime: TimeInterval?
     var commandReceipt: WatchTransportCommandReceipt?
@@ -50,7 +53,7 @@ struct WatchTransportCommandReceipt: Codable, Sendable {
               playing == (action == .play), command.lease == lease, poll.client == command.client,
               poll.action == .status, poll.confirmationID == id, poll.lease == lease,
               response.id == poll.id, response.result == .ready, response.lease == lease,
-              response.playing == playing else { return nil }
+              response.playing == playing, response.waiting != true else { return nil }
         return WatchTransportReply(id: id, result: .ready, lease: lease, playing: playing)
     }
 }
@@ -116,10 +119,11 @@ struct WatchTransportGate {
     }
 
     mutating func begin(_ request: WatchTransportRequest, enabled: Bool, available: Bool,
-                        playing: Bool, now: TimeInterval) -> Decision {
+                        playing: Bool, waiting: Bool = false, now: TimeInterval) -> Decision {
         func answer(_ result: WatchTransportResult, phoneTime: TimeInterval? = nil) -> Decision {
             .reply(WatchTransportReply(id: request.id, result: result, lease: result == .ready ? lease : nil,
-                                       playing: result == .ready ? playing : nil, phoneTime: phoneTime))
+                                       playing: result == .ready ? playing : nil,
+                                       waiting: result == .ready && waiting ? true : nil, phoneTime: phoneTime))
         }
         guard enabled else { return answer(.off) }
         guard available else { return answer(.unavailable) }
@@ -145,8 +149,9 @@ struct WatchTransportGate {
             if request.lease == lease, request.confirmationID != nil {
                 sequence = max(sequence, request.sequence)
             }
-            var status = WatchTransportReply(id: request.id, result: .ready, lease: lease, playing: playing, phoneTime: now)
-            if let lastReceipt, request.lease == lease, request.confirmationID == lastReceipt.id,
+            var status = WatchTransportReply(id: request.id, result: .ready, lease: lease, playing: playing,
+                                             waiting: waiting ? true : nil, phoneTime: now)
+            if !waiting, let lastReceipt, request.lease == lease, request.confirmationID == lastReceipt.id,
                lastReceipt.playing == playing {
                 status.commandReceipt = lastReceipt
             }
@@ -156,7 +161,9 @@ struct WatchTransportGate {
         sequence = request.sequence
         lastReceipt = nil
         let desired = request.action == .play
-        if playing == desired {
+        // The bar line brings the start: Play has nothing to add and nothing sounds to confirm.
+        if waiting, desired, !playing { return answer(.busy) }
+        if playing == desired, !waiting {
             lastReceipt = WatchTransportCommandReceipt(id: request.id, action: request.action, lease: lease, playing: playing)
             return answer(.ready)
         }
@@ -164,13 +171,13 @@ struct WatchTransportGate {
         return .apply(desired)
     }
 
-    mutating func finish(_ request: WatchTransportRequest, playing: Bool) -> WatchTransportReply {
+    mutating func finish(_ request: WatchTransportRequest, playing: Bool, waiting: Bool = false) -> WatchTransportReply {
         guard inFlight == request.id else { return .init(id: request.id, result: .refresh, lease: nil, playing: nil) }
         inFlight = nil
         guard request.lease == lease, request.client == client else {
             return .init(id: request.id, result: .refresh, lease: nil, playing: nil)
         }
-        let success = playing == (request.action == .play)
+        let success = playing == (request.action == .play) && (playing || !waiting)
         if success {
             lastReceipt = WatchTransportCommandReceipt(id: request.id, action: request.action, lease: lease, playing: playing)
         }

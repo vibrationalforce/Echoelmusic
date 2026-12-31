@@ -6,6 +6,8 @@ import WatchConnectivity
 final class WatchTransportRemote: NSObject, WCSessionDelegate {
     private(set) var status = "Open Echoelmusic on the iPhone."
     private(set) var playing: Bool?
+    /// A jam start waits for its bar line on the iPhone: not playing yet, and Stop calls it off.
+    private(set) var waiting = false
     private(set) var pending: UUID?
     private(set) var lastCommand: WatchTransportReply?
     @ObservationIgnored private var session: WCSession?
@@ -81,7 +83,7 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
         guard !statusOnly, !registrationOnly else { return nil }
         #endif
         guard action != .status, active, pending == nil, lease != nil, let playing,
-              action == .stop || !playing, let session, session.activationState == .activated,
+              action == .stop || !playing && !waiting, let session, session.activationState == .activated,
               session.isReachable else { return nil }
         return send(action, session: session)
     }
@@ -149,6 +151,7 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
         timeout?.cancel()
         pending = nil
         playing = nil
+        waiting = false
         confirmation = (command, .now + WatchTransportClock.replyLimit, false)
         status = "Checking the command with the iPhone…"
         refresh()
@@ -165,6 +168,7 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
         guard ContinuousClock.now < deadline else { return false }
         pending = nil
         playing = nil
+        waiting = false
         self.confirmation = (confirmation.command, deadline, true)
         // The callback may have drained before the timeout task ran. Otherwise
         // statusDelivery deliberately blocks refresh until the callback or abandonment.
@@ -204,7 +208,7 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
             }
             if request.action == .status {
                 phoneClock = clock
-            } else if lease != request.lease || playing != (request.action == .play) {
+            } else if lease != request.lease || playing != (request.action == .play) || reply.waiting == true {
                 clearConnection("The iPhone did not confirm this command.")
                 return
             }
@@ -216,7 +220,8 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
             #endif
             self.lease = lease
             self.playing = playing
-            status = playing ? "Playing on iPhone" : "Stopped on iPhone"
+            waiting = !playing && reply.waiting == true
+            status = playing ? "Playing on iPhone" : waiting ? "Starts on the next bar" : "Stopped on iPhone"
             if request.action != .status {
                 lastCommand = reply
             } else if let confirmation {
@@ -239,6 +244,7 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
             // The phone may still be finishing the original Stop. The regular poll can ask again.
             if request.action == .status, let confirmation, !confirmation.retried, received < confirmation.until {
                 playing = nil
+                waiting = false
                 status = "The iPhone transport is busy."
             } else {
                 clearConnection("The iPhone transport is busy.")
@@ -257,6 +263,7 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
         timeout = nil
         pending = nil
         playing = nil
+        waiting = false
         lastCommand = nil
         confirmation = nil
         lease = nil

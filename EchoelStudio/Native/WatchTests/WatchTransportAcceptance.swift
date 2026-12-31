@@ -67,9 +67,10 @@ enum WatchTransportAcceptance {
         _ = reply(begin(request(.play, 10, afterSwitch), enabled: false), .off)
         for offset: TimeInterval in [-30, -6.007, -6, 6, 6.007, 30] { try checkClockOffset(offset) }
         try checkCommandReceipts()
+        try checkWaitingStart()
         checkOutOfOrderDelivery()
         checkRetiredClientAfterInvalidation()
-        let receipt = "Watch transport acceptance passed (pairing, opt-in, acknowledgement, duplicate, order, age, failure, reconnect, document/peer lease, exact command receipt, bounded JSON).\n"
+        let receipt = "Watch transport acceptance passed (pairing, opt-in, acknowledgement, duplicate, order, age, failure, reconnect, waiting start, document/peer lease, exact command receipt, bounded JSON).\n"
         FileHandle.standardOutput.write(Data(receipt.utf8))
     }
 
@@ -141,6 +142,47 @@ enum WatchTransportAcceptance {
         gate.invalidate()
         let reconnect = status(poll, playing: false)
         precondition(reconnect.lease != lease && reconnect.commandReceipt == nil)
+    }
+
+    /// A jam start that waits for its bar line is silent: never reported as playing, and a Stop
+    /// before the bar has something to call off.
+    private static func checkWaitingStart() throws {
+        var gate = WatchTransportGate()
+        let client = UUID(), now: TimeInterval = 100
+        func begin(_ action: WatchTransportAction, _ sequence: UInt64, _ lease: UUID? = nil, waiting: Bool,
+                   confirming: UUID? = nil) -> (WatchTransportRequest, WatchTransportGate.Decision) {
+            var request = WatchTransportRequest(action, client: client, sequence: sequence, lease: lease, now: now)
+            request.confirmationID = confirming
+            return (request, gate.begin(request, enabled: true, available: true, playing: false, waiting: waiting, now: now))
+        }
+        guard case .reply(let status) = begin(.status, 1, waiting: true).1, let lease = status.lease else {
+            preconditionFailure("Missing lease while a start waits")
+        }
+        precondition(status.playing == false && status.waiting == true, "A waiting start was reported as playing")
+        guard case .reply(let play) = begin(.play, 2, lease, waiting: true).1, play.result == .busy, play.playing == nil else {
+            preconditionFailure("Play replaced or confirmed a start that waits for its bar")
+        }
+        let (kept, first) = begin(.stop, 3, lease, waiting: true)
+        guard case .apply(false) = first else { preconditionFailure("Stop found nothing to call off") }
+        precondition(gate.finish(kept, playing: false, waiting: true).result == .failed, "A start still waits after Stop")
+        let (stop, second) = begin(.stop, 4, lease, waiting: true)
+        guard case .apply(false) = second else { preconditionFailure("Stop found nothing to call off") }
+        let done = gate.finish(stop, playing: false)
+        precondition(done.result == .ready && done.playing == false && done.waiting != true)
+        guard case .reply(let checked) = begin(.status, 5, lease, waiting: false, confirming: stop.id).1 else {
+            preconditionFailure("Status changed playback")
+        }
+        precondition(checked.commandReceipt?.id == stop.id && checked.waiting != true)
+        // The host starts again: the old Stop is no proof about this start.
+        guard case .reply(let again) = begin(.status, 6, lease, waiting: true, confirming: stop.id).1 else {
+            preconditionFailure("Status changed playback")
+        }
+        precondition(again.commandReceipt == nil && again.waiting == true && again.playing == false)
+        // An older watch does not know the word, an older iPhone does not say it.
+        var older = try JSONSerialization.jsonObject(with: WatchTransportWire.encode(status)) as? [String: Any] ?? [:]
+        older.removeValue(forKey: "waiting")
+        let bytes = try JSONSerialization.data(withJSONObject: older)
+        precondition(WatchTransportWire.decode(WatchTransportReply.self, bytes)?.waiting == nil)
     }
 
     private static func checkRetiredClientAfterInvalidation() {

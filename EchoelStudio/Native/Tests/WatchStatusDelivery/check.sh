@@ -20,7 +20,7 @@ for budget in 180 360; do
   ./check warm --warm-watch-transport 692F08E8-8B60-4CA2-A71A-492233FE643E "$budget"
 done
 pids=()
-for scenario in late-reply error reconnect lost command-error command-timeout command-missing \
+for scenario in late-reply error reconnect lost waiting command-error command-timeout command-missing \
                 command-disconnect command-lease command-state command-ok \
                 command-stalled command-stalled-revoked; do
   ./check "$scenario" &

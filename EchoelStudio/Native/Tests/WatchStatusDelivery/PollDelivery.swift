@@ -101,6 +101,42 @@ enum PollDelivery {
             FileHandle.standardOutput.write(Data("Passed Watch status-only warm-up, stale callback, lease change and disconnect\n".utf8))
             return
         }
+        if mode == "waiting" {
+            // A jam start waits for its bar line: silent, not yet playing, and Stop calls it off.
+            var phone = WatchTransportGate()
+            func answer(_ index: Int, waiting: Bool) -> WatchTransportGate.Decision {
+                phone.begin(request(index), enabled: true, available: true, playing: false, waiting: waiting,
+                            now: Date().timeIntervalSince1970)
+            }
+            guard case .reply(let state) = answer(0, waiting: true) else { preconditionFailure("Status changed playback") }
+            wire.outgoing[0].reply(WatchTransportWire.encode(state))
+            try await waitFor { remote.pending == nil }
+            precondition(remote.playing == false && remote.waiting && remote.status == "Starts on the next bar",
+                         "A start that waits must not read as playing")
+            precondition(remote.command(.play) == nil && wire.outgoing.count == 1, "Play was offered while a start waits")
+            guard remote.command(.stop) != nil, case .apply(false) = answer(1, waiting: true) else {
+                preconditionFailure("Stop did not call the start off")
+            }
+            // An iPhone whose start still waits has not stopped, whatever else it says.
+            let untrue = WatchTransportReply(id: request(1).id, result: .ready, lease: request(1).lease, playing: false, waiting: true)
+            let stopped = phone.finish(request(1), playing: false)
+            wire.outgoing[1].reply(WatchTransportWire.encode(untrue))
+            try await waitFor { remote.pending == nil }
+            precondition(stopped.result == .ready && remote.lastCommand == nil && remote.playing == nil && !remote.waiting)
+            remote.refresh()
+            guard case .reply(let next) = answer(2, waiting: true) else { preconditionFailure("Status changed playback") }
+            wire.outgoing[2].reply(WatchTransportWire.encode(next))
+            try await waitFor { remote.waiting }
+            guard let id = remote.command(.stop), case .apply(false) = answer(3, waiting: true) else {
+                preconditionFailure("Stop did not call the start off")
+            }
+            wire.outgoing[3].reply(WatchTransportWire.encode(phone.finish(request(3), playing: false)))
+            try await waitFor { remote.pending == nil }
+            precondition(remote.lastCommand?.id == id && remote.playing == false && !remote.waiting)
+            precondition(remote.status == "Stopped on iPhone" && wire.outgoing.count == 4)
+            FileHandle.standardOutput.write(Data("Passed Watch waiting jam start\n".utf8))
+            return
+        }
         if mode.hasPrefix("command-") {
             var phone = WatchTransportGate()
             func status(_ index: Int, playing: Bool) -> WatchTransportReply {

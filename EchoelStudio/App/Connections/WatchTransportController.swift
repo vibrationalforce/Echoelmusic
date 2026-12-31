@@ -118,9 +118,9 @@ final class WatchTransportController: NSObject, WCSessionDelegate {
     #endif
 
     private var runsNow: Bool { engine.isPlaying || engine.countsIn || recording.isRecording }
-    /// A jam start that waits for its bar line counts too: Stop found "nothing to stop", the watch
-    /// showed it as done, and the song began a moment later.
-    private var running: Bool { runsNow || JamRegistry.shared.plansStart(of: engine) }
+    /// A jam start that waits for its bar line: silent, so never "playing", but Stop calls it off.
+    /// Unsaid, Stop found "nothing to stop" and the song began a moment later.
+    private var waits: Bool { !runsNow && JamRegistry.shared.plansStart(of: engine) }
 
     private func receive(_ data: Data, from sender: ObjectIdentifier) async -> Data {
         guard let request = WatchTransportWire.decode(WatchTransportRequest.self, data) else {
@@ -138,10 +138,10 @@ final class WatchTransportController: NSObject, WCSessionDelegate {
         if request.action != .status { traceSimulator("received \(request.action.rawValue) \(request.id.uuidString)") }
         #endif
         let reply: WatchTransportReply
-        switch gate.begin(request, enabled: enabled, available: available, playing: running, now: now) {
+        switch gate.begin(request, enabled: enabled, available: available, playing: runsNow, waiting: waits, now: now) {
         case .reply(let result):
             // Stop during a call finds nothing to stop, and still means it for after the call.
-            if request.action == .stop, result.result == .ready, !running { engine.forgetPlayingOn() }
+            if request.action == .stop, result.result == .ready, !runsNow { engine.forgetPlayingOn() }
             reply = result
         case .apply(let play):
             if play {
@@ -157,7 +157,7 @@ final class WatchTransportController: NSObject, WCSessionDelegate {
                 }
             }
             checkDocument()
-            reply = gate.finish(request, playing: running)
+            reply = gate.finish(request, playing: runsNow, waiting: waits)
         }
         #if WATCH_TRANSPORT_ACCEPTANCE && targetEnvironment(simulator)
         let proof = reply.commandReceipt.map { " confirmed=\($0.id.uuidString)" } ?? ""
