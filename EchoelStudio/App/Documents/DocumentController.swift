@@ -2588,7 +2588,7 @@ final class DocumentController {
             let content = try MIDIFileImport.read(try Data(contentsOf: source))
             let commands = try MIDIFileImport.commands(for: content, fileName: name, in: store.project)
             try store.perform(commands, title: "Import \(name)")
-            lastError = nil
+            lastError = content.notice
         } catch let refusal as MIDIFileImport.ReadError {
             lastError = refusal.explanation
         } catch {

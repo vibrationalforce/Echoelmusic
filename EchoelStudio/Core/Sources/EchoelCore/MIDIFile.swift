@@ -104,7 +104,8 @@ public enum MIDIFile {
         let automatic = free.isEmpty ? melodic : free
         var next = 0
         return tracks.map { track in
-            if let original = track.midiFileChannel { return original }
+            // Channel 10 is the drum kit everywhere else, so a track that plays the synth by now leaves it.
+            if let original = track.midiFileChannel, original != 9 || track.instrument.device != .synth { return original }
             if track.instrument.device == .drums { return 9 }
             defer { next += 1 }
             return automatic[next % automatic.count]
