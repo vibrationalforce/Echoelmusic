@@ -306,6 +306,7 @@ struct StudioView: View {
         case .report: ReportView()
         case .tempoCalculator: TempoCalculatorView()
         case .styles: StyleView()
+        case .score: ScoreView()
         case .keyFinder: KeyFinderView()
         case .idea: IdeaView()
         case .genesis: GenesisView()
@@ -1640,6 +1641,8 @@ struct SongMenu: View {
                 timeSignatureMenu
                 // Bar and note lengths at the song's tempo, exactly, in s, ms, Hz, samples and frames.
                 Button(StudioPlace.tempoCalculator.title, systemImage: "metronome") { router.sheet = .tempoCalculator }
+                // The notes as a page of music, the full score or one part, with PDF and MusicXML.
+                Button(StudioPlace.score.title, systemImage: "music.quarternote.3") { router.sheet = .score }
                 // Which key the notes on keys fit best: a proposal, set only by Use for Song.
                 Button(StudioPlace.findKey.title, systemImage: "key") { router.sheet = .keyFinder }
                 Button(StudioPlace.styles.title, systemImage: "music.note.list") { router.sheet = .styles }

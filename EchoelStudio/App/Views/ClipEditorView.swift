@@ -17,12 +17,20 @@ struct ClipEditorView: View {
     @AppStorage(SnapGrid.storageKey) private var snap: SnapGrid = .standard
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("clipEditor.hearNotes") private var hearNotes = true
-    @State private var alternateEditor = false
+    /// How the notes are shown; nil for the way this instrument usually is, a drum kit in steps.
+    @State private var chosenNoteView: NoteView?
     @State private var rollSelection: Set<NoteID> = []
     @State private var stepSelection: StepEditing.Cell?
     @State private var compositionTarget: ClipComposition.Target?
     @State private var page: Page = .notes
     enum Page: Hashable { case notes, sound }
+    enum NoteView: String, CaseIterable {
+        case roll = "Piano Roll", steps = "Steps", score = "Score"
+    }
+
+    private func noteView(_ track: Track?) -> NoteView {
+        chosenNoteView ?? (track?.instrument.device == .drums ? .steps : .roll)
+    }
 
     private static let newClipBars: Tick = 4
 
@@ -54,7 +62,7 @@ struct ClipEditorView: View {
 
     /// Whether the page shows the piano roll, the one view the zoom is for.
     private func showsPianoRoll(_ track: Track?) -> Bool {
-        guard page == .notes, let track, (track.instrument.device != .drums) != alternateEditor else { return false }
+        guard page == .notes, let track, noteView(track) == .roll else { return false }
         return editedClip(track) != nil
     }
 
@@ -93,7 +101,7 @@ struct ClipEditorView: View {
             rollSelection.removeAll()
             stepSelection = nil
         }
-        .onChange(of: alternateEditor) { _, _ in stepSelection = nil }
+        .onChange(of: chosenNoteView) { _, _ in stepSelection = nil }
         .onChange(of: page) { _, _ in
             engine.stopAudition()
             stepSelection = nil
@@ -107,6 +115,8 @@ struct ClipEditorView: View {
     private func editorContent(for track: Track?, showsRoll: Bool) -> some View {
         if let track, page == .sound {
             SoundPanel(track: track)
+        } else if let track, let clip = editedClip(track), noteView(track) == .score, clip.audio == nil {
+            ScoreEditor(track: track, clip: clip, grid: grid(for: clip), audition: audition, selected: $rollSelection)
         } else if let track, let clip = editedClip(track), !showsRoll && clip.audio == nil {
             let meter = store.project.clipMeter(clip.id)
             let choice = snap.stepGridChoice(meter: meter)
@@ -154,14 +164,14 @@ struct ClipEditorView: View {
         }
         ToolbarItem(placement: .principal) {
             Picker("Page", selection: $page) {
-                Text((track?.instrument.device == .drums) != alternateEditor ? "Steps" : "Notes").tag(Page.notes)
+                Text(noteView(track) == .roll ? "Notes" : noteView(track).rawValue).tag(Page.notes)
                 Text("Sound").tag(Page.sound)
             }
             .pickerStyle(.segmented)
             .fixedSize()
         }
         ToolbarItem(placement: .topBarTrailing) {
-            if page == .notes, !showsRoll, let track, let clip = editedClip(track), clip.audio == nil {
+            if page == .notes, noteView(track) == .steps, let track, let clip = editedClip(track), clip.audio == nil {
                 stepLengthPicker(meter: store.project.clipMeter(clip.id))
             } else if page == .notes {
                 Picker("Snap", selection: $snap) {
@@ -184,12 +194,15 @@ struct ClipEditorView: View {
             Spacer()
             if showsLengthMenu(track), let track, let clip = editedClip(track) {
                 Button("Compose", systemImage: "music.note.list") {
-                    openComposition(for: track, clip: clip, showsRoll: showsRoll)
+                    openComposition(for: track, clip: clip, showsRoll: noteView(track) != .steps)
                 }
                 .accessibilityLabel("Composition tools and style")
                 .accessibilityIdentifier("clip.compose")
 
-                Button(showsRoll ? "Steps" : "Piano Roll") { alternateEditor.toggle() }
+                Picker(StudioPlace.showNotesAs.title, selection: Binding(get: { noteView(track) }, set: { chosenNoteView = $0 })) {
+                    ForEach(NoteView.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.menu)
                 Button {
                     hearNotes.toggle()
                     if !hearNotes { engine.stopAudition() }

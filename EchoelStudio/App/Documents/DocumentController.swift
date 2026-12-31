@@ -2236,6 +2236,68 @@ final class DocumentController {
         }
     }
 
+    /// What the score leaves the app as.
+    enum ScoreFormat: CaseIterable {
+        case pdf, musicXML4, musicXML3
+
+        var title: String {
+            switch self {
+            case .pdf: "PDF"
+            case .musicXML4: "MusicXML 4.0"
+            case .musicXML3: "MusicXML 3.0, for older programs"
+            }
+        }
+    }
+
+    /// Writes the full score, or one part, as a PDF or MusicXML file in a folder of its own and
+    /// returns it for the share sheet. What a MusicXML file cannot hold is said on the status line.
+    func exportScore(_ format: ScoreFormat, part: TrackID?, finest: Score.Finest) async -> URL? {
+        guard !isExporting else { return nil }
+        isExporting = true
+        defer { isExporting = false }
+        let exportedSong = songsOpened, songName = openSongName
+        var project = store.project
+        project.name = songName
+        let song = project
+        let partName = part.flatMap { song.track($0)?.name }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let url = folder.appendingPathComponent(ProjectLibrary.safeFileName(for: ([songName, partName].compactMap { $0 }).joined(separator: " ")))
+            .appendingPathExtension(format == .pdf ? "pdf" : "musicxml")
+        let paper: ScorePages.Layout = Locale.current.measurementSystem == .us ? .letter : .a4
+        let result: Result<[String], Error> = await Task.detached(priority: .userInitiated) {
+            Result {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let score = try Score(song, track: part, finest: finest)
+                if format == .pdf {
+                    try ScoreInk.writePDF(ScorePages(score, of: song, layout: paper), title: songName, to: url, checkpoint: {})
+                    return []
+                }
+                let version: MusicXMLExport.Version = format == .musicXML3 ? .v3 : .v4
+                try MusicXMLExport.data(for: score, of: song, version: version).write(to: url, options: .atomic)
+                return MusicXMLExport.leftOut(of: score, in: song, version: version)
+            }
+        }.value
+        if exportedSong != songsOpened {
+            try? FileManager.default.removeItem(at: folder)
+            return exportStopped(songName)
+        }
+        switch result {
+        case .success(let leftOut):
+            lastError = leftOut.isEmpty ? nil : leftOut.joined(separator: " ")
+            return url
+        case .failure(let error):
+            log.error("score export failed — \(error.localizedDescription, privacy: .private)")
+            try? FileManager.default.removeItem(at: folder)
+            lastError = switch error as? Score.Failure {
+            case .noInstrument: "There is no instrument track to write as a score."
+            case .tooLong: "This song is too long for a score. Shorten the arrangement or export one part."
+            case nil: "Could not write the score. Try again."
+            }
+            return nil
+        }
+    }
+
     /// The text formats subtitles leave the app in (SUBS).
     enum SubtitleFormat {
         case srt, webVTT

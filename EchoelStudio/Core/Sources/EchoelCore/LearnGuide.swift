@@ -59,6 +59,7 @@ public enum StudioPlace: String, CaseIterable, Sendable {
     // Siri and Shortcuts: the actions as the Shortcuts app lists them.
     case setTempo, launchScene, setKey, muteOrUnmuteTrack, stop, exportStemsAction
     // Help with the song's frame: its key, a style's parts, exact lengths.
+    case score, scorePart, writtenFor, scoreClef, exportScore, showNotesAs
     case findKey, styles, useStyle, tempoCalculator, useForSong, idea, another, addToTrack
     // Genesis: generated parts with locks, new seeds, small steps and a blend between variations.
     case genesis, randomize, evolve, morph, listen, addTracks
@@ -243,6 +244,12 @@ public enum StudioPlace: String, CaseIterable, Sendable {
         case .findKey: "Find Key…"
         case .styles: "Styles…"
         case .useStyle: "Use Style"
+        case .score: "Score…"
+        case .scorePart: "Part"
+        case .writtenFor: "Written for"
+        case .scoreClef: "Clef"
+        case .exportScore: "Export Score"
+        case .showNotesAs: "Show Notes As"
         case .tempoCalculator: "Tempo Calculator…"
         case .useForSong: "Use for Song"
         case .idea: "Idea…"
@@ -439,6 +446,18 @@ public enum LearnGuide {
             ],
             paths: [[.songMenu, .connectSection, .lightShowMenu], [.songMenu, .connectSection, .connections, .fixturesAndCues]],
             keywords: ["dmx", "lighting", "fixture", "cue", "artnet", "show"]),
+        LearnChapter(
+            id: "score", title: "Score, Parts and MusicXML",
+            summary: "The song's notes as written music, to read, edit, print and hand over.",
+            paragraphs: [
+                "“Score…” in the “Song menu” under “Compose” writes the arrangement's instrument tracks as music: bars, voices, ties, triplets, beams and drum notation. Loosely played notes are read on the shortest note you pick; the notes in the song stay exactly as you played them. While the song plays, a line shows where it is.",
+                "“Part” shows one track alone. “Written for” sets its transposition, so a B♭ clarinet reads D4 where C4 sounds, and “Clef” its staves. Neither changes the sound, and one Undo takes each back.",
+                "In a clip, “Show Notes As” at the bottom changes between the piano roll, steps and the score. All show the same notes and the same selection: tap a note in the score, then move it with the arrows or delete it.",
+                "“Export Score” writes the full score, or the part you see, as a PDF for paper or as MusicXML for notation programs. What a MusicXML file cannot hold, such as pitch bends, is named after the export.",
+            ],
+            paths: [[.songMenu, .composeSection, .score]],
+            keywords: ["score", "sheet", "notation", "notes", "part", "transpose", "clef", "musicxml", "pdf", "print",
+                       "clarinet", "saxophone", "staff", "sheet music"]),
         LearnChapter(
             id: "keyAndStyle", title: "Key, Styles and the Tempo Calculator",
             summary: "Help with a song's frame: its key, what a style is made of, exact lengths.",
