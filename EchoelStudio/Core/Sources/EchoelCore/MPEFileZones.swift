@@ -91,8 +91,8 @@ public struct MPEFileZones: Equatable, Sendable {
 extension MIDIFileImport {
     /// One instrument per zone: a member channel is one finger, not one instrument, and channel 10
     /// inside a zone is a finger like the others. `rest` is what lies outside every zone.
-    static func readingZones(_ parsed: [ParsedTrack]) throws -> (zones: [ImportedTrack], rest: [ParsedTrack], leftOut: Bool) {
-        guard parsed.contains(where: { $0.announcements.announcesZone }) else { return ([], parsed, false) }
+    static func readingZones(_ parsed: [ParsedTrack]) throws -> (zones: [ImportedTrack], rest: [ParsedTrack], leftOut: Content.NoteExpression) {
+        guard parsed.contains(where: { $0.announcements.announcesZone }) else { return ([], parsed, []) }
         // A chunk's own announcement speaks for that chunk. One in a chunk without notes speaks
         // for every chunk that announces nothing itself: the usual shape of a split file.
         var shared = MPEAnnouncements()
@@ -126,7 +126,7 @@ extension MIDIFileImport {
 
         var result: [ImportedTrack] = []
         var rest = parsed
-        var leftOut = false
+        var leftOut: Content.NoteExpression = []
         var points = 0
         for group in groups where !group.zones.isEmpty {
             for manager in group.zones.managers {
@@ -137,7 +137,7 @@ extension MIDIFileImport {
                 guard !played.isEmpty else { continue }
                 let zone = try instrument(tracks, manager: manager, members: group.zones.members(of: manager),
                                           announcements: group.announcements, points: &points)
-                leftOut = leftOut || zone.leftOut
+                leftOut.formUnion(zone.leftOut)
                 var track = zone.track
                 let name = tracks.compactMap(\.name).first
                 track.name = group.zones.managers.count == 1 ? name
@@ -154,7 +154,7 @@ extension MIDIFileImport {
 
     private static func instrument(_ tracks: [ParsedTrack], manager: Int, members: ClosedRange<Int>,
                                    announcements: MPEAnnouncements, points: inout Int) throws
-        -> (track: ImportedTrack, leftOut: Bool) {
+        -> (track: ImportedTrack, leftOut: Content.NoteExpression) {
         func controls(_ channel: Int) -> [ControlChange] {
             tracks.flatMap { $0.controls[channel] ?? [] }.enumerated()
                 .sorted { ($0.element.start, $0.offset) < ($1.element.start, $1.offset) }.map(\.element)
@@ -177,25 +177,29 @@ extension MIDIFileImport {
             ranges.last { $0.tick <= tick }?.cents ?? 0
         }
 
+        var leftOut: Content.NoteExpression = []
         var clip: [ControlChange] = []
         for var change in controls(manager) {
             if case .controller(let number) = change.kind, MPEAnnouncements.parameterControllers.contains(number) { continue }
             if change.kind == .pitchBend {
                 // A clip's wheel reaches two semitones.
                 let away = Double(change.value - ControlChange.bendCentre) * Double(cents(managerRange, at: change.start)) / 200
-                change.value = Swift.min(Swift.max(ControlChange.bendCentre + Int(away.rounded()), 0), 16_383)
+                let wanted = ControlChange.bendCentre + Int(away.rounded())
+                change.value = Swift.min(Swift.max(wanted, 0), 16_383)
+                // The top of the wheel is one step short of two semitones.
+                if wanted < 0 || wanted > 16_384 { leftOut.insert(.wideBend) }
             }
             clip.append(change)
         }
 
         var notes = tracks.flatMap { track in track.notes.filter { $0.channel == manager }.map(\.note) }
-        var leftOut = tracks.contains { track in track.pressed.contains { $0 == manager || members.contains($0) } }
+        if tracks.contains(where: { track in track.pressed.contains { $0 == manager || members.contains($0) } }) { leftOut.insert(.pressure) }
         for channel in members {
             let changes = controls(channel)
             let bends = changes.filter { $0.kind == .pitchBend }
-            leftOut = leftOut || changes.contains {
-                if case .controller(let number) = $0.kind { return !MPEAnnouncements.parameterControllers.contains(number) }
-                return false
+            for change in changes {
+                guard case .controller(let number) = change.kind, !MPEAnnouncements.parameterControllers.contains(number) else { continue }
+                leftOut.insert(number == 74 ? .slide : (64...69).contains(number) ? .pedal : .controllers)
             }
             for var note in tracks.flatMap({ track in track.notes.filter { $0.channel == channel }.map(\.note) }) {
                 // The first bend after the strike; the one before it is where the note starts.

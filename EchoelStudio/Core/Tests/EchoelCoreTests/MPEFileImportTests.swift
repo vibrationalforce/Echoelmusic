@@ -106,12 +106,23 @@ final class MPEFileImportTests: XCTestCase {
     }
 
     func testWhatAClipCannotHoldPerNoteIsSaid() throws {
-        for expression: [UInt8] in [[0, 0xD1, 90], [0, 0xB1, 74, 20], [0, 0xA1, 60, 90]] {
+        for (expression, says) in [([0, 0xD1, 90], "The pressure of single notes is"), ([0, 0xB1, 74, 20], "The slide of single notes is"),
+                                   ([0, 0xA1, 60, 90], "The pressure of single notes is"), ([0, 0xB1, 64, 127], "The pedal of single notes is"),
+                                   ([0, 0xD1, 90, 0, 0xB1, 74, 20, 0, 0xB1, 64, 127], "The pressure, slide and pedal of single notes are")] as [([UInt8], String)] {
             let track = join(zone(15), [0, 0x91, 60, 90], expression, vlq(480), [0x81, 60, 0])
             let content = try MIDIFileImport.read(file([track]))
             XCTAssertEqual(content.tracks.first?.controls, [], "one finger's slide must not move every note")
-            XCTAssertNotNil(content.notice)
+            XCTAssertEqual(content.notice, "Imported as MPE with the pitch bends of its notes. \(says) not in the clip.")
         }
+    }
+
+    func testAZoneBendWiderThanAClipReachesIsSaid() throws {
+        for (range, high, said) in [(12, 80, true), (12, 70, false), (2, 127, false), (12, 48, true)] as [(UInt8, UInt8, Bool)] {
+            let track = join(zone(15), parameter(0, range, on: 0), [0, 0x91, 60, 90, 0, 0xE0, 0, high], vlq(480), [0x81, 60, 0])
+            XCTAssertEqual(try MIDIFileImport.read(file([track])).notice != nil, said, "\(range), \(high)")
+        }
+        let top = join(zone(15), [0, 0x91, 60, 90, 0, 0xE0, 127, 127], vlq(480), [0x81, 60, 0])
+        XCTAssertNil(try MIDIFileImport.read(file([top])).notice)
     }
 
     // MARK: Files with several chunks

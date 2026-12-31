@@ -71,13 +71,30 @@ public enum MIDIFileImport {
         public var timeSignatureChanges: [TimeSignatureChange] = []
         /// Named FF 06 events. At a shared document tick the first usable label wins.
         public var markers: [Marker] = []
-        /// The file is MPE and shaped single notes by pressure, slide or pedal, which a clip cannot hold per note.
-        public var leavesOutNoteExpression = false
+        /// What an MPE file did to single notes that a clip cannot hold.
+        public var leftOut: NoteExpression = []
+
+        public struct NoteExpression: OptionSet, Equatable, Sendable {
+            public let rawValue: Int
+            public init(rawValue: Int) { self.rawValue = rawValue }
+            public static let pressure = NoteExpression(rawValue: 1)
+            public static let slide = NoteExpression(rawValue: 2)
+            public static let pedal = NoteExpression(rawValue: 4)
+            public static let controllers = NoteExpression(rawValue: 8)
+            /// A bend of the whole zone by more than the two semitones a clip's wheel reaches.
+            public static let wideBend = NoteExpression(rawValue: 16)
+        }
 
         public var notice: String? {
-            leavesOutNoteExpression
-                ? "Imported as one MPE track with its pitch bends. Pressure and slide of single notes are not in the clip."
-                : nil
+            let single = [(NoteExpression.pressure, "pressure"), (.slide, "slide"), (.pedal, "pedal"), (.controllers, "other controllers")]
+                .filter { leftOut.contains($0.0) }.map(\.1)
+            var lines: [String] = []
+            if let last = single.last {
+                let list = single.count == 1 ? last : single.dropLast().joined(separator: ", ") + " and " + last
+                lines.append("Imported as MPE with the pitch bends of its notes. The \(list) of single notes \(single.count == 1 && last != "other controllers" ? "is" : "are") not in the clip.")
+            }
+            if leftOut.contains(.wideBend) { lines.append("A bend of all notes together reaches two semitones here and is wider in the file.") }
+            return lines.isEmpty ? nil : lines.joined(separator: " ")
         }
     }
 
@@ -157,7 +174,7 @@ public enum MIDIFileImport {
                        timeSignature: signature,
                        timeSignatureChanges: changes,
                        markers: markers.map { Marker(tick: $0.key, name: $0.value) }.sorted { $0.tick < $1.tick },
-                       leavesOutNoteExpression: zones.leftOut)
+                       leftOut: zones.leftOut)
     }
 
     /// A note as read, with its channel, before the file's tracks become the song's.
