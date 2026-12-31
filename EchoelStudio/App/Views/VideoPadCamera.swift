@@ -35,14 +35,14 @@ struct VideoPadCameraButton: View {
 
     var body: some View {
         Button("Record Video with Sound", systemImage: "video.badge.plus") {
-            guard phase == .active, !blocked, !presented, importing == nil else { return }
+            guard phase == .active, !blocked, !presented, !waitsForActive, importing == nil else { return }
             problem = nil
             song = store.documentGeneration
             audioWasUp = engine.isUp
             presented = true
         }
         .frame(minHeight: Theme.Size.touch)
-        .disabled(blocked || presented || importing != nil)
+        .disabled(blocked || presented || waitsForActive || importing != nil)
         .accessibilityHint("Opens the camera and microphone for up to 30 seconds. Camera pulse pauses while filming.")
         .fullScreenCover(isPresented: $presented, onDismiss: { receive(isActive: phase == .active) }) {
             PadCameraCover(canContinue: { presented && !blocked && store.documentGeneration == song }) { kept, reason in

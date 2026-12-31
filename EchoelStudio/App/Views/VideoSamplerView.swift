@@ -262,8 +262,11 @@ struct VideoSamplerView: View {
     }
 
     private func addSource(_ url: URL) async {
-        guard !busy, !performing, !Task.isCancelled else { return }
         let generation = store.documentGeneration
+        // A film that was just made waits for the import before it; returning would delete it.
+        while busy, !performing, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
+        guard !Task.isCancelled, generation == store.documentGeneration else { return }
+        guard !performing else { report("Stop before adding a movie."); return }
         let source = await documents.importVideoFile(url, placement: nil)
         guard generation == store.documentGeneration else { return }
         guard let source else { report(documents.lastError ?? "Could not import this movie."); return }
