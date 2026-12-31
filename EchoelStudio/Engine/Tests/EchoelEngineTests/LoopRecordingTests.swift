@@ -326,6 +326,21 @@ final class LoopRecordingTests: XCTestCase {
         XCTAssertEqual(passes.flatMap(\.notes).map(\.pitch).sorted(), [60, 64])
     }
 
+    /// A key just before the loop's end, then a full pass: the first stays out as before, and is told.
+    func testNotesOfAShortPassBesideAFullOneAreTold() {
+        let end: Int64 = 384_000
+        func moment(_ played: Int64) -> LoopRecording.Moment {
+            LoopRecording.Moment(sample: played < end ? played : played - end, played: played)
+        }
+        let events = [(end - 10_000, UInt8(0x90), UInt8(60)), (end - 4_000, 0x80, 60), (end + 48_000, 0x90, 64), (end + 72_000, 0x80, 64)]
+            .map { LoopRecording.Event(moment: moment($0.0), status: $0.1, data1: $0.2, data2: 100) }
+        var left: [LoopRecording.MIDIPass] = []
+        let passes = LoopRecording.midiPasses(events, from: moment(end - 12_000), to: moment(end + 300_000), wraps: [end],
+                                              loop: 0..<15_360, latency: 0, time: time, meter: meter, leavingOut: { left.append($0) })
+        XCTAssertEqual(passes.flatMap(\.notes).map(\.pitch), [64])
+        XCTAssertEqual(left.flatMap(\.notes).map(\.pitch), [60])
+    }
+
     func testATakeThatNeverWrappedIsOneRegionAsBefore() {
         let passes = LoopRecording.audioPasses(frameCount: 1_000, startSample: 24_000, startPlayed: 24_000, latency: 480,
                                                wraps: [], loop: loop, time: time, meter: meter)

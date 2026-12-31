@@ -475,10 +475,12 @@ public enum LoopRecording {
     /// always been. A pass shorter than a quarter bar is dropped, and so is a take whose count-in was
     /// called off: no frame of the song played. `rest` is the tick a take began on out of a standing
     /// song; a first key in the clicks, or early by the latency, stands there and not a bar before.
+    /// `leavingOut` is told each pass that is dropped, for no file holds its notes.
     public static func midiPasses(_ events: [Event], from start: Moment, to end: Moment, wraps: [Int64],
                                   loop: Range<Tick>?, latency: Int64, time: TimeConversion,
                                   meter: MeterMap, videoPads: Bool = false, hostedInstrument: Bool = false,
-                                  builtInSynth: Bool = false, history: TempoHistory? = nil, rest: Tick? = nil) -> [MIDIPass] {
+                                  builtInSynth: Bool = false, history: TempoHistory? = nil, rest: Tick? = nil,
+                                  leavingOut: (MIDIPass) -> Void = { _ in }) -> [MIDIPass] {
         guard end.played > start.played else { return [] }
         let later = wraps.filter { $0 > start.played }.sorted()
         let span = loop ?? 0..<1
@@ -602,7 +604,9 @@ public enum LoopRecording {
             let kept = MIDIPass(start: clip.start, length: clip.length, notes: clip.notes, controls: clip.controls)
             if isShort { short.append(kept) } else { result.append(kept) }
         }
-        return result.isEmpty ? short : result
+        guard !result.isEmpty else { return short }
+        short.forEach(leavingOut)
+        return result
     }
 
     /// The commands that put `passes` on `track` as clips named "Take n", n from `firstNumber`,

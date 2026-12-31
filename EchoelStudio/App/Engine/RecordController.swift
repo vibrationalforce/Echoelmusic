@@ -579,10 +579,12 @@ final class RecordController {
         let events = captured.map(\.event)
         // The bars of the meter the take was played in (a jam host's while following one).
         let meter = engine.playedMeterMap(of: store.project)
+        var leftOut = 0
         let passes = LoopRecording.midiPasses(events, from: start, to: loop.end, wraps: loop.wraps, loop: loop.loop,
                                               latency: latency, time: time, meter: meter, videoPads: held.expressivePads,
                                               hostedInstrument: held.hostedInstrument,
-                                              builtInSynth: held.builtInSynth, history: loop.history, rest: rest)
+                                              builtInSynth: held.builtInSynth, history: loop.history, rest: rest,
+                                              leavingOut: { leftOut += $0.notes.count })
         guard !passes.isEmpty else { return .nothingPlayed }
         let commands = LoopRecording.midiCommands(passes, track: held.id, in: store.project, firstClip: firstClip)
         let title = passes.count > 1 ? "Loop Record MIDI" : "Record MIDI"
@@ -595,6 +597,7 @@ final class RecordController {
                 break
             }
         }
+        if leftOut > 0 { documents.midiNotesLeftOut(leftOut) }
         return .onTheSong
     }
 

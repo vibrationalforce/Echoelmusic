@@ -826,6 +826,13 @@ final class DocumentController {
         lastError = "This MIDI take is recording, but has no safety copy until you stop. Check the free space."
     }
 
+    /// Notes of a loop pass too short to be one, beside full passes: in no file, so it is said.
+    func midiNotesLeftOut(_ count: Int) {
+        lastError = count == 1
+            ? "One note was left out: its pass of the loop was shorter than a quarter bar."
+            : "\(count) notes were left out: their pass of the loop was shorter than a quarter bar."
+    }
+
     enum MIDITakeOutcome { case onTheSong, nothingPlayed, notOnTheSong }
 
     /// The take is over. Its copy goes with the next written song, whether that still holds the take or
