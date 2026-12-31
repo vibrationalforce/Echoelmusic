@@ -44,15 +44,17 @@ public struct MIDITake: Sendable {
         open[pitch] = Held(start: start, velocity: Swift.min(velocity, Note.velocityRange.upperBound), owner: owner)
     }
 
-    public mutating func noteBend(pitch: Int, owner: UInt64, value: UInt32, at tick: Tick) {
+    /// `range` is the semitones of full scale where the player states them (`Note.PitchBend.range`).
+    public mutating func noteBend(pitch: Int, owner: UInt64, value: UInt32, range: Int? = nil, at tick: Tick) {
         guard owner != 0, let start = open[pitch]?.start, open[pitch]?.owner == owner, tick >= start else { return }
         let offset = tick - start
         if let last = open[pitch]?.bends.last {
             guard offset >= last.offset else { return }
             if last.offset == offset { open[pitch]?.bends.removeLast() }
         }
-        if value != (open[pitch]?.bends.last?.value ?? 0x8000_0000) {
-            open[pitch]?.bends.append(Note.PitchBend(offset: offset, value: value))
+        let last = open[pitch]?.bends.last
+        if value != (last?.value ?? 0x8000_0000) || (value != 0x8000_0000 && range != last?.range) {
+            open[pitch]?.bends.append(Note.PitchBend(offset: offset, value: value, range: range))
         }
     }
 

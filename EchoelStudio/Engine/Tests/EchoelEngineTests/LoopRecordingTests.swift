@@ -610,7 +610,7 @@ extension LoopRecordingTests {
         XCTAssertEqual(pass.controls.map(\.start), [4, 8, 16, 20, 24, 28, 36])
     }
 
-    func testSynthTakeChannelModesMirrorPolySynthWithoutRewritingKeys() throws {
+    func testSynthTakeChannelModesMirrorPolySynth() throws {
         for mode: UInt8 in [120, 121, 123] {
             let pass = try recordedPass([
                 liveByte(0, 6, 0x90, 60, 90), liveByte(100, 5, 0xE0, 0, 0),
@@ -621,7 +621,9 @@ extension LoopRecordingTests {
             XCTAssertEqual(pass.controls.map(\.value), [0, 127, 110, 0, 8_192, 0])
             XCTAssertEqual(pass.controls.map(\.start), [4, 8, 12, resetTick, resetTick, resetTick])
             XCTAssertTrue(pass.controls.allSatisfy { $0.isValid })
-            XCTAssertEqual(pass.notes.first?.length, 24)
+            // All sound off and all notes off end the key there; the router forgets it, and a
+            // release that comes after them must not draw the note on.
+            XCTAssertEqual(pass.notes.map(\.length), [mode == 121 ? 24 : 16])
         }
     }
 
