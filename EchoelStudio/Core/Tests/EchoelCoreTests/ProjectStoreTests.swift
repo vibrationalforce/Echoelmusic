@@ -338,4 +338,47 @@ final class ProjectStoreTests: XCTestCase {
             XCTAssertTrue(store.canUndo)
         }
     }
+
+    /// A song tool removes a track, a sample takes an instrument's place, an effect goes: whoever does it,
+    /// what the plugins play goes into the song before them, and Undo brings it back.
+    @MainActor
+    func testWhatAPluginPlaysIsInTheSongBeforeItLeaves() throws {
+        let unit = PluginComponent(type: PluginComponent.code("aumu"), subtype: PluginComponent.code("tone"),
+                                   manufacturer: PluginComponent.code("Test"), name: "Tone", manufacturerName: "Test")
+        let effect = PluginComponent(type: PluginComponent.code("aufx"), subtype: PluginComponent.code("dely"),
+                                     manufacturer: PluginComponent.code("Test"), name: "Echo", manufacturerName: "Test")
+        let track = TrackID(), other = TrackID(), insert = InsertID(), onMaster = InsertID()
+        let edits: [([Command], ProjectStore.LeavingPlugins)] = [
+            ([.removeTrack(track)], .init(instruments: [track], inserts: [insert])),
+            ([.setTempo(bpm: 90), .setInstrumentDevice(track, .sampler)], .init(instruments: [track], inserts: [])),
+            ([.removeInsert(track: track, insert)], .init(instruments: [], inserts: [insert])),
+            ([.removeMasterInsert(onMaster)], .init(instruments: [], inserts: [onMaster])),
+        ]
+        for (edit, expected) in edits {
+            let store = ProjectStore()
+            try store.perform([.addTrack(id: track, name: "A", kind: .instrument, index: nil),
+                               .addTrack(id: other, name: "B", kind: .instrument, index: nil),
+                               .setInstrumentPlugin(track, unit),
+                               .addInsert(track: track, id: insert, plugin: effect, index: nil),
+                               .addMasterInsert(id: onMaster, plugin: effect, index: nil)], title: "Set up")
+            var told: [ProjectStore.LeavingPlugins] = []
+            store.beforePluginsLeave = { [unowned store] leaving in
+                told.append(leaving)
+                let settings: [Command] = [.setPluginState(track, Data([1, 2, 3])), .setInsertState(track: track, insert, Data([4]))]
+                do { try store.perform(settings, title: "Plugin Settings") } catch { XCTFail("\(error)") }
+            }
+            try store.perform(.setTempo(bpm: 100))
+            try store.perform(.setInstrumentDevice(other, .drums))
+            XCTAssertThrowsError(try store.perform(edit + [.removeTrack(TrackID())], title: "Refused"))
+            XCTAssertEqual(told, [], "no plugin left")
+
+            try store.perform(edit, title: "Edit")
+            XCTAssertEqual(told, [expected])
+            store.undo()
+            XCTAssertEqual(store.project.track(track)?.instrument.pluginState, Data([1, 2, 3]))
+            XCTAssertEqual(store.project.track(track)?.inserts.first?.state, Data([4]))
+            store.undo()
+            XCTAssertNil(store.project.track(track)?.instrument.pluginState, "the edit is one step, the settings the one before")
+        }
+    }
 }

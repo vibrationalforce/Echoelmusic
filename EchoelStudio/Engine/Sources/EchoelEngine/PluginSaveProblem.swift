@@ -45,6 +45,11 @@ public enum PluginSaveProblem {
         "The settings of \(list(names)) could not be saved in the song. Without them, Undo brings back the settings saved before."
     }
 
+    /// The line after units named `names` left the song with an edit that did not ask before.
+    public static func left(without names: [String]) -> String {
+        "The current settings of \(list(names)) could not be saved in the song. Undo brings back the settings saved before."
+    }
+
     /// The line while the open song stays because of `names`; asked for again, the other song opens.
     public static func staysOpen(for names: [String]) -> String {
         "The song stays open: the settings of \(list(names)) could not be saved in it. Save them as a preset in the plugin, or open the other song again to go on without them."

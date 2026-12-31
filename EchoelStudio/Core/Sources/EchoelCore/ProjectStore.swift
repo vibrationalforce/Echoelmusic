@@ -29,6 +29,37 @@ public final class ProjectStore {
     /// How many steps were ever added. The length of the stack says nothing once it is full.
     @ObservationIgnored private var stepsMade = 0
 
+    /// Told before an edit takes hosted plugins out of the song, whoever makes it: what they play now
+    /// goes in first (`PluginHost`), or it is gone with them. It may perform or absorb their settings.
+    @ObservationIgnored public var beforePluginsLeave: ((LeavingPlugins) -> Void)?
+
+    /// Hosted plugins the song holds before an edit and not after it.
+    public struct LeavingPlugins: Equatable, Sendable {
+        /// Tracks that no longer play their plugin.
+        public var instruments: [TrackID] = []
+        public var inserts: [InsertID] = []
+        public var isEmpty: Bool { instruments.isEmpty && inserts.isEmpty }
+
+        init(instruments: [TrackID], inserts: [InsertID]) {
+            self.instruments = instruments
+            self.inserts = inserts
+        }
+
+        init(from before: Project, to after: Project) {
+            func playing(_ track: Track?) -> PluginComponent? {
+                guard let track, track.kind == .instrument, track.instrument.device == .plugin else { return nil }
+                return track.instrument.plugin
+            }
+            func hosted(_ song: Project) -> [InsertID: PluginComponent] {
+                let all = song.tracks.flatMap(\.inserts) + song.masterInserts
+                return Dictionary(all.map { ($0.id, $0.plugin) }, uniquingKeysWith: { first, _ in first })
+            }
+            instruments = before.tracks.filter { playing($0) != nil && playing(after.track($0.id)) != playing($0) }.map(\.id)
+            let kept = hosted(after)
+            inserts = hosted(before).filter { kept[$0.key] != $0.value }.map(\.key)
+        }
+    }
+
     /// One control can move several automation lanes per event. Only writes inside this call
     /// take the shared key, so another control used between events keeps its own history.
     public func withGesture<T>(key: String, _ body: () throws -> T) rethrows -> T {
@@ -90,6 +121,21 @@ public final class ProjectStore {
             try command.apply(to: &draft)
         }
         guard draft != project else { return }
+
+        // Only edits that can take a plugin out look for one: a fader does not pay for it.
+        if let beforePluginsLeave, commands.contains(where: \.canTakePluginOut) {
+            let leaving = LeavingPlugins(from: project, to: draft)
+            if !leaving.isEmpty {
+                let song = project, gesture = gestureOverride
+                gestureOverride = nil
+                beforePluginsLeave(leaving)
+                gestureOverride = gesture
+                if project != song {
+                    draft = project
+                    for command in commands { try command.apply(to: &draft) }
+                }
+            }
+        }
 
         let coalescingKey = gestureOverride ?? coalescingKey
         if let key = coalescingKey, key == openCoalescingKey, let last = undoStack.last {
@@ -197,5 +243,14 @@ public final class ProjectStore {
         takeFloors.removeAll()
         documentGeneration += 1
         self.project = project
+    }
+}
+
+private extension Command {
+    var canTakePluginOut: Bool {
+        switch self {
+        case .removeTrack, .setInstrumentDevice, .setInstrumentPlugin, .removeInsert, .removeMasterInsert, .removeMedia: true
+        default: false
+        }
     }
 }

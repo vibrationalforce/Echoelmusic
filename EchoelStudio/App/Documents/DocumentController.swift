@@ -833,6 +833,12 @@ final class DocumentController {
             : "\(count) notes were left out: their pass of the loop was shorter than a quarter bar."
     }
 
+    /// An edit took plugins out whose settings could not go into the song first.
+    func pluginsLeft(losing names: [String]) {
+        guard !names.isEmpty else { return }
+        lastError = PluginSaveProblem.left(without: names)
+    }
+
     enum MIDITakeOutcome { case onTheSong, nothingPlayed, notOnTheSong }
 
     /// The take is over. Its copy goes with the next written song, whether that still holds the take or

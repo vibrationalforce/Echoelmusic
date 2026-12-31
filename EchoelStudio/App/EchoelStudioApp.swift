@@ -111,6 +111,13 @@ struct EchoelStudioApp: App {
             recording?.finishBioPan()
             return engine.plugins.keepAllSettings(in: store)
         }
+        // Whoever takes a plugin out — the pages, a song tool, a sample dropped on the track — what it
+        // plays goes into the song first.
+        store.beforePluginsLeave = { [weak store, weak engine, weak documents] leaving in
+            guard let store, let engine else { return }
+            let slots = leaving.instruments.map { PluginHost.Slot.instrument($0) } + leaving.inserts.map { .insert($0) }
+            documents?.pluginsLeft(losing: engine.plugins.keepSettings(of: slots, in: store))
+        }
         // A control moved in a plugin's own interface: the learn target while learning, else written.
         engine.plugins.onParameterMoved = { [weak writer, weak midi] address, position, phase in
             if let midi, midi.isLearning {
