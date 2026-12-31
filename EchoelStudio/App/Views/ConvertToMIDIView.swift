@@ -264,7 +264,7 @@ struct ConvertToMIDIView: View {
 
     private func listen(from index: Int?) {
         guard canListen, engine.canPlay(), let region = source?.region,
-              let audition = AudioToMIDI.audition(written, from: index, region: region, in: store.project) else { return }
+              let audition = AudioToMIDI.audition(written, from: index, region: region, in: store.project, snap: chosen.snap) else { return }
         stopListening()
         message = nil
         rendering = Task { @MainActor in

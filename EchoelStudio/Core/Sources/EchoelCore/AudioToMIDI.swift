@@ -115,9 +115,17 @@ public enum AudioToMIDI {
     }
 
     /// The tick the clip stands on. Swing moves a clip's notes, not the audio: a region that starts
-    /// off an eighth line starts on an earlier written one, and the clip with it.
-    static func origin(of region: AudioRegion, in project: Project) -> Tick {
-        Swift.max(0, MusicalTime.integer(Swing(project.context.swing).written(at: Double(region.start)).rounded(.down)))
+    /// off an eighth line starts on an earlier written one, and the clip with it — with a grid on
+    /// that grid's line, so its notes stand on the lines the note editor counts from the clip.
+    static func origin(of region: AudioRegion, in project: Project, snap: SnapGrid = .off) -> Tick {
+        let start = written(Double(region.start), in: project)
+        return start == region.start ? start : NoteGrid(snap, meter: project.meterMap).line(atOrBefore: start)
+    }
+
+    /// The written tick that sounds at the played `position`, rounded down: one region ends where
+    /// the next one begins.
+    private static func written(_ position: Double, in project: Project) -> Tick {
+        Swift.max(0, MusicalTime.integer(Swing(project.context.swing).written(at: position).rounded(.down)))
     }
 
     /// The clip for `heard` in `region` of `project`: its notes, in ticks from `origin(of:in:)`,
@@ -137,8 +145,9 @@ public enum AudioToMIDI {
               endPosition.isFinite else { return nil }
         let meter = project.meterMap, tempo = project.tempoMap
         let swing = Swing(project.context.swing)
-        let origin = origin(of: region, in: project)
-        let length = Swift.max(1, MusicalTime.integer(swing.written(at: endPosition).rounded()) - origin)
+        let origin = origin(of: region, in: project, snap: options.snap)
+        let end = project.context.swing == 0 ? MusicalTime.integer(endPosition.rounded()) : written(endPosition, in: project)
+        let length = Swift.max(1, end - origin)
         func tick(_ seconds: Double) -> Tick? {
             guard let position = project.position(of: region, atFileFrames: seconds * file.sampleRate),
                   position.isFinite else { return nil }
@@ -216,7 +225,7 @@ public enum AudioToMIDI {
     /// 0 with the tempo, meter and tuning they have in the song — for listening before anything is
     /// added. `swingOrigin` is where they stand in the song. Nil when there is nothing to hear.
     public static func audition(_ made: [Made], from first: Int? = nil, region: AudioRegion,
-                                in project: Project) -> (song: Project, swingOrigin: Tick)? {
+                                in project: Project, snap: SnapGrid = .off) -> (song: Project, swingOrigin: Tick)? {
         let from = first.flatMap { wanted in made.firstIndex { $0.heard == wanted } } ?? 0
         guard made.indices.contains(from), let last = made.last?.note else { return nil }
         let lead = made[from].note.start, clipID = ClipID()
@@ -228,7 +237,7 @@ public enum AudioToMIDI {
         var track = Track(name: "Preview", kind: .instrument)
         track.clips = [Clip(id: clipID, name: "Preview", length: Swift.max(1, last.start + last.length - lead), notes: notes)]
         track.placements = [Placement(clip: clipID, start: 0)]
-        let start = origin(of: region, in: project) + lead
+        let start = origin(of: region, in: project, snap: snap) + lead
         guard let song = VoiceCue.isolated([track], from: project, start: start) else { return nil }
         return (song, start)
     }
@@ -237,10 +246,10 @@ public enum AudioToMIDI {
     public static func overlaps(_ track: TrackID, region: AudioRegion, in project: Project) -> Bool {
         guard let target = project.track(track),
               let end = project.position(of: region, atFileFrames: Double(region.length)) else { return false }
-        let start = origin(of: region, in: project)
+        let start = written(Double(region.start), in: project), stop = written(end.rounded(), in: project)
         return target.placements.contains { placement in
             guard let clip = target.clips.first(where: { $0.id == placement.clip }) else { return false }
-            return Double(placement.start) < end && placement.start + clip.length > start
+            return placement.start < stop && placement.start + clip.length > start
         }
     }
 
@@ -274,7 +283,7 @@ public enum AudioToMIDI {
         }
         commands.append(.createClip(track: target, id: clipID, name: name, length: made.length))
         commands.append(.addNotes(clipID, made.notes))
-        commands.append(.placeClip(track: target, id: placement, clip: clipID, start: origin(of: region, in: project)))
+        commands.append(.placeClip(track: target, id: placement, clip: clipID, start: origin(of: region, in: project, snap: options.snap)))
         return commands
     }
 }

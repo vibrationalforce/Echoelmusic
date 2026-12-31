@@ -221,6 +221,42 @@ final class AudioToMIDITests: XCTestCase {
         }
     }
 
+    func testWithSwingAGridHoldsInsideTheClipAndRegionsStillMeet() throws {
+        var (project, track, id) = try song()
+        project.context.swing = 1
+        let index = try XCTUnwrap(project.trackIndex(track))
+        project.tracks[index].regions[0].start = 240
+        let heard = [HeardNote(start: 0, length: 0.25, hertz: 440, velocity: 90)]
+        let commands = try XCTUnwrap(AudioToMIDI.commands(heard: heard, region: id, on: track, in: project, destination: .newTrack(TrackID()),
+                                                         options: .init(snap: .sixteenth)))
+        for command in commands { try command.apply(to: &project) }
+        let new = try XCTUnwrap(project.tracks.first { $0.kind == .instrument && !$0.placements.isEmpty })
+        XCTAssertEqual(new.placements[0].start % 240, 0, "the clip counts its lines from a line of the song")
+        XCTAssertEqual(new.clips[0].notes[0].start % 240, 0)
+
+        for amount in [0, 0.4, 1] {
+            var (pair, track, id) = try song()
+            pair.context.swing = amount
+            let index = try XCTUnwrap(pair.trackIndex(track))
+            pair.tracks[index].regions[0].start = 0
+            pair.tracks[index].regions[0].length = 6_000 // 240 ticks at 120 BPM and 48 kHz
+            var next = pair.tracks[index].regions[0]
+            next.id = RegionID()
+            next.start = 240
+            pair.tracks[index].regions.append(next)
+            for (first, second) in [(id, next.id), (next.id, id)] {
+                var song = pair
+                let target = TrackID()
+                for command in try XCTUnwrap(AudioToMIDI.commands(heard: heard, region: first, on: track, in: song, destination: .newTrack(target))) {
+                    try command.apply(to: &song)
+                }
+                let other = try XCTUnwrap(song.tracks[index].regions.first { $0.id == second })
+                XCTAssertFalse(AudioToMIDI.overlaps(target, region: other, in: song), "swing \(amount)")
+                XCTAssertTrue(AudioToMIDI.overlaps(target, region: try XCTUnwrap(song.tracks[index].regions.first { $0.id == first }), in: song))
+            }
+        }
+    }
+
     func testThePitchCurveIsKeptWhenAsked() throws {
         var (project, track, id) = try song()
         let curve = (0..<90).map { step -> HeardNote.Point in
