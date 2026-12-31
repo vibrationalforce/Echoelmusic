@@ -2321,13 +2321,14 @@ final class DocumentController {
             let checkpoint = { try Task.checkCancellation() }
             let score = try Score(song, track: part, finest: finest, checkpoint: checkpoint)
             let url = folder.appendingPathComponent(name).appendingPathExtension(format == .pdf ? "pdf" : "musicxml")
+            let simplified = [score.simplified].compactMap { $0 }
             if format == .pdf {
                 try ScoreInk.writePDF(ScorePages(score, of: song, layout: paper, checkpoint: checkpoint), title: songName, to: url, checkpoint: checkpoint)
-                return HandOver(url: url, leftOut: score.missing)
+                return HandOver(url: url, leftOut: simplified + score.missing)
             }
             let version: MusicXMLExport.Version = format == .musicXML3 ? .v3 : .v4
             try MusicXMLExport.data(for: score, of: song, version: version, checkpoint: checkpoint).write(to: url, options: .atomic)
-            return HandOver(url: url, leftOut: MusicXMLExport.leftOut(of: score, in: song, version: version))
+            return HandOver(url: url, leftOut: simplified + MusicXMLExport.leftOut(of: score, in: song, version: version))
         })
     }
 

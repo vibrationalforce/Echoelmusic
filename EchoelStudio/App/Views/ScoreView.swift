@@ -182,9 +182,7 @@ struct ScorePaper: View {
 
     /// What the page shows differently from what the song plays.
     private static func note(on score: Score) -> String? {
-        let rounded = score.parts.reduce(0) { $0 + $1.roundedNotes }
-        let read = rounded == 0 ? [] : [rounded == 1 ? "One note is written simpler than played." : "\(rounded) notes are written simpler than played."]
-        let lines = read + score.missing
+        let lines = [score.simplified].compactMap { $0 } + score.missing
         return lines.isEmpty ? nil : lines.joined(separator: " ")
     }
 

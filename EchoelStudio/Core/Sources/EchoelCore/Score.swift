@@ -13,8 +13,9 @@ public struct Score: Equatable, Sendable {
         case tooLong
     }
 
-    /// The shortest value a loosely played note is read as. A note that already stands exactly on a
-    /// finer value or on a triplet keeps it either way.
+    /// The shortest value a loosely played note is read as. A beat whose notes all stand
+    /// exactly on finer values or triplets keeps them; beside a loose note only a run of 1/32 or
+    /// 1/64 does, and what is read simpler is counted (`simplified`).
     public enum Finest: String, CaseIterable, Sendable {
         case eighth, sixteenth, thirtySecond
         public var ticks: Tick {
@@ -121,6 +122,12 @@ public struct Score: Equatable, Sendable {
     public let bars: [Bar]
     public let parts: [Part]
     public let finest: Finest
+
+    /// How many notes stand on the page simpler than they are played; nil for none.
+    public var simplified: String? {
+        let sum = parts.reduce(0) { $0 + $1.roundedNotes }
+        return sum == 0 ? nil : sum == 1 ? "One note is written simpler than played." : "\(sum) notes are written simpler than played."
+    }
 
     /// What the parts play and the page does not show, one line each; empty when it shows all of it.
     public var missing: [String] {
