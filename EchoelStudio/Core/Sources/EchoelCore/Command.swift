@@ -1258,6 +1258,7 @@ extension Command {
             guard cut > placement.start, cut < placement.start + clip.length else {
                 throw CommandError.invalidValue(parameter: "at", reason: "the cut does not fall inside the clip")
             }
+            try Self.validateStart(cut)
             for newID in [headID, tailID] where project.clipLocation(newID) != nil {
                 throw CommandError.duplicateID(newID.description)
             }
@@ -1365,6 +1366,7 @@ extension Command {
                   elapsed.rounded() < Double(region.length) else {
                 throw CommandError.invalidValue(parameter: "at", reason: "the cut does not fall inside the region")
             }
+            try Self.validateStart(tick)
             let head = Int(elapsed.rounded())
             // The head keeps the fade-in, the tail the fade-out; both keep the region's gain and warp.
             var tail = region
