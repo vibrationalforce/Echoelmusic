@@ -747,6 +747,7 @@ final class DocumentController {
             let standing = self.lastError
             let previousCount = self.store.project.media.count
             guard self.perform(commands, title: "Recover Takes") else { return }
+            self.takeIsNewerThanTheSong()
             let recovered = self.store.project.media.count - previousCount
             self.log.info("recovered \(recovered, privacy: .public) take(s)")
             DiagnosticLog.app.note("document: recovered takes", [("takes", Double(recovered))])
@@ -757,6 +758,11 @@ final class DocumentController {
             self.loadMedia(of: self.store.project)
         }
     }
+
+    /// A take's file is newer than the written song, and `TakeRecovery` goes by that date. An Undo
+    /// before the next save leads back to what is written, so the next save writes all the same:
+    /// otherwise the take that was let go would come back at the next opening.
+    private func takeIsNewerThanTheSong() { savedProject = nil }
 
     /// The open song could not be written, so it did not make way for another.
     private struct UnsavedSong: Error {}
@@ -3620,6 +3626,7 @@ final class DocumentController {
             mediaChannels[file.id] = 2
         }
         let committed = perform(commands, title: "Record Two Tracks")
+        if committed { takeIsNewerThanTheSong() }
         mediaRevision += 1
         guard committed else {
             for file in files {
@@ -3687,6 +3694,7 @@ final class DocumentController {
         let before = store.project
         perform(commands, title: passes.count > 1 ? "Loop Record" : "Record Take")
         let committed = store.project.media.contains { $0.id == file.id }
+        if committed { takeIsNewerThanTheSong() }
         dropBufferUnlessHeld(file.id)
         if committed, let notice = Self.recoveredRecordingNotices(commands).first {
             lastError = lastError.map { "\($0) \(notice)" } ?? notice
