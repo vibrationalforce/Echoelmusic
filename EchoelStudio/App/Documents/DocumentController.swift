@@ -3876,7 +3876,7 @@ final class DocumentController {
             }
         }
         if !silenced.isEmpty {
-            notices.append("The next time the song opens, its memory budget leaves \(Self.audioFiles(silenced.map(\.name))) silent.")
+            notices.append("The next time the song opens, its memory budget leaves \(Self.files(silenced.map(\.name), kind: "audio ")) silent.")
         }
         if !notices.isEmpty { say(notices.joined(separator: " ")) }
     }
@@ -3945,7 +3945,7 @@ final class DocumentController {
             lastError = lastError.map { "\($0) \(line)" } ?? line
         }
         if !silenced.isEmpty {
-            let line = "The song now holds more audio than Echoelmusic can keep in memory on this device; the next time it opens, \(Self.audioFiles(silenced.map(\.name))) \(silenced.count == 1 ? "stays" : "stay") silent."
+            let line = "The song now holds more audio than Echoelmusic can keep in memory on this device; the next time it opens, \(Self.files(silenced.map(\.name), kind: "audio ")) \(silenced.count == 1 ? "stays" : "stay") silent."
             lastError = lastError.map { "\($0) \(line)" } ?? line
         }
     }
@@ -4119,7 +4119,7 @@ final class DocumentController {
             for (left, why) in [(loaded.unfit, DocumentController.overBudget), (loaded.short, DocumentController.noFreeMemory)] {
                 let silent = left.filter { audible.contains($0.id) }
                 guard !silent.isEmpty else { continue }
-                let line = "Not loaded, so silent: \(DocumentController.audioFiles(silent.map(\.name))). \(why)"
+                let line = "Not loaded, so silent: \(DocumentController.files(silent.map(\.name), kind: "audio ")). \(why)"
                 self.lastError = self.lastError.map { "\($0) \(line)" } ?? line
             }
             var notLoaded: [MediaID: NotLoaded] = [:]
