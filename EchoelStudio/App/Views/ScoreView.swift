@@ -169,12 +169,23 @@ struct ScorePaper: View {
     private func scroll(_ engraved: Engraved) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
+                if let note = Self.note(on: engraved.score) {
+                    NoteText(note).padding(.horizontal, Theme.Space.m).padding(.top, Theme.Space.s)
+                }
                 ForEach(engraved.pages.pages.indices, id: \.self) { index in
                     ScorePageView(page: engraved.pages.pages[index], score: engraved.score, part: part, width: engraved.pages.layout.width,
                                   staffSpace: engraved.pages.staffSpace, selected: selected, tap: tap)
                 }
             }
         }
+    }
+
+    /// What the page shows differently from what the song plays.
+    private static func note(on score: Score) -> String? {
+        let rounded = score.parts.reduce(0) { $0 + $1.roundedNotes }
+        let read = rounded == 0 ? [] : [rounded == 1 ? "One note is written simpler than played." : "\(rounded) notes are written simpler than played."]
+        let lines = read + score.missing
+        return lines.isEmpty ? nil : lines.joined(separator: " ")
     }
 
     private func engrave(width: Double) async {

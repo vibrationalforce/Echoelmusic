@@ -58,29 +58,75 @@ enum ScoreRhythm {
             return steps
         }
 
+        /// Whether one voice can hold all of these places: on straight values, or on the thirds of a
+        /// bracket over the cell or over either half of it.
+        func isWritable(_ ticks: [Tick]) -> Bool {
+            let offsets = ticks.map { $0 - start }
+            func isStraight(_ offset: Tick) -> Bool { offset % 60 == 0 }
+            if offsets.allSatisfy(isStraight) { return true }
+            guard end - start == size, size >= 480 else { return false }
+            if offsets.allSatisfy({ $0 % (size / 3) == 0 }) || offsets.allSatisfy({ $0 % 160 == 0 }) { return true }
+            guard size == 960 else { return false }
+            return [offsets.filter { $0 < 480 }, offsets.filter { $0 > 480 }].allSatisfy { half in
+                half.allSatisfy(isStraight) || half.allSatisfy { $0 % 160 == 0 }
+            }
+        }
+
         func place(_ tick: Tick, on grid: Tick) -> Tick {
             Swift.min(start + (tick - start + grid / 2) / grid * grid, end)
         }
     }
 
-    /// The notes on the values they are read as, and how many of them that moved. Per cell the
-    /// coarsest grid that holds every start and end exactly; a loosely played cell the grid that
-    /// moves its starts least, ends counting a quarter, finer grids and triplets having to earn it.
+    /// The places in one cell that have to stand on one page together: a note's own start and end,
+    /// or every stroke of the hands or of the feet.
+    private struct Found {
+        let cell: Cell
+        var starts: [Tick] = []
+        var ends: [Tick] = []
+        var together: [[Tick]] = []
+        var hands: [Tick] = []
+        var feet: [Tick] = []
+
+        mutating func strike(_ tick: Tick, foot: Bool) {
+            if foot { feet.append(tick) } else { hands.append(tick) }
+        }
+
+        /// Every place stands exactly on a value or a triplet, also where two hands play different ones.
+        var isExact: Bool { (together + [hands, feet]).allSatisfy(cell.isWritable) }
+    }
+
+    /// The notes on the values they are read as, and how many of them that moved. A cell in which
+    /// everything stands exactly on a value or a triplet stays as it is, also three against four. A
+    /// loosely played cell is read on the grid that moves its starts least, ends counting a quarter,
+    /// finer grids and triplets having to earn it; a run in it that is exact on a finer value stays.
     static func read(_ notes: [Score.Played], meter: MeterMap, finest: Score.Finest, percussion: Bool)
         -> (notes: [Score.Played], rounded: Int) {
-        var cells: [Tick: (cell: Cell, starts: [Tick], ends: [Tick])] = [:]
-        func add(_ tick: Tick, _ list: WritableKeyPath<(cell: Cell, starts: [Tick], ends: [Tick]), [Tick]>) {
-            let cell = Cell(at: tick, meter: meter)
-            cells[cell.start, default: (cell, [], [])][keyPath: list].append(tick)
-        }
+        var cells: [Tick: Found] = [:]
         for note in notes {
-            add(note.start, \.starts)
-            if !percussion { add(note.end, \.ends) }
+            let from = Cell(at: note.start, meter: meter)
+            cells[from.start, default: Found(cell: from)].starts.append(note.start)
+            if percussion {
+                cells[from.start]?.strike(note.start, foot: PercussionPlace.isFoot(note.pitch))
+                continue
+            }
+            let to = Cell(at: note.end, meter: meter)
+            cells[to.start, default: Found(cell: to)].ends.append(note.end)
+            if from.start == to.start {
+                cells[from.start]?.together.append([note.start, note.end])
+            } else {
+                cells[from.start]?.together.append([note.start])
+                cells[to.start]?.together.append([note.end])
+            }
         }
-        let grids = cells.mapValues { grid(for: $0.starts, $0.ends, in: $0.cell, finest: finest.ticks) }
+        let readings = cells.mapValues { found -> (grid: Tick, exact: Tick) in
+            let grid = grid(for: found.starts, found.ends, in: found.cell, finest: finest.ticks)
+            return (grid, found.isExact ? 1 : run(in: found, beside: grid))
+        }
+        let grids = readings.mapValues(\.grid)
         func read(_ tick: Tick) -> Tick {
             let cell = Cell(at: tick, meter: meter)
-            return cell.place(tick, on: grids[cell.start] ?? cell.size)
+            guard let reading = readings[cell.start] else { return tick }
+            return (tick - cell.start) % reading.exact == 0 ? tick : cell.place(tick, on: reading.grid)
         }
         var rounded = 0
         var result = notes
@@ -103,6 +149,17 @@ enum ScoreRhythm {
             }
         }
         return (result, rounded)
+    }
+
+    /// The value a run inside a loosely played cell stands on exactly, or `grid` when there is none:
+    /// two places on 1/32 or three on 1/64 that `grid` does not hold, more than chance puts there.
+    private static func run(in found: Found, beside grid: Tick) -> Tick {
+        guard grid % 60 == 0 else { return grid }
+        let places = (found.starts + found.ends).map { $0 - found.cell.start }.filter { $0 % grid != 0 }
+        for (value, needed) in [(Tick(120), 2), (60, 3)] where grid % value == 0 && grid > value {
+            if places.reduce(0, { $1 % value == 0 ? $0 + 1 : $0 }) >= needed { return value }
+        }
+        return grid
     }
 
     private static func grid(for starts: [Tick], _ ends: [Tick], in cell: Cell, finest: Tick) -> Tick {
@@ -132,8 +189,9 @@ enum ScoreRhythm {
 
     /// The bars of one staff: notes that start and end together are a chord, chords that overlap go to
     /// different voices, and each voice is written bar by bar with ties and rests.
-    static func write(_ notes: [(note: Score.Played, head: Score.Head)], bars: [Score.Bar], percussion: Bool) -> [[Score.Voice]] {
-        let voices = percussion ? drumVoices(notes, bars: bars) : self.voices(chords(notes))
+    static func write(_ notes: [(note: Score.Played, head: Score.Head)], bars: [Score.Bar], meter: MeterMap,
+                      percussion: Bool) -> [[Score.Voice]] {
+        let voices = percussion ? drumVoices(notes, bars: bars) : self.voices(chords(notes), meter: meter)
         var result = Array(repeating: [Score.Voice](), count: bars.count)
         for (index, chords) in voices.enumerated() {
             var next = 0
@@ -170,18 +228,36 @@ enum ScoreRhythm {
         return chords
     }
 
-    /// Chords in as few voices as hold them without overlap, at each start the highest first.
-    private static func voices(_ chords: [Chord]) -> [[Chord]] {
+    /// How many strokes stand on the page as one with another of the same drum on the same place.
+    static func mergedStrokes(_ notes: [Score.Played]) -> Int {
+        struct Stroke: Hashable { let start: Tick, pitch: Int }
+        return notes.count - Set(notes.map { Stroke(start: $0.start, pitch: $0.pitch) }).count
+    }
+
+    /// Chords in as few voices as hold them without overlap, at each start the highest first. A
+    /// triplet and straight values that no bracket holds together stand in two voices.
+    private static func voices(_ chords: [Chord], meter: MeterMap) -> [[Chord]] {
         let sorted = chords.sorted {
             $0.start != $1.start ? $0.start < $1.start : ($0.heads.last?.sounding ?? 0) > ($1.heads.last?.sounding ?? 0)
         }
         var voices: [[Chord]] = []
+        /// Per voice the cell its last note ends in, and the places it has there.
+        var last: [(cell: Tick, places: [Tick])] = []
         for chord in sorted {
-            if let free = voices.firstIndex(where: { ($0.last?.end ?? 0) <= chord.start }) {
-                voices[free].append(chord)
-            } else {
-                voices.append([chord])
+            let from = Cell(at: chord.start, meter: meter), to = Cell(at: chord.end, meter: meter)
+            let own = from.start == to.start ? [chord.start, chord.end] : [chord.start]
+            let free = voices.indices.first { index in
+                (voices[index].last?.end ?? 0) <= chord.start
+                    && (last[index].cell != from.start || from.isWritable(last[index].places + own))
             }
+            let index = free ?? voices.endIndex
+            if free == nil {
+                voices.append([])
+                last.append((from.start, []))
+            }
+            voices[index].append(chord)
+            let before = last[index].cell == from.start ? last[index].places : []
+            last[index] = from.start == to.start ? (from.start, before + own) : (to.start, [chord.end])
         }
         return voices
     }

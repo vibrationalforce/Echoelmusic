@@ -277,7 +277,82 @@ final class ScoreTests: XCTestCase {
 
     func testANoteBelowEveryWrittenOctaveIsCounted() throws {
         let score = try Score(song([note(5, 0, 960), note(12, 960, 960)], bars: 1))
-        XCTAssertEqual(score.parts[0].unwritableNotes, 1)
+        XCTAssertEqual(score.parts[0].tooLow, 1)
         XCTAssertEqual(score.parts[0].staves[0].bars[0][0].items.flatMap(\.heads).map(\.octave), [0])
+    }
+
+    /// Played 40 ticks early and cut by the clip's end, the downbeat stands in the bar it belongs to.
+    func testAStrokeJustBeforeTheLastLineIsOnThePage() throws {
+        let line = try Score(song([note(60, 0, 960), note(64, 3_800, 40)], bars: 1))
+        XCTAssertEqual(line.bars.count, 2)
+        XCTAssertEqual(text(line, bar: 1), "4 r4 r2")
+        let kit = try Score(song([note(42, 2_880, 40), note(42, 3_360, 40), note(36, 3_810, 30)], bars: 1, device: .drums))
+        XCTAssertEqual(kit.parts[0].staves[0].bars[1].flatMap { $0 }.flatMap(\.items).flatMap(\.heads).map(\.sounding), [36])
+        XCTAssertEqual(try Score(song([note(60, 0, 3_841)], bars: 2)).bars.count, 1, "a tick over the line is no bar")
+    }
+
+    func testThreeAgainstFourStandsInTwoVoices() throws {
+        let left = (0..<3).map { note(48, Tick($0) * 320, 320) }, right = (0..<4).map { note(72, Tick($0) * 240, 240) }
+        let score = try Score(song(left + right, bars: 1))
+        XCTAssertEqual(score.parts[0].roundedNotes, 0)
+        let staves = try Score(song(left + right, bars: 1)).parts[0].staves
+        XCTAssertEqual(Set(staves.indices.flatMap { staff in staves[staff].bars[0].indices.map { text(score, voice: $0, staff: staff) } }),
+                       ["16 16 16 16 r4 r2", "[8t 8t 8t] r4 r2"])
+        let line = [note(60, 0, 160), note(62, 160, 160), note(64, 320, 160), note(65, 480, 240), note(67, 720, 240)]
+        XCTAssertEqual(text(try Score(song(line, bars: 1))), "[16t 16t 16t] 16 16 r4 r2")
+    }
+
+    func testARunOfThirtySecondsStaysBesideALooseNote() throws {
+        let run = (0..<8).map { note(60 + $0, Tick($0) * 120, 120) }
+        let score = try Score(song(run + [note(36, 7, 953)], bars: 1))
+        XCTAssertEqual(score.parts[0].roundedNotes, 1)
+        XCTAssertEqual(text(score), "32 32 32 32 32 32 32 32 r4 r2")
+        let hats = (0..<8).map { note(42, Tick($0) * 120, 30) }
+        let kit = try Score(song(hats + [note(38, 485, 30)], bars: 1, device: .drums))
+        XCTAssertEqual(kit.parts[0].staves[0].bars[0].flatMap(\.items).flatMap(\.heads).filter { $0.sounding == 42 }.count, 8)
+        XCTAssertEqual(kit.missing, [])
+    }
+
+    func testWhatIsNotOnThePageIsSaid() throws {
+        let kit = try Score(song([note(42, 5, 30), note(42, 38, 30)], bars: 1, device: .drums))
+        XCTAssertEqual(kit.missing, ["One drum stroke falls together with another and is not written. Choose a shorter note."])
+        var baritone = song([note(108, 0, 960), note(10, 960, 960), note(60, 1_920, 960)], bars: 1)
+        baritone.tracks[0].notation = PartNotation(transposition: -21)
+        XCTAssertEqual(try Score(baritone).missing, ["One note above G9 is not written."])
+        XCTAssertEqual(try Score(song([note(10, 0, 960)], bars: 1)).missing, ["One note below C0 is not written."])
+    }
+
+    /// Whatever is played, straight, in triplets, loose or all at once: every bar is full, every item
+    /// has a value, and every note stands on the page once or is counted.
+    func testNoNoteIsLostWhateverIsPlayed() throws {
+        var seed: UInt64 = 20_261_231
+        func random(_ count: Int) -> Int {
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Int(seed >> 33) % count
+        }
+        let signatures = [TimeSignature.common, TimeSignature(3, 4), TimeSignature(6, 8), TimeSignature(7, 8), TimeSignature(5, 16), TimeSignature(2, 2)]
+        for round in 0..<600 {
+            let grids: [Tick] = [[240], [320], [120], [160], [240, 320], [240, 160], [1]][random(7)]
+            let notes = (0..<(1 + random(14))).map { _ -> Note in
+                let grid = grids[random(grids.count)]
+                let slots = Int(7_680 / grid)
+                let start = Tick(random(slots)) * grid
+                return note(36 + random(48), start, Swift.max(20, Swift.min(Tick(1 + random(6)) * Swift.max(grid, 90), 7_680 - start)))
+            }
+            let drums = round % 4 == 0
+            let score = try Score(song(notes, bars: 2, signature: signatures[random(signatures.count)], device: drums ? .drums : .synth))
+            var heads = 0
+            for staff in score.parts[0].staves {
+                for (bar, voices) in zip(score.bars, staff.bars) {
+                    for voice in voices {
+                        XCTAssertEqual(voice.items.reduce(0) { $0 + $1.length }, bar.length, "round \(round)")
+                        XCTAssertTrue(voice.items.allSatisfy { $0.value != nil || ($0.isRest && $0.length == bar.length) }, "round \(round) \(notes.map { [$0.start, $0.length] })")
+                        heads += voice.items.flatMap(\.heads).filter { !$0.tiedFromBefore }.count
+                    }
+                }
+            }
+            let copies = notes.count - Set(notes.map { "\($0.pitch) \($0.start) \($0.length)" }).count
+            XCTAssertEqual(heads + score.parts[0].mergedStrokes + copies, notes.count, "round \(round)")
+        }
     }
 }

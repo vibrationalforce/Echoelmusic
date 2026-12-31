@@ -78,7 +78,7 @@ public enum MusicXMLExport {
         }
         say(bent, "One note is written without its own pitch bend, which stays in the song.",
             "% notes are written without their own pitch bends, which stay in the song.")
-        say(score.parts.reduce(0) { $0 + $1.unwritableNotes }, "One note below C0 is not written.", "% notes below C0 are not written.")
+        lines += score.missing
         say(tracks.filter { !PlaybackPlan.controls(of: $0).isEmpty }.count,
             "The pedal, wheel and controller moves of one part are not written.", "The pedal, wheel and controller moves of % parts are not written.")
         let moving = tracks.filter { track in

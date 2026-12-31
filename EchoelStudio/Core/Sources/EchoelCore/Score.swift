@@ -110,14 +110,31 @@ public struct Score: Equatable, Sendable {
         public let staves: [Staff]
         /// Notes read on a simpler value than they were played on. The song keeps them as played.
         public let roundedNotes: Int
-        /// Notes no written octave holds, below C0; they are not on the page.
-        public let unwritableNotes: Int
+        /// Notes no written octave holds, below C0 or above G9 as written; they are not on the page.
+        public let tooLow: Int
+        public let tooHigh: Int
+        /// Drum strokes read on the same place as another of the same drum; the page shows one.
+        public let mergedStrokes: Int
     }
 
     public let title: String
     public let bars: [Bar]
     public let parts: [Part]
     public let finest: Finest
+
+    /// What the parts play and the page does not show, one line each; empty when it shows all of it.
+    public var missing: [String] {
+        func line(_ count: (Part) -> Int, _ one: String, _ many: String) -> String? {
+            let sum = parts.reduce(0) { $0 + count($1) }
+            return sum == 0 ? nil : sum == 1 ? one : many.replacingOccurrences(of: "%", with: "\(sum)")
+        }
+        return [
+            line(\.tooLow, "One note below C0 is not written.", "% notes below C0 are not written."),
+            line(\.tooHigh, "One note above G9 is not written.", "% notes above G9 are not written."),
+            line(\.mergedStrokes, "One drum stroke falls together with another and is not written. Choose a shorter note.",
+                 "% drum strokes fall together with others and are not written. Choose a shorter note."),
+        ].compactMap { $0 }
+    }
 
     /// Writes the instrument tracks of `project` — one part when `track` names it — each as its own
     /// settings ask (`Track.notation`), by default at concert pitch with the clefs its range needs.
@@ -127,25 +144,30 @@ public struct Score: Equatable, Sendable {
         let tracks = instruments.filter { only == nil || $0.id == only }
         guard !tracks.isEmpty else { throw Failure.noInstrument }
         let meter = project.meterMap
-        // Every part, also one on its own, has the bars of the whole score.
-        let end = instruments.reduce(Tick(0)) { Swift.max($0, Self.end(of: $1, meter: meter)) }
+        // Every part, also one on its own, has the bars of the whole score, counted from the notes as
+        // they are read: a stroke just before the last line belongs to the bar after it.
+        var end: Tick = 0
+        var read: [TrackID: (notes: [Played], rounded: Int)] = [:]
+        for track in instruments {
+            try checkpoint()
+            let part = ScoreRhythm.read(Self.played(track, meter: meter), meter: meter, finest: finest,
+                                        percussion: track.instrument.device == .drums)
+            end = part.notes.reduce(end) { Swift.max($0, $1.end) }
+            if only == nil || track.id == only { read[track.id] = part }
+        }
         bars = try Self.bars(until: end, meter: meter, parts: tracks.count)
         title = project.name
         self.finest = finest
         var written: [Part] = []
         for track in tracks {
             try checkpoint()
-            written.append(try Self.part(track, context: project.context, meter: meter, bars: bars, finest: finest,
+            written.append(try Self.part(track, reading: read[track.id] ?? ([], 0), context: project.context, meter: meter, bars: bars,
                                          notation: track.notation ?? PartNotation(), checkpoint: checkpoint))
         }
         parts = written
     }
 
     // MARK: - Bars
-
-    private static func end(of track: Track, meter: MeterMap) -> Tick {
-        played(track, meter: meter).reduce(0) { Swift.max($0, $1.end) }
-    }
 
     private static func bars(until end: Tick, meter: MeterMap, parts: Int) throws -> [Bar] {
         let count = end > 0 ? meter.bar(at: end - 1) + 1 : 1
@@ -196,19 +218,21 @@ public struct Score: Equatable, Sendable {
 
     // MARK: - One part
 
-    private static func part(_ track: Track, context: MusicalContext, meter: MeterMap, bars: [Bar], finest: Finest,
+    private static func part(_ track: Track, reading: (notes: [Played], rounded: Int), context: MusicalContext, meter: MeterMap, bars: [Bar],
                              notation: PartNotation, checkpoint: () throws -> Void) throws -> Part {
         let percussion = track.instrument.device == .drums
         let transposition = percussion ? 0 : notation.transposition
         let key = percussion ? KeySignature(fifths: 0, mode: nil, spelling: KeySpelling(MusicalContext()))
             : KeySignature(context, transposition: transposition)
-        let all = played(track, meter: meter)
-        let (notes, rounded) = ScoreRhythm.read(all, meter: meter, finest: finest, percussion: percussion)
-        try checkpoint()
+        let (notes, rounded) = reading
         var heads: [(note: Played, head: Head)] = []
         heads.reserveCapacity(notes.count)
+        var tooLow = 0
         for note in notes {
-            guard let head = head(for: note, key: key, transposition: transposition, percussion: percussion) else { continue }
+            guard let head = head(for: note, key: key, transposition: transposition, percussion: percussion) else {
+                if note.pitch - transposition < 60 { tooLow += 1 }
+                continue
+            }
             heads.append((note, head))
         }
         let clefs = percussion ? [Clef.percussion] : notation.clefs(for: heads.map { $0.note.pitch - transposition })
@@ -217,12 +241,13 @@ public struct Score: Equatable, Sendable {
             try checkpoint()
             // A second staff takes everything below middle C, as piano music is written.
             let own = clefs.count == 1 ? heads : heads.filter { ($0.note.pitch - transposition < 60) == (index == 1) }
-            var staff = Staff(clef: clef, bars: ScoreRhythm.write(own, bars: bars, percussion: percussion))
+            var staff = Staff(clef: clef, bars: ScoreRhythm.write(own, bars: bars, meter: meter, percussion: percussion))
             if !percussion { key.markAccidentals(in: &staff.bars) }
             staves.append(staff)
         }
         return Part(track: track.id, name: track.name, isPercussion: percussion, transposition: transposition, key: key,
-                    staves: staves, roundedNotes: rounded, unwritableNotes: notes.count - heads.count)
+                    staves: staves, roundedNotes: rounded, tooLow: tooLow, tooHigh: notes.count - heads.count - tooLow,
+                    mergedStrokes: percussion ? ScoreRhythm.mergedStrokes(notes) : 0)
     }
 
     private static func head(for note: Played, key: KeySignature, transposition: Int, percussion: Bool) -> Head? {
