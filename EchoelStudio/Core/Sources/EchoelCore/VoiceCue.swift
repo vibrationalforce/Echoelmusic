@@ -96,12 +96,18 @@ public struct VoiceCue: Equatable, Sendable {
 
     /// Rebase only the generated built-in parts. No project sends, input, modulation, plugin or media.
     private static func isolate(_ tracks: [Track], from song: Project, start: Tick) -> Project? {
-        guard !tracks.isEmpty else { return nil }
         var parts = tracks
         for index in parts.indices {
             guard parts[index].placements.count == 1, parts[index].placements.first?.start == start else { return nil }
             parts[index].placements[0].start = 0
         }
+        return isolated(parts, from: song, start: start)
+    }
+
+    /// `parts`, already placed at tick 0, in a song with the tempo, meter and tuning `song` has from
+    /// `start` on.
+    static func isolated(_ parts: [Track], from song: Project, start: Tick) -> Project? {
+        guard !parts.isEmpty else { return nil }
         let later = song.tempoChanges.filter { $0.tick > start }.map {
             TempoChange(tick: $0.tick - start, bpm: $0.bpm, curve: $0.curve)
         }

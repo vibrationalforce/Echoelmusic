@@ -540,6 +540,15 @@ public struct Swing: Equatable, Sendable {
         return start + moved
     }
 
+    /// Where a note has to be written to sound on `position` — the inverse of `position(of:)`.
+    public func written(at position: Double) -> Double {
+        guard amount > 0, position.isFinite else { return position }
+        let pair = Double(Self.pairTicks), half = pair / 2
+        let start = (position / pair).rounded(.down) * pair
+        let offbeat = half + amount * half / 3, within = position - start
+        return start + (within <= offbeat ? within * half / offbeat : half + (within - offbeat) * half / (pair - offbeat))
+    }
+
     /// The whole tick and the fraction an event at `tick` sounds on.
     func split(_ tick: Tick, originPhase: Tick = 0) -> (tick: Tick, nudge: Double) {
         // The compiler supplies a phase in 0..<pairTicks; valid song ticks are bounded.
