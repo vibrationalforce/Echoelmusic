@@ -307,6 +307,7 @@ struct StudioView: View {
         case .tempoCalculator: TempoCalculatorView()
         case .styles: StyleView()
         case .score: ScoreView()
+        case .film: FilmView()
         case .keyFinder: KeyFinderView()
         case .idea: IdeaView()
         case .genesis: GenesisView()
@@ -1066,11 +1067,13 @@ private struct PositionReadout: View {
         let playing = engine.isPlaying
         let resting = Double(engine.restingTick)
         let project = store.project
+        let film = project.film.map { (film: $0, map: project.tempoMap) }
         let writing = recording.isRecording
         let width = numerals == .large ? largeWidth : cellWidth
         ForegroundTimeline(.animation(minimumInterval: 1.0 / 15.0, paused: !playing)) { _ in
-            let position = TimelineGeometry.position(atPosition: playing ? engine.heardTick(in: project) : resting,
-                                                     meter: engine.playedMeterMap(of: project))
+            let tick = playing ? engine.heardTick(in: project) : resting
+            let position = TimelineGeometry.position(atPosition: tick, meter: engine.playedMeterMap(of: project))
+            let timecode = film.flatMap { $0.film.timecode(atSeconds: $0.map.seconds(atPosition: tick)) }
             Button { backToStart() } label: {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(position.text)
@@ -1080,10 +1083,14 @@ private struct PositionReadout: View {
                         // Only past the widest common position ("999.16.4"), which the cell holds
                         // at full size on every phone: a reading is not the part that gives way.
                         .minimumScaleFactor(0.75)
-                    // An empty unit line, so the position stands on the tempo's baseline.
-                    Text(TempoField.unit(.song))
-                        .font(Theme.Font.caption)
-                        .hidden()
+                    // The film's timecode; without a film an empty unit line, so the position
+                    // stands on the tempo's baseline.
+                    Text(timecode ?? TempoField.unit(.song))
+                        .font(Theme.Font.caption.monospacedDigit())
+                        .foregroundStyle(Theme.Color.textSecondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .opacity(timecode == nil ? 0 : 1)
                         .accessibilityHidden(true)
                 }
                 .padding(.leading, Theme.Space.s)
@@ -1099,7 +1106,7 @@ private struct PositionReadout: View {
             // group's hairline colour show through the cell.
             .background(Theme.Color.surface)
             .accessibilityLabel("Position")
-            .accessibilityValue(position.spoken)
+            .accessibilityValue(timecode.map { "\(position.spoken), timecode \($0)" } ?? position.spoken)
             .accessibilityHint(playing ? "" : "Goes back to bar 1.")
         }
     }
@@ -1643,6 +1650,8 @@ struct SongMenu: View {
                 Button(StudioPlace.tempoCalculator.title, systemImage: "metronome") { router.sheet = .tempoCalculator }
                 // The notes as a page of music, the full score or one part, with PDF and MusicXML.
                 Button(StudioPlace.score.title, systemImage: "music.quarternote.3") { router.sheet = .score }
+                // The frame rate, the start timecode and the points locked to the picture.
+                Button(StudioPlace.filmTiming.title, systemImage: "film") { router.sheet = .film }
                 // Which key the notes on keys fit best: a proposal, set only by Use for Song.
                 Button(StudioPlace.findKey.title, systemImage: "key") { router.sheet = .keyFinder }
                 Button(StudioPlace.styles.title, systemImage: "music.note.list") { router.sheet = .styles }

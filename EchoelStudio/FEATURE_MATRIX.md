@@ -578,15 +578,15 @@ Counts: DOOR_ONLY 54, NOT_FOUND 4, PARTIAL 32, PINNED 13, PINNED_CORE 6.
 - ST-009 `PARTIAL` — entry=App/Views/EffectsView.swift:254 add, :210 bypass tests=GranularFreezeKernelTests, MultibandLimiterKernelTests, StoredNamesTests, InsertTests no audible bypass test, no freeze state reload test
 - ST-010 `PINNED` — entry=StandardEffectPanel.swift:110/136 Use Song Key path=writer.setGroup tests=EffectKernelTests, PitchCorrectorTests, HarmonizerTests, HarmonyStyleTests; StandardEffectUnitTests (song key through the host) runs only in the macOS EchoelHostTests
 - ST-013 `PARTIAL` — entry=App/Views/EffectsView.swift:32, App/Views/EffectsView.swift:59 tests=ConvolutionRenderTests renders only in export and Bake Effects, never live
-- ST-014 `PARTIAL` — App/Views/ArrangeView.swift:344 Link Clip at End → Arranging.appendClip → DocumentController.attempt. App/Views/SessionView.swift:265 Read Loop Position → SessionLoopPosition using LaunchReport.tick and heardTick. Physical play, return, save and reopen.
-- ST-016 `PARTIAL` — entry=StudioView.swift:1075 record path=RecordController.record tests=RecordingTests, LoopRecordingTests, TakeCompTests, CountInTests; no audio punch-in/out range (NOT_FOUND), no record-while-playing test; the named tests do not test punch-in
-- ST-017 `PINNED` — entry=StudioView.swift:2042/2042 MIDI 2.0 (UMP) toggles path=MIDIInput -> RecordController -> keepMPEPerformance tests=MIDI2PerformanceTests, MPEPerformanceTests, UMPTests, MPELiveThruTests, MPEZoneTests
+- ST-014 `PARTIAL` — App/Views/ArrangeView.swift:347 Link Clip at End → Arranging.appendClip → DocumentController.attempt. App/Views/SessionView.swift:265 Read Loop Position → SessionLoopPosition using LaunchReport.tick and heardTick. Physical play, return, save and reopen.
+- ST-016 `PARTIAL` — entry=StudioView.swift:1078 record path=RecordController.record tests=RecordingTests, LoopRecordingTests, TakeCompTests, CountInTests; no audio punch-in/out range (NOT_FOUND), no record-while-playing test; the named tests do not test punch-in
+- ST-017 `PINNED` — entry=StudioView.swift:2051/2042 MIDI 2.0 (UMP) toggles path=MIDIInput -> RecordController -> keepMPEPerformance tests=MIDI2PerformanceTests, MPEPerformanceTests, UMPTests, MPELiveThruTests, MPEZoneTests
 - ST-018 `PARTIAL` — entry=App/Views/ClipEditorView.swift:621 Lasso tests=NoteSelectionTests, NoteEditingTests, StepEditingTests, AutomationTests, AutomationPointEditsTests keyboard bindings untested
 - ST-019 `PINNED` — entry=App/Views/SessionView.swift:243 Loop Points -> LoopPointsView.swift:143 path=documents.attempt "Change Loop Points" tests=LoopPointsTests, ClipWarpTests, AudioClipLoopPointsTests, ClipWarpPlaybackTests
 - ST-020 `PARTIAL` — entry=App/Views/MixerView.swift:37/130 path=ParameterWriter tests=SendTests, EngineCoreTests, StemRenderTests, DelayCompensationTests, MixModulationTests reset action and master fader audio change untested
-- ST-021 `PARTIAL` — entry=StudioView.swift:1610 Export WAV, :1625 Export Stems, :1629 Export MIDI tests=ExportTests loudness and true peak not decoded by an independent tool
-- ST-022 `PARTIAL` — entry=StudioView.swift:1610 Export WAV, :1625 Export Stems, ArrangeView Bake path=DocumentController.exportWAV, bakeEffects :2678 -> RegionBake.render tests=ExportTests, RegionBakeTests, RegionBakingTests no reopen-baked sample equality; no freeze action
-- ST-023 `PINNED_CORE` — entry=StudioView.swift:583/588 undo/redo, :1512 open path=ProjectStore.undo/redo, DocumentController.open, saveNow tests=ProjectStoreTests, ProjectLibraryTests, ProjectCodecTests DocumentController only via harness
+- ST-021 `PARTIAL` — entry=StudioView.swift:1617 Export WAV, :1625 Export Stems, :1629 Export MIDI tests=ExportTests loudness and true peak not decoded by an independent tool
+- ST-022 `PARTIAL` — entry=StudioView.swift:1617 Export WAV, :1625 Export Stems, ArrangeView Bake path=DocumentController.exportWAV, bakeEffects :2678 -> RegionBake.render tests=ExportTests, RegionBakeTests, RegionBakingTests no reopen-baked sample equality; no freeze action
+- ST-023 `PINNED_CORE` — entry=StudioView.swift:584/588 undo/redo, :1512 open path=ProjectStore.undo/redo, DocumentController.open, saveNow tests=ProjectStoreTests, ProjectLibraryTests, ProjectCodecTests DocumentController only via harness
 - ST-026 `DOOR_ONLY` — door=App/Views/ModulationViews.swift:163, App/Views/MixerView.swift:104, App/Views/MixerView.swift:102 → Modulation.newRoute → setModRoute → EngineSnapshot Check direct access and status with VoiceOver and large text on iPhone. Verify real sensor loss and recovery during playback.
 - ST-028 `PINNED` — entry=App/Views/MappingPresetView.swift:79/87/101/105 path=MappingPreset.preview -> Preview.apply -> store.perform tests=MappingPresetTests (5, 12 presets)
 - ST-031 `PARTIAL` — entry=BodySourceMenu.swift:87 Shake to Play Kick path=PhoneMotionSource.selectShakeTrack :93, ShakeTrigger.take tests=ShakeTriggerTests (3, detector only); no freeze option
@@ -596,7 +596,7 @@ Counts: DOOR_ONLY 54, NOT_FOUND 4, PARTIAL 32, PINNED 13, PINNED_CORE 6.
 - ST-036 `PARTIAL` — entry=Native/Watch/EchoelWatchApp.swift:29/32, App/Connections/WatchRemoteMenu.swift path=WatchTransportRemote.command -> WatchTransportController.receive tests=WatchTransportAcceptance (watch-pair.sh), WatchStatusDelivery/check.sh (+lost, #590); hand tracking NOT_FOUND
 - ST-039 `PARTIAL` — entry=MixerView.swift:96 -> SpatialObjectView :53/54/57 tests=SpatialObjectTests; no VBAP, no trajectory editor
 - ST-041 `PINNED_CORE` — path=ADM export tests=ADMExportTests no host import recorded
-- ST-043 `PARTIAL` — entry=App/Views/StudioView.swift:1727 path=DocumentController.exportImmersive :1413 tests=ADMExportTests the Apple iamfdec reference decode runs only in the macOS media job and failed on #569
+- ST-043 `PARTIAL` — entry=App/Views/StudioView.swift:1736 path=DocumentController.exportImmersive :1413 tests=ADMExportTests the Apple iamfdec reference decode runs only in the macOS media job and failed on #569
 - ST-044 `PARTIAL` — entry=FieldWindow.swift:159 Beat Haptics tests=FieldHapticsTests (4, fake output); breath/audio haptics NOT_FOUND
 - ST-045 `PARTIAL` — entry=VideoWindow StudioView.swift:232 path=VideoMonitor.step (heardPosition) tests=VideoPlanTests, FieldTests; no measured A/V sync
 - ST-046 `PARTIAL` — entry=VideoExportView.swift:61/81, StreamingView.swift:48 tests=StreamLifecycleTests, StreamingTests, harness ffprobe decode of field-h264/hevc.mp4; no RTMP server receive test
@@ -614,51 +614,51 @@ Counts: DOOR_ONLY 54, NOT_FOUND 4, PARTIAL 32, PINNED 13, PINNED_CORE 6.
 - ST-059 `NOT_FOUND` — nearby only (JamLink.swift:28)
 - ST-061 `PINNED_CORE` — path=EngineCore clock ring tests=ClockStopOverflowTests no hardware receiver observed
 - ST-062 `PARTIAL` — entry=docs/one-clock.html button#sound :118; no tests; page cannot display time deviation
-- ST-074 `PINNED` — entry=StudioView.swift:2042/2042 MIDI 2.0 (UMP) toggles tests=MIDI2PerformanceTests same owner and entry as ST-017
-- ST-075 `PARTIAL` — entry=App/Views/StudioView.swift:1768 Export DAWproject tests=DAWprojectExportTests no host import of the exported file recorded
+- ST-074 `PINNED` — entry=StudioView.swift:2051/2042 MIDI 2.0 (UMP) toggles tests=MIDI2PerformanceTests same owner and entry as ST-017
+- ST-075 `PARTIAL` — entry=App/Views/StudioView.swift:1777 Export DAWproject tests=DAWprojectExportTests no host import of the exported file recorded
 - ST-087 `PINNED_CORE` — path=App/Media/VideoExport.swift VideoFlashCells tests=VideoFlashCellsTests, ExportFlashGainsTests video monitor presentation (VideoFramePresentationTests) not in Linux packages
 - ST-090 `PARTIAL` — entry=App/Body/BodySourceMenu.swift:87 Shake to Play Kick same door as ST-031
 - ST-091 `PARTIAL` — entry=App/Agent/EchoelAILanguageView.swift:31 Create Preview tests=EchoelAIProposalTests same path as ST-051
-- ST-092 `PARTIAL` — entry=App/Views/StudioView.swift:586 transport AI, App/Views/StudioView.swift:1506 Song menu, App/Agent/EchoelAILanguageView.swift:31 Create Preview same path as ST-050
+- ST-092 `PARTIAL` — entry=App/Views/StudioView.swift:587 transport AI, App/Views/StudioView.swift:1513 Song menu, App/Agent/EchoelAILanguageView.swift:31 Create Preview same path as ST-050
 - ST-093 `PINNED_CORE` — path=EchoelAIWire.prompt tests=AgentToolsTests, EchoelAIWireTests same path as ST-052
 - ST-094 `PINNED` — entry=App/Views/IdeaView.swift:93 Interference Pulse tests=InterferencePulseTests, ClipCompositionTests same capability as ST-055
-- ST-095 `PARTIAL` — entry=App/Views/StudioView.swift:1768 Export DAWproject tests=DAWprojectExportTests no host import recorded
-- ST-096 `PARTIAL` — entry=App/Views/StudioView.swift:1744 tests=EDLExportTests Resolve import not observed
-- ST-097 `DOOR_ONLY` — door=App/Views/StudioView.swift:1827, App/Views/StudioView.swift:1837 Resolve import of the exported files not observed
+- ST-095 `PARTIAL` — entry=App/Views/StudioView.swift:1777 Export DAWproject tests=DAWprojectExportTests no host import recorded
+- ST-096 `PARTIAL` — entry=App/Views/StudioView.swift:1753 tests=EDLExportTests Resolve import not observed
+- ST-097 `DOOR_ONLY` — door=App/Views/StudioView.swift:1836, App/Views/StudioView.swift:1846 Resolve import of the exported files not observed
 - ST-114 `PINNED_CORE` — path=EngineCore clock ring tests=ClockStopOverflowTests no mioXL or other DIN/USB device observed
 - ST-126 `DOOR_ONLY` — door=App/Field/FieldWindow.swift:385 A/V delay on the external display not measured
 - ST-131 `DOOR_ONLY` — door=App/Views/SoundPanel.swift:127, App/Views/PluginBrowser.swift:140, App/Views/PluginInterfaceView.swift:78, App/Views/PluginInterfaceView.swift:143 path from this door to store.perform and its tests not traced
 - ST-132 `PARTIAL` — entry=App/Views/CompareRow.swift:87 A/B buttons (labelled by side) path=DeviceComparison.toggle tests=DeviceComparisonTests comparisons live for the session only; the buttons carry no fixed label text
-- ST-133 `NOT_FOUND` — door=App/Views/StudioView.swift:1661 lists the plugins; Buy and Restore Purchases sit inside if sale.isOn and never show while PluginUnlock.isOnSale is false not on sale
+- ST-133 `NOT_FOUND` — door=App/Views/StudioView.swift:1670 lists the plugins; Buy and Restore Purchases sit inside if sale.isOn and never show while PluginUnlock.isOnSale is false not on sale
 - ST-134 `DOOR_ONLY` — door=App/Views/ArpeggiatorSection.swift:25, App/Views/ArpeggiatorSection.swift:34 path from this door to store.perform and its tests not traced
 - ST-135 `DOOR_ONLY` — door=App/Views/SoundPanel.swift:331, App/Views/SoundPanel.swift:340 path from this door to store.perform and its tests not traced
 - ST-136 `DOOR_ONLY` — door=App/Views/PlayKeysView.swift:128 Keyboard and Chords surfaces have no own door; path to store.perform and tests not traced
 - ST-137 `DOOR_ONLY` — door=App/Field/FieldGridView.swift:260 path from this door to store.perform and its tests not traced
-- ST-138 `DOOR_ONLY` — door=App/Views/StudioView.swift:738, App/Views/StudioView.swift:767 path from this door to store.perform and its tests not traced
-- ST-139 `DOOR_ONLY` — door=App/Views/StudioView.swift:1643, App/Views/TempoCalculatorView.swift:126 path from this door to store.perform and its tests not traced
+- ST-138 `DOOR_ONLY` — door=App/Views/StudioView.swift:739, App/Views/StudioView.swift:768 path from this door to store.perform and its tests not traced
+- ST-139 `DOOR_ONLY` — door=App/Views/StudioView.swift:1650, App/Views/TempoCalculatorView.swift:126 path from this door to store.perform and its tests not traced
 - ST-140 `DOOR_ONLY` — door=App/Views/SongFrameSection.swift:27, App/Views/SongFrameSection.swift:51 path from this door to store.perform and its tests not traced
-- ST-141 `DOOR_ONLY` — door=App/Views/StudioView.swift:1671 path from this door to store.perform and its tests not traced
-- ST-142 `DOOR_ONLY` — door=App/Views/StudioView.swift:1662 path from this door to store.perform and its tests not traced
-- ST-143 `DOOR_ONLY` — door=App/Views/StudioView.swift:1665 path from this door to store.perform and its tests not traced
-- ST-144 `DOOR_ONLY` — door=App/Views/StudioView.swift:1912, App/Views/StudioView.swift:1919 path from this door to store.perform and its tests not traced
-- ST-145 `DOOR_ONLY` — door=App/Views/StudioView.swift:1647, App/Views/KeyFinderView.swift:67 path from this door to store.perform and its tests not traced
+- ST-141 `DOOR_ONLY` — door=App/Views/StudioView.swift:1680 path from this door to store.perform and its tests not traced
+- ST-142 `DOOR_ONLY` — door=App/Views/StudioView.swift:1671 path from this door to store.perform and its tests not traced
+- ST-143 `DOOR_ONLY` — door=App/Views/StudioView.swift:1674 path from this door to store.perform and its tests not traced
+- ST-144 `DOOR_ONLY` — door=App/Views/StudioView.swift:1921, App/Views/StudioView.swift:1928 path from this door to store.perform and its tests not traced
+- ST-145 `DOOR_ONLY` — door=App/Views/StudioView.swift:1656, App/Views/KeyFinderView.swift:67 path from this door to store.perform and its tests not traced
 - ST-146 `DOOR_ONLY` — door=App/Views/StyleView.swift:94 path from this door to store.perform and its tests not traced
 - ST-147 `DOOR_ONLY` — door=App/Views/StudioView.swift:88, App/Sky/CycleTonesView.swift:418 path from this door to store.perform and its tests not traced
 - ST-148 `DOOR_ONLY` — door=App/Views/ClipEditorView.swift:674, App/Views/ClipEditorView.swift:902 path from this door to store.perform and its tests not traced
 - ST-149 `DOOR_ONLY` — door=App/Views/StepGridView.swift:128, App/Views/StepGridView.swift:148 path from this door to store.perform and its tests not traced
-- ST-150 `DOOR_ONLY` — door=App/Views/StudioView.swift:656 path from this door to store.perform and its tests not traced
-- ST-151 `DOOR_ONLY` — door=App/Views/StudioView.swift:2060, App/Views/TimecodeMenu.swift:60 path from this door to store.perform and its tests not traced
-- ST-152 `DOOR_ONLY` — door=App/Views/StudioView.swift:2080, App/Views/StudioView.swift:2093 path from this door to store.perform and its tests not traced
-- ST-153 `DOOR_ONLY` — door=App/Views/StudioView.swift:2144 path from this door to store.perform and its tests not traced
+- ST-150 `DOOR_ONLY` — door=App/Views/StudioView.swift:657 path from this door to store.perform and its tests not traced
+- ST-151 `DOOR_ONLY` — door=App/Views/StudioView.swift:2069, App/Views/TimecodeMenu.swift:60 path from this door to store.perform and its tests not traced
+- ST-152 `DOOR_ONLY` — door=App/Views/StudioView.swift:2089, App/Views/StudioView.swift:2102 path from this door to store.perform and its tests not traced
+- ST-153 `DOOR_ONLY` — door=App/Views/StudioView.swift:2153 path from this door to store.perform and its tests not traced
 - ST-154 `DOOR_ONLY` — door=App/Views/ClipMIDIShareButton.swift:16 path from this door to store.perform and its tests not traced
 - ST-155 `DOOR_ONLY` — door=App/Views/TakeLanesView.swift:95, App/Views/TakeLanesView.swift:94 path from this door to store.perform and its tests not traced
-- ST-156 `DOOR_ONLY` — door=App/Views/StudioView.swift:709 Loop toggle plus Record; path to store.perform and its tests not traced
+- ST-156 `DOOR_ONLY` — door=App/Views/StudioView.swift:710 Loop toggle plus Record; path to store.perform and its tests not traced
 - ST-157 `DOOR_ONLY` — door=App/Views/RegionEditView.swift:172, App/Views/RegionEditView.swift:163 path from this door to store.perform and its tests not traced
-- ST-158 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:358 path from this door to store.perform and its tests not traced
-- ST-159 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:916, App/Views/ArrangeView.swift:989 path from this door to store.perform and its tests not traced
-- ST-160 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:269 path from this door to store.perform and its tests not traced
-- ST-161 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:1502, App/Views/ArrangeView.swift:1506 path from this door to store.perform and its tests not traced
-- ST-162 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:1909 path from this door to store.perform and its tests not traced
+- ST-158 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:361 path from this door to store.perform and its tests not traced
+- ST-159 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:919, App/Views/ArrangeView.swift:1038 path from this door to store.perform and its tests not traced
+- ST-160 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:272 path from this door to store.perform and its tests not traced
+- ST-161 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:1562, App/Views/ArrangeView.swift:1566 path from this door to store.perform and its tests not traced
+- ST-162 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:1969 path from this door to store.perform and its tests not traced
 - ST-163 `DOOR_ONLY` — door=App/Views/MediaBrowserView.swift:271, App/Views/MediaBrowserView.swift:93 path from this door to store.perform and its tests not traced
 - ST-164 `DOOR_ONLY` — door=App/Views/MediaBrowserView.swift:523, App/Views/SoundPanel.swift:198, App/Views/SoundPanel.swift:475 SamplerFileChoiceTests covers destination validation. PreviewPlayerTests covers offline playback. Actual Files access and the complete route require an Apple build and iPhone.
 - ST-165 `DOOR_ONLY` — door=App/Views/CameraTakeView.swift:90, App/Views/CameraTakeView.swift:116 path from this door to store.perform and its tests not traced
@@ -667,16 +667,16 @@ Counts: DOOR_ONLY 54, NOT_FOUND 4, PARTIAL 32, PINNED 13, PINNED_CORE 6.
 - ST-168 `DOOR_ONLY` — door=App/Views/MixAnalysisView.swift:51 path from this door to store.perform and its tests not traced
 - ST-169 `DOOR_ONLY` — door=App/Views/EffectsView.swift:153 path from this door to store.perform and its tests not traced
 - ST-170 `DOOR_ONLY` — door=App/Views/EffectsView.swift:308 path from this door to store.perform and its tests not traced
-- ST-171 `DOOR_ONLY` — door=App/Views/StudioView.swift:1798 path from this door to store.perform and its tests not traced
+- ST-171 `DOOR_ONLY` — door=App/Views/StudioView.swift:1807 path from this door to store.perform and its tests not traced
 - ST-172 `DOOR_ONLY` — door=App/Field/FieldWindow.swift:306, App/Field/FieldWindow.swift:342 Meter picker found in the Metal and fallback menus. Replay and output validation remain open.
 - ST-173 `DOOR_ONLY` — door=App/Field/FieldWindow.swift:298, App/Field/FieldWindow.swift:292 path from this door to store.perform and its tests not traced
-- ST-174 `DOOR_ONLY` — door=App/Views/StudioView.swift:1837 path from this door to store.perform and its tests not traced
-- ST-175 `DOOR_ONLY` — door=App/Views/StudioView.swift:1856, App/Views/StudioView.swift:1860 path from this door to store.perform and its tests not traced
-- ST-176 `DOOR_ONLY` — door=App/Views/StudioView.swift:1597, App/Views/StudioView.swift:1605 path from this door to store.perform and its tests not traced
+- ST-174 `DOOR_ONLY` — door=App/Views/StudioView.swift:1846 path from this door to store.perform and its tests not traced
+- ST-175 `DOOR_ONLY` — door=App/Views/StudioView.swift:1865, App/Views/StudioView.swift:1869 path from this door to store.perform and its tests not traced
+- ST-176 `DOOR_ONLY` — door=App/Views/StudioView.swift:1604, App/Views/StudioView.swift:1612 path from this door to store.perform and its tests not traced
 - ST-177 `DOOR_ONLY` — door=App/Connections/LightShowView.swift:179, App/Connections/LightShowView.swift:186 path from this door to store.perform and its tests not traced
 - ST-178 `DOOR_ONLY` — door=App/Intents/StudioIntents.swift:190, App/Intents/StudioIntents.swift:219 path from this door to store.perform and its tests not traced
 - ST-179 `DOOR_ONLY` — door=App/Views/ReportView.swift:71, App/Views/ReportView.swift:93 path from this door to store.perform and its tests not traced
-- ST-180 `DOOR_ONLY` — door=App/Views/StudioView.swift:1713 path and LearnGuideTests not traced to this door
+- ST-180 `DOOR_ONLY` — door=App/Views/StudioView.swift:1722 path and LearnGuideTests not traced to this door
 - ST-181 `DOOR_ONLY` — door=App/Views/StudioView.swift:160 path from this door to store.perform and its tests not traced
 - ST-182 `DOOR_ONLY` — door=App/Views/ClipEditorView.swift:640, App/Views/ClipEditorView.swift:1461 path from this door to store.perform and its tests not traced
 

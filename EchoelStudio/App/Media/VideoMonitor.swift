@@ -24,6 +24,8 @@ final class VideoMonitor {
     private var placed: (region: RegionID, map: TempoMap)?
     private var seekGeneration: UInt64 = 0
     private var seeking = false
+    /// The file time the stopped picture was last asked for.
+    private var resting: Double?
 
     let frames = CheckedVideoFrames()
     /// How the loaded file stands — its own orientation, which a frame of it does not carry — so a
@@ -107,7 +109,10 @@ final class VideoMonitor {
         let observed = player.currentTime().seconds
         guard playing else {
             if player.rate != 0 { player.pause() }
-            if !(abs(observed - shot.fileSeconds) <= VideoPlan.deadbandSeconds) { seek(to: shot.fileSeconds, playing: false) }
+            // The time asked for tells one frame from the next where the player's own reading, held
+            // to a frame at 30 a second, does not.
+            let stands = resting.map { abs($0 - shot.fileSeconds) < 0.000_5 } == true
+            if !(stands && abs(observed - shot.fileSeconds) <= VideoPlan.deadbandSeconds) { seek(to: shot.fileSeconds, playing: false) }
             return
         }
         switch VideoPlan.correction(expected: shot.fileSeconds, observed: observed) {
@@ -126,6 +131,7 @@ final class VideoMonitor {
         seekGeneration &+= 1
         let generation = seekGeneration
         seeking = true
+        resting = playing ? nil : target
         player.pause()
         player.seek(to: CMTime(seconds: target, preferredTimescale: 48_000), toleranceBefore: .zero,
                     toleranceAfter: .zero) { @Sendable [weak self] _ in

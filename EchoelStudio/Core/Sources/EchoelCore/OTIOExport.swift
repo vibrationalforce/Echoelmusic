@@ -154,7 +154,7 @@ public enum OTIOExport {
     /// bundle); a file without one keeps its name in the song as the URL, for the editor to relink.
     public static func json(for project: Project, title: String, rate: FrameRate, recordStart: Int? = nil,
                             mediaURLs: [MediaID: String] = [:]) -> String {
-        let start = recordStart ?? EDLExport.defaultRecordStart(rate)
+        let start = recordStart ?? EDLExport.start(of: project, rate).frame
         let r = rate.actual
         var children: [JSON] = []
         for lane in lanes(for: project, rate: rate) {
@@ -189,7 +189,7 @@ public enum OTIOExport {
             ]))
         }
         let map = project.tempoMap
-        let markers: [JSON] = project.markers.compactMap { marker in
+        let markers: [JSON] = project.allMarkers.compactMap { marker in
             let frame = (map.seconds(at: marker.tick) * r).rounded()
             guard frame.isFinite, frame >= 0, frame < Double(Int32.max) else { return nil }
             return .object([

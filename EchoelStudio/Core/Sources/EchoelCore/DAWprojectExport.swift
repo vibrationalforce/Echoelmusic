@@ -109,8 +109,9 @@ public enum DAWprojectExport {
             trackLanes.append(XML("Lanes", [("track", masterTrack), ("id", ids.next("lanes"))], [points]))
         }
         var arrangement: [XML] = [XML("Lanes", [("timeUnit", "beats"), ("id", ids.next("lanes"))], trackLanes)]
-        if !project.markers.isEmpty {
-            arrangement.append(XML("Markers", [("id", ids.next("markers"))], project.markers.map {
+        let markers = project.allMarkers
+        if !markers.isEmpty {
+            arrangement.append(XML("Markers", [("id", ids.next("markers"))], markers.map {
                 XML("Marker", [("time", beats($0.tick)), ("name", EDLExport.clean($0.name, fallback: "Marker"))])
             }))
         }

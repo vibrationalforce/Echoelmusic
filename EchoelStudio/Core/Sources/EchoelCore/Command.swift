@@ -19,6 +19,9 @@ public enum Command: Codable, Equatable, Sendable {
     case setConcertPitch(hertz: Double)
     case setSwing(Double)
 
+    /// The picture the song is written to — rate, start timecode and the points locked to it — or nil for none.
+    case setFilm(Film?)
+
     // Markers (PRO-W1): named positions on the timeline, one per tick.
     case addMarker(at: Tick, name: String)
     case renameMarker(at: Tick, name: String)
@@ -544,6 +547,10 @@ extension Command {
                 }
                 list.removeAll { $0.id == id }
             }
+
+        case .setFilm(let film):
+            if let problem = film?.problem { throw CommandError.invalidValue(parameter: "film", reason: problem) }
+            project.film = film
 
         case let .addMarker(tick, name):
             try Self.validateMarkerTick(tick)

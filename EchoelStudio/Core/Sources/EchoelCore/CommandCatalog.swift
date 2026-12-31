@@ -59,6 +59,7 @@ extension Command {
         case bakeRegion, revertRegionBake
         case addScene, removeScene, renameScene, setSlot
         case setInstrumentWavetable
+        case setFilm
         case addMarker, renameMarker, moveMarker, removeMarker
         case setInstrumentSound
         case foldTake, compTake, removeTakeGroup
@@ -167,6 +168,7 @@ extension Command {
         case .removeScene: .removeScene
         case .renameScene: .renameScene
         case .setSlot: .setSlot
+        case .setFilm: .setFilm
         case .addMarker: .addMarker
         case .renameMarker: .renameMarker
         case .moveMarker: .moveMarker
@@ -690,6 +692,13 @@ public enum CommandCatalog {
                                summary: "Sets a built-in instrument's whole sound at once: its preset name and every stored parameter value, as an A/B comparison takes it back.",
                                parameters: [P("track", .trackID, "The instrument track."), P("preset", .string, "The preset name."),
                                             P("values", .string, "Every stored value by parameter key.")])
+        case .setFilm:
+            return CommandSpec(name: "film.set", title: "Film Timing",
+                               summary: "Sets the picture the song is written to: how it counts frames, the timecode at the song's start, and cue and hit points that keep their frame when the tempo changes. Omit every setting to remove it.",
+                               parameters: [P("rate", .string, "Frames a second as a fraction: 25/1, 24000/1001, 30000/1001.", optional: true),
+                                            P("dropFrame", .boolean, "Counts SMPTE drop-frame; 29.97 and 59.94 only.", optional: true),
+                                            P("start", .integer, "The timecode frame at the song's first tick.", optional: true),
+                                            P("points", .string, "Every point: frame after the song's start, name, and hit true or false.", optional: true)])
         case .addMarker:
             return CommandSpec(name: "marker.add", title: "Add Marker",
                                summary: "Puts a named marker on the timeline. One marker per position; exported as MIDI markers and WAV cue points.",

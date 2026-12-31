@@ -196,6 +196,9 @@ struct ArrangeView: View {
                     .canvasZoomActions(canvas)
                     .overlay(alignment: .bottomLeading) {
                         MarkerStrip(markers: project.markers, meter: meter, ticksPerPoint: ticksPerPoint)
+                        if let film = project.film, !film.points.isEmpty {
+                            FilmPointStrip(film: film, project: project, ticksPerPoint: ticksPerPoint)
+                        }
                     }
                     .contextMenu { MarkerAddButton() }
                 ForEach(project.tracks) { track in
@@ -944,6 +947,52 @@ private struct MarkerStrip: View {
     }
 }
 
+/// The points locked to the picture, over the same ruler as the markers: a film sign before the
+/// name tells them apart. A tap plays from the point; the menu moves it by frames and lands a bar on it.
+private struct FilmPointStrip: View {
+    @Environment(ArrangeContacts.self) private var contacts
+    @Environment(DocumentController.self) private var documents
+    @Environment(RecordController.self) private var recording
+    @Environment(AudioEngine.self) private var engine
+    let film: Film
+    let project: Project
+    let ticksPerPoint: Double
+
+    var body: some View {
+        let map = project.tempoMap
+        ZStack(alignment: .topLeading) {
+            ForEach(film.points, id: \.frame) { point in
+                if let tick = project.tick(of: point, map: map) {
+                    HStack(spacing: Theme.Space.xs) {
+                        Rectangle().fill(Theme.Color.textSecondary).frame(width: 2, height: Theme.Size.rulerHeight)
+                        Label(point.name, systemImage: "film")
+                            .font(Theme.Font.caption)
+                            .foregroundStyle(Theme.Color.text)
+                            .lineLimit(1)
+                            .padding(.horizontal, Theme.Space.xs)
+                            .background(Theme.Color.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.Radius.small))
+                    }
+                    .frame(height: Theme.Size.rulerHeight)
+                    .contentShape(Rectangle())
+                    .onTapGesture { if !contacts.blocksEdits { play(from: tick) } }
+                    .contextMenu { FilmPointActions(point: point, film: film) }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(point.isHit ? "Hit" : "Cue") \(point.name), timecode \(film.timecode(ofFrame: point.frame))")
+                    .accessibilityHint("Plays from the point.")
+                    .accessibilityAction { play(from: tick) }
+                    .offset(x: CGFloat(Double(tick) / ticksPerPoint))
+                }
+            }
+        }
+        .frame(height: Theme.Size.rulerHeight, alignment: .topLeading)
+    }
+
+    private func play(from tick: Tick) {
+        guard TimelineGeometry.mayLocate(recording: recording.isRecording, exporting: documents.isExporting) else { return }
+        engine.locate(to: tick)
+    }
+}
+
 private struct MarkerFlag: View {
     @Environment(ArrangeContacts.self) private var contacts
     @Environment(ProjectStore.self) private var store
@@ -990,6 +1039,9 @@ private struct MarkerFlag: View {
         Button("Move to Playhead", systemImage: "arrow.right.to.line") { moveToPlayhead() }
         Button("Move One Bar Later", systemImage: "arrow.right") { move(byBars: 1) }
         Button("Move One Bar Earlier", systemImage: "arrow.left") { move(byBars: -1) }
+        if store.project.film != nil {
+            Button(StudioPlace.lockToPicture.title, systemImage: "film") { lockToPicture() }
+        }
         Button("Delete Marker", systemImage: "trash", role: .destructive) { remove() }
     }
 
@@ -1016,6 +1068,14 @@ private struct MarkerFlag: View {
     }
 
     private func remove() { documents.attempt(.removeMarker(at: marker.tick)) }
+
+    /// The marker becomes a point of the picture on its frame: from now on it keeps the frame, not the bar.
+    private func lockToPicture() {
+        guard let commands = store.project.lockingToPicture(marker) else {
+            return documents.refuse(because: "a point of the picture already stands on this frame")
+        }
+        documents.attempt(commands, title: StudioPlace.lockToPicture.title)
+    }
 }
 
 /// One track's lane: bar lines, its placements, and taps on empty space.

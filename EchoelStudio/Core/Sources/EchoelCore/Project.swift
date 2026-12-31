@@ -44,6 +44,8 @@ public struct Project: Codable, Equatable, Sendable {
     }
     /// Absent — nil — while there are none, so a song without markers is stored exactly as before.
     private var storedMarkers: [Marker]?
+    /// The picture the song is written to, with its locked points (optional inside format 5). Absent — nil — without one.
+    public var film: Film?
     /// The light show: fixtures, cues and where cues start (CUES, optional inside format 4).
     public var lighting: Lighting {
         get { storedLighting ?? Lighting() }
@@ -145,6 +147,7 @@ public struct Project: Codable, Equatable, Sendable {
         case storedRoutes = "modRoutes"
         case storedSignatureChanges = "timeSignatureChanges"
         case storedMarkers = "markers"
+        case film
         case storedLighting = "lighting"
         case storedSubtitles = "subtitles"
         case storedBodyTakes = "bodyTakes"
@@ -167,6 +170,7 @@ public struct Project: Codable, Equatable, Sendable {
         storedSignatureChanges = signatureChanges.isEmpty ? nil : signatureChanges
         let markers = try c.decodeIfPresent([Marker].self, forKey: .storedMarkers) ?? []
         storedMarkers = markers.isEmpty ? nil : markers
+        film = try c.decodeIfPresent(Film.self, forKey: .film)
         let lighting = try c.decodeIfPresent(Lighting.self, forKey: .storedLighting) ?? Lighting()
         storedLighting = lighting.isEmpty ? nil : lighting
         let subtitles = try c.decodeIfPresent([SubtitleCue].self, forKey: .storedSubtitles) ?? []

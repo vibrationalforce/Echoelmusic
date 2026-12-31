@@ -42,6 +42,7 @@ extension Project {
         }
         try Self.validateMeter(signature: timeSignature, changes: timeSignatureChanges)
         try Self.validateMarkers(markers, nameLimit: 2 * Names.maximumLength)
+        if let problem = film?.problem { throw Self.invalid("film", problem) }
         try lighting.validate()
         try Subtitles.validate(subtitles)
         try Self.validate(master, name: "master")

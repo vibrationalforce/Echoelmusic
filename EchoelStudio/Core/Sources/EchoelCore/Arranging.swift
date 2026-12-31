@@ -776,10 +776,8 @@ public enum Arranging {
                 // It touched: the tick the part before it now ends on. That end is whole frames of
                 // a file, so it can miss a tick's own time by a frame; within that it is the tick,
                 // and a part cut on a bar line stays on one. Otherwise the tick before the end.
-                let exact = map.position(atSeconds: reach.ends)
-                let nearest = exact.rounded()
-                let onTick = abs(map.seconds(atPosition: nearest) - reach.ends) <= reach.frame + 1e-9
-                position = onTick ? nearest : exact.rounded(.down)
+                guard let touching = Self.start(touching: reach.ends, frame: reach.frame, map: map) else { return nil }
+                position = Double(touching)
             } else {
                 position = map.position(atSeconds: was - reach.moved).rounded()
             }
@@ -797,6 +795,14 @@ public enum Arranging {
         }
         var scratch = project
         return applied(commands, to: &scratch) ? commands : nil
+    }
+
+    /// The tick a part begins on so it touches one whose picture ends at `seconds`, `frame` long
+    /// each: that tick's own time when the end misses it by no more than a frame, else the tick before.
+    static func start(touching seconds: Double, frame: Double, map: TempoMap) -> Tick? {
+        let exact = map.position(atSeconds: seconds), nearest = exact.rounded()
+        guard exact.isFinite else { return nil }
+        return MusicalTime.integer(abs(map.seconds(atPosition: nearest) - seconds) <= frame + 1e-9 ? nearest : exact.rounded(.down))
     }
 
     /// The command that joins the placement with every placement touching or overlapping it, and

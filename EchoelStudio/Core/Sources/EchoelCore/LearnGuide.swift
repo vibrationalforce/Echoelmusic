@@ -60,6 +60,7 @@ public enum StudioPlace: String, CaseIterable, Sendable {
     case setTempo, launchScene, setKey, muteOrUnmuteTrack, stop, exportStemsAction
     // Help with the song's frame: its key, a style's parts, exact lengths.
     case score, scorePart, writtenFor, scoreClef, exportScore, showNotesAs
+    case filmTiming, addHit, addFilmCue, lockToPicture
     case findKey, styles, useStyle, tempoCalculator, useForSong, idea, another, addToTrack
     // Genesis: generated parts with locks, new seeds, small steps and a blend between variations.
     case genesis, randomize, evolve, morph, listen, addTracks
@@ -250,6 +251,10 @@ public enum StudioPlace: String, CaseIterable, Sendable {
         case .scoreClef: "Clef"
         case .exportScore: "Export Score"
         case .showNotesAs: "Show Notes As"
+        case .filmTiming: "Film Timing…"
+        case .addHit: "Add Hit at Playhead"
+        case .addFilmCue: "Add Cue at Playhead"
+        case .lockToPicture: "Lock to Picture"
         case .tempoCalculator: "Tempo Calculator…"
         case .useForSong: "Use for Song"
         case .idea: "Idea…"
@@ -458,6 +463,17 @@ public enum LearnGuide {
             paths: [[.songMenu, .composeSection, .score]],
             keywords: ["score", "sheet", "notation", "notes", "part", "transpose", "clef", "musicxml", "pdf", "print",
                        "clarinet", "saxophone", "staff", "sheet music"]),
+        LearnChapter(
+            id: "film", title: "Film Timing, Cues and Hits",
+            summary: "Write to picture: timecode, points that keep their frame, and a tempo that meets them.",
+            paragraphs: [
+                "“Film Timing…” in the “Song menu” under “Compose” sets how your picture counts frames, from 23.976 to 60 a second, with drop-frame at 29.97 and 59.94, and the timecode at the song's start. The position in the transport then shows the timecode too.",
+                "“Add Hit at Playhead” and “Add Cue at Playhead” put a point on the frame under the playhead. A point keeps its frame when the tempo changes, while a marker keeps its bar. A marker's menu turns it into a point with “Lock to Picture”.",
+                "Hold a point over the ruler to move it by one frame, or to land the nearest bar line on it. Landing sets the tempo before the point; video and subtitles stay where they are on the clock, notes and audio follow the tempo, and one Undo takes it all back.",
+                "Points go out with the markers in every timeline handed to a picture editor. At the film's own frame rate it starts at the film's timecode.",
+            ],
+            paths: [[.songMenu, .composeSection, .filmTiming]],
+            keywords: ["film", "timecode", "smpte", "hit", "cue", "frame", "drop frame", "picture", "score", "tempo"]),
         LearnChapter(
             id: "keyAndStyle", title: "Key, Styles and the Tempo Calculator",
             summary: "Help with a song's frame: its key, what a style is made of, exact lengths.",

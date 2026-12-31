@@ -76,6 +76,7 @@ that would be larger fails, and the song on disk stays as it was.
 | `timeSignature` | `{numerator, denominator}` | required; denominator a power of two ≤ 32 |
 | `timeSignatureChanges` | `[{tick, numerator, denominator}]` | optional; ticks rising, after 0, each on a bar line (below) |
 | `markers` | `[{tick, name}]` | optional; ticks rising from 0, each once, at most 1 000 (below) |
+| `film` | film | optional, added inside format 5 (2026-12-31); the picture the song is written to (below) |
 | `lighting` | light show | optional; fixtures, cues and where cues start (below) |
 | `subtitles` | `[{id, start, end, text}]` | optional; timed text on the timeline, starts rising, never overlapping, at most 10 000 (below) |
 | `context` | musical context | optional; absent = C, chromatic, 12 equal at 440 Hz, straight |
@@ -392,6 +393,15 @@ writes the key only when the song has a marker, so a song without one is stored 
 and an earlier format-4 build opens a song with markers and shows none. A MIDI export writes each
 as a Marker event (FF 06) in the first track; a WAV or stem export as a cue point (`cue ` chunk)
 with its name as a label (`LIST`/`adtl`/`labl`), at its frame from the song's start.
+
+**Film:** `{rate, dropFrame, start, points}` — the picture the song is written to; Echoel writes
+the key only when the song has one, and an earlier format-5 build opens the song without it and
+drops the key when it saves. `rate` is `{numerator, denominator}` in frames a second (`30000/1001`
+for 29.97), 1 to 240 rounded. `dropFrame` (absent = false) counts SMPTE 12M drop-frame, only at
+30000/1001 and 60000/1001. `start` is the timecode frame at tick 0, counted from 00:00:00:00.
+`points` — at most 1 000 `{frame, name, hit}`, frames rising from 0 after the song's start, each
+once, the name never empty; `hit` absent = false, a cue. A point keeps its **frame** when the tempo
+changes, a marker its tick. The exports that write markers write each point on the tick nearest its frame.
 
 **Light show:** `{fixtures, cues, placements}` — added inside format 4 (CUES, 2026-11-05); Echoel
 writes the key only when the song has a fixture or a cue, so a song without one is stored exactly

@@ -172,7 +172,7 @@ public enum MIDIFile {
         }
         events += tempoSteps(of: project).map { tempo($0.bpm, at: $0.tick) }
         // The song's markers as Marker meta events (FF 06), where every DAW shows them on its ruler.
-        for marker in project.markers {
+        for marker in project.allMarkers {
             events.append(Event(tick: marker.tick, bytes: meta(0x06, Array(marker.name.utf8))))
         }
         return events
