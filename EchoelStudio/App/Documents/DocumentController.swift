@@ -159,6 +159,8 @@ final class DocumentController {
     /// Only a new example requests the Session grid. Never infer this from a saved song's name.
     private(set) var sessionStart: Int?
     @ObservationIgnored private var mediaLoad: Task<Void, Never>?
+    /// Stops the file being written for another program (`handOver`).
+    @ObservationIgnored private var stopHandOver: (() -> Void)?
     /// The open song's audio files are being decoded from its package.
     private var isLoadingMedia = false
     /// The takes being written into the package, each from `newTakeTarget` until it is committed
@@ -2064,13 +2066,14 @@ final class DocumentController {
     /// Writes a file for another program off the main thread, in a share folder of its own, and
     /// returns it for the share sheet. What it lacks goes on the status line. When another song
     /// opens before it is done, it stops and says so.
+    /// `write` asks `Task.checkCancellation()` between its steps.
     private func handOver(_ kind: String, refusal: (Error) -> String?,
                           write: @escaping @Sendable (URL) throws -> HandOver) async -> URL? {
         guard !isExporting else { return nil }
         isExporting = true
         defer { isExporting = false }
         let exportedSong = songsOpened, songName = openSongName
-        let result: Result<(HandOver, URL), Error> = await Task.detached(priority: .userInitiated) {
+        let working = Task.detached(priority: .userInitiated) { () -> Result<(HandOver, URL), Error> in
             Result {
                 let folder = try Self.newShareDirectory()
                 do {
@@ -2080,7 +2083,10 @@ final class DocumentController {
                     throw error
                 }
             }
-        }.value
+        }
+        stopHandOver = { working.cancel() }
+        let result = await working.value
+        stopHandOver = nil
         switch result {
         case let .success((made, folder)):
             guard exportedSong == songsOpened else {
@@ -2126,6 +2132,7 @@ final class DocumentController {
     /// Another song is open: the loudness line and the launch note spoke of the one before it.
     private func anotherSongOpened() {
         songsOpened &+= 1
+        stopHandOver?()
         oversizeRecovery = nil
         recoveryPerformances.removeAll()
         sessionStart = nil
@@ -2311,14 +2318,15 @@ final class DocumentController {
             case nil: nil
             }
         }, write: { folder in
-            let score = try Score(song, track: part, finest: finest)
+            let checkpoint = { try Task.checkCancellation() }
+            let score = try Score(song, track: part, finest: finest, checkpoint: checkpoint)
             let url = folder.appendingPathComponent(name).appendingPathExtension(format == .pdf ? "pdf" : "musicxml")
             if format == .pdf {
-                try ScoreInk.writePDF(ScorePages(score, of: song, layout: paper), title: songName, to: url, checkpoint: {})
-                return HandOver(url: url)
+                try ScoreInk.writePDF(ScorePages(score, of: song, layout: paper, checkpoint: checkpoint), title: songName, to: url, checkpoint: checkpoint)
+                return HandOver(url: url, leftOut: score.missing)
             }
             let version: MusicXMLExport.Version = format == .musicXML3 ? .v3 : .v4
-            try MusicXMLExport.data(for: score, of: song, version: version).write(to: url, options: .atomic)
+            try MusicXMLExport.data(for: score, of: song, version: version, checkpoint: checkpoint).write(to: url, options: .atomic)
             return HandOver(url: url, leftOut: MusicXMLExport.leftOut(of: score, in: song, version: version))
         })
     }
@@ -2390,6 +2398,7 @@ final class DocumentController {
                 made.leftOut.append("An EDL holds 999 cuts, this song has \(unnumbered) more. Export for Resolve (OTIO) holds them all.")
             }
             for copy in media {
+                try Task.checkCancellation()
                 if let source = copy.source, files.fileExists(atPath: source.path) {
                     try files.copyItem(at: source, to: folder.appendingPathComponent(copy.name))
                 } else {
@@ -2439,7 +2448,10 @@ final class DocumentController {
                 try files.createDirectory(at: folder.appendingPathComponent(OTIOExport.bundleMediaFolder, isDirectory: true),
                                           withIntermediateDirectories: true)
                 try Data(json.utf8).write(to: folder.appendingPathComponent(name).appendingPathExtension("otio"), options: .atomic)
-                for item in present { try files.copyItem(at: item.source, to: folder.appendingPathComponent(item.name)) }
+                for item in present {
+                    try Task.checkCancellation()
+                    try files.copyItem(at: item.source, to: folder.appendingPathComponent(item.name))
+                }
                 return HandOver(url: folder, missing: made.missing)
             }
         })
