@@ -263,7 +263,8 @@ public enum LoopRecording {
     // MARK: - MIDI
 
     public enum NoteControl: Equatable, Sendable {
-        case bend(UInt32)
+        /// Over `range` semitones; nil over the instrument's own.
+        case bend(UInt32, range: Int? = nil)
         case detach
         /// Internal port loss marker for pads, hosted instruments and the built-in synth.
         /// No wire message is stored.
@@ -531,8 +532,8 @@ public enum LoopRecording {
                pads.record(event, in: &takes[pass, default: MIDITake()], at: at) { continue }
             if let control = event.noteControl {
                 switch control {
-                case .bend(let value):
-                    takes[pass, default: MIDITake()].noteBend(pitch: Int(event.data1), owner: event.owner, value: value, at: at)
+                case .bend(let value, let range):
+                    takes[pass, default: MIDITake()].noteBend(pitch: Int(event.data1), owner: event.owner, value: value, range: range, at: at)
                 case .detach:
                     takes[pass, default: MIDITake()].detachNote(pitch: Int(event.data1), owner: event.owner)
                 case .videoPadDisconnect:
@@ -561,6 +562,9 @@ public enum LoopRecording {
                 }
                 takes[pass, default: MIDITake()].control(.pitchBend, value: value, at: at)
             case 0xB0:
+                // The synth ends its keys on both, and their releases never come: the held keys
+                // are forgotten with them.
+                if synth, event.data1 == 120 || event.data1 == 123 { takes[pass]?.allNotesOff(at: at) }
                 if synth, !synthControls[pass, default: SynthControls()].forward(event,
                     in: &takes[pass, default: MIDITake()], at: at) { continue }
                 if hosted {

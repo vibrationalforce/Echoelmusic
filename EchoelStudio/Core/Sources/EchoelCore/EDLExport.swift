@@ -69,10 +69,17 @@ public enum EDLExport {
     /// Where the song's first frame lands on the record side: one hour, the editors' convention.
     public static func defaultRecordStart(_ rate: FrameRate) -> Int { 3_600 * rate.nominal }
 
-    /// The events of every audio and video region the song holds, in record order (then video
-    /// before audio, then track order). A region whose file is gone or that lasts no frame is left out.
+    /// The timecode at the song's start and how it is counted: the song's film where it runs at this rate, else one hour.
+    static func start(of project: Project, _ rate: FrameRate) -> (frame: Int, dropFrame: Bool) {
+        guard let film = project.film, film.rate == rate.filmRate else { return (defaultRecordStart(rate), false) }
+        return (film.start, film.dropFrame)
+    }
+
+    /// The picture the song shows as one video track (`VideoPlan.program`), a list has no more, and
+    /// every audio region, in record order (then video before audio, then track order). A region
+    /// whose file is gone or that lasts no frame is left out.
     public static func events(for project: Project, rate: FrameRate, recordStart: Int? = nil) -> [Event] {
-        let start = recordStart ?? defaultRecordStart(rate)
+        let start = recordStart ?? Self.start(of: project, rate).frame
         let map = project.tempoMap
         func frames(_ seconds: Double) -> Int? {
             let value = (seconds * rate.actual).rounded()
@@ -81,22 +88,23 @@ public enum EDLExport {
         }
         var audioNumber = 0
         var groups: [(order: Int, guide: Event, exact: [Event])] = []
-        for (trackIndex, track) in project.tracks.enumerated() {
-            let channel: String
-            switch track.kind {
-            case .video: channel = "V"
-            case .audio:
-                audioNumber += 1
-                channel = audioNumber == 1 ? "A" : "A\(audioNumber)"
-            case .instrument, .returnTrack: continue
-            }
-            for region in track.playedRegions(in: project) {
-                guard let file = project.mediaFile(region.media), file.sampleRate > 0, file.sampleRate.isFinite,
-                      let stop = Arranging.end(of: region, in: project),
-                      let recordIn = frames(map.seconds(at: region.start)),
-                      let sourceIn = frames(Double(region.offset) / file.sampleRate) else { continue }
-                let retime = track.kind == .audio ? FilmTempoRetime(region, file: file, map: map, fps: rate.actual) : nil
-                guard let recordOut = frames(retime?.endSeconds ?? map.seconds(at: stop)), recordOut > recordIn else { continue }
+        let shown = VideoPlan.program(of: project)
+        let cuts = FilmCuts.frames(shown.map { cut in
+            FilmCuts.Span(start: cut.songSeconds, end: cut.songEnd, media: cut.media, fileStart: cut.fileSeconds,
+                          tick: FilmCuts.tick(at: cut.songEnd, map: map))
+        }, fps: rate.actual)
+        for (cut, place) in zip(shown, cuts) {
+            guard let place, let file = project.mediaFile(cut.media) else { continue }
+            groups.append((0, Event(number: 0, channel: "V", media: file.id, clipName: file.name, sourceIn: place.sourceIn,
+                                    sourceOut: place.sourceIn + place.recordOut - place.recordIn, recordIn: start + place.recordIn,
+                                    recordOut: start + place.recordOut, followsTempo: false, motionSpeed: nil), []))
+        }
+        for (trackIndex, track) in project.tracks.enumerated() where track.kind == .audio {
+            audioNumber += 1
+            let channel = audioNumber == 1 ? "A" : "A\(audioNumber)"
+            for (region, file, _, _, place) in FilmCuts.parts(of: track, in: project, map: map, fps: rate.actual) {
+                let retime = FilmTempoRetime(region, file: file, map: map, fps: rate.actual)
+                let recordIn = place.recordIn, recordOut = place.recordOut, sourceIn = place.sourceIn
                 let length = recordOut - recordIn
                 let sourceLength: Int
                 if region.warpBPM != nil {
@@ -146,13 +154,15 @@ public enum EDLExport {
         }
     }
 
+    /// How many of the song's cuts the list has no number for: CMX counts to 999.
+    public static func leftOut(for project: Project, rate: FrameRate) -> Int {
+        Swift.max(0, events(for: project, rate: rate).count - 999)
+    }
+
     /// `frames` as `HH:MM:SS:FF` at the rate's nominal base, non-drop. Negative counts as 0; past
     /// 24 hours it wraps, as timecode does.
     public static func timecode(_ frames: Int, rate: FrameRate) -> String {
-        let base = rate.nominal
-        let total = Swift.max(0, frames) % (24 * 3_600 * base)
-        let f = total % base, seconds = total / base
-        return String(format: "%02d:%02d:%02d:%02d", seconds / 3_600, seconds / 60 % 60, seconds % 60, f)
+        rate.filmRate.timecode(Swift.max(0, frames))
     }
 
     /// The whole list as text, lines ending CR LF. `fileNames` names the file each media id was
@@ -160,14 +170,16 @@ public enum EDLExport {
     /// name stands alone. At most 999 events, as CMX numbers them in three digits.
     public static func text(for project: Project, title: String, rate: FrameRate, recordStart: Int? = nil,
                             fileNames: [MediaID: String] = [:]) -> String {
-        let start = recordStart ?? defaultRecordStart(rate)
-        var lines = ["TITLE: \(clean(title, fallback: "Echoelmusic"))", "FCM: NON-DROP FRAME", ""]
+        let counted = Self.start(of: project, rate)
+        let start = recordStart ?? counted.frame
+        func timecode(_ frame: Int) -> String { rate.filmRate.timecode(frame, dropFrame: counted.dropFrame) }
+        var lines = ["TITLE: \(clean(title, fallback: "Echoelmusic"))", counted.dropFrame ? "FCM: DROP FRAME" : "FCM: NON-DROP FRAME", ""]
         for event in events(for: project, rate: rate, recordStart: start).prefix(999) {
             let number = String(format: "%03d", event.number)
             let channel = event.channel.padding(toLength: 6, withPad: " ", startingAt: 0)
             lines.append("\(number)  AX       \(channel)C        "
                 + [event.sourceIn, event.sourceOut, event.recordIn, event.recordOut]
-                    .map { timecode($0, rate: rate) }.joined(separator: " "))
+                    .map(timecode).joined(separator: " "))
             lines.append("* FROM CLIP NAME: \(clean(event.clipName, fallback: "Clip"))")
             if let file = fileNames[event.media] {
                 let name = clean(file, fallback: "Clip")
@@ -176,7 +188,7 @@ public enum EDLExport {
             }
             if let speed = event.motionSpeed {
                 let fps = String(format: "%.6f", locale: Locale(identifier: "en_US_POSIX"), speed)
-                lines.append("M2   AX       \(fps)       \(timecode(event.sourceIn, rate: rate))")
+                lines.append("M2   AX       \(fps)       \(timecode(event.sourceIn))")
             }
             if event.requiresRenderedAudio {
                 lines.append("* ECHOEL: TIMING GUIDE ONLY. For exact sync, use Export Stems and place the rendered track WAV at the timeline start.")
@@ -186,10 +198,10 @@ public enum EDLExport {
             lines.append("")
         }
         let map = project.tempoMap
-        for marker in project.markers {
+        for marker in project.allMarkers {
             let frame = (map.seconds(at: marker.tick) * rate.actual).rounded()
             guard frame.isFinite, frame >= 0, frame < Double(Int32.max) else { continue }
-            lines.append("* LOC: \(timecode(start + Int(frame), rate: rate)) YELLOW \(clean(marker.name, fallback: "Marker"))")
+            lines.append("* LOC: \(timecode(start + Int(frame))) YELLOW \(clean(marker.name, fallback: "Marker"))")
         }
         return lines.joined(separator: "\r\n") + "\r\n"
     }

@@ -106,12 +106,13 @@ public enum ADMBWF {
     }
 
     public static func blocks(position: SpatialPosition, lanes: [SpatialAxis: AutomationLane],
-                              panLane: AutomationLane? = nil, tempoMap: TempoMap, duration: Int64) -> [Block] {
+                              panLane: AutomationLane? = nil, turnsShortWay: Bool = false,
+                              tempoMap: TempoMap, duration: Int64) -> [Block] {
         func at(_ tick: Double) -> SpatialPosition {
             if let pan = panLane?.value(atPosition: tick) { return .from(pan: pan) }
             var output = position
             for (axis, lane) in lanes {
-                if let value = lane.value(atPosition: tick) { output[keyPath: axis.field] = value }
+                if let value = axis == .azimuth && turnsShortWay ? lane.turn(atPosition: tick) : lane.value(atPosition: tick) { output[keyPath: axis.field] = value }
             }
             return output
         }
@@ -123,13 +124,16 @@ public enum ADMBWF {
         var breakpoints = Set<Tick>()
         for lane in lanes.values { breakpoints.formUnion(lane.points.map(\.tick)) }
         if let panLane { breakpoints.formUnion(panLane.points.map(\.tick)) }
-        return blocks(tempoMap: tempoMap, duration: duration, breakpoints: breakpoints, positionAt: at)
+        return blocks(tempoMap: tempoMap, duration: duration, breakpoints: breakpoints, turnsShortWay: turnsShortWay, positionAt: at)
     }
 
     /// Sample an offline object path at the 20 ms grid and its authored knots. A recorded run starts
     /// and ends abruptly: sample either side of its edges at the ADM file's 10 µs resolution.
+    /// With `turnsShortWay` a step of the grid from one side of ±180 to the other jumps: a reader
+    /// that ran through the numbers between would carry the object past the front.
     public static func blocks(tempoMap: TempoMap, duration: Int64, breakpoints: Set<Tick>,
-                              runEdges: Set<Tick> = [], positionAt: (Double) -> SpatialPosition) -> [Block] {
+                              runEdges: Set<Tick> = [], turnsShortWay: Bool = false,
+                              positionAt: (Double) -> SpatialPosition) -> [Block] {
         func block(_ start: Int64, _ end: Int64, _ p: SpatialPosition, jumps: Bool = false) -> Block {
             Block(start: start, duration: end - start, azimuth: Float(p.azimuth), elevation: Float(p.elevation),
                   distance: Float(p.distance), jumps: jumps)
@@ -163,7 +167,8 @@ public enum ADMBWF {
                 still = staysStill
                 last = next
             }
-            blocks.append(block(ticks[anchor], ticks[last], values[last]))
+            let seam = turnsShortWay && abs(values[last].azimuth - values[anchor].azimuth) > 180
+            blocks.append(block(ticks[anchor], ticks[last], values[last], jumps: seam))
             anchor = last
         }
         return blocks

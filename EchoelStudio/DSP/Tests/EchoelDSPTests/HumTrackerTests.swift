@@ -133,4 +133,40 @@ final class HumTrackerTests: XCTestCase {
             XCTAssertTrue(invalid.finish().isEmpty)
         }
     }
+
+    /// Live humming: a voice with vibrato, or a little sharp, holds one note; the next key is a new one.
+    func testAVoiceIsMeasuredFromItsOwnMiddle() {
+        func take(_ seconds: Double, _ midi: (Double) -> Double) -> [HumNote] {
+            let tracker = HumTracker(sampleRate: 48_000)
+            var phase = 0.0
+            tracker.append((0..<Int(48_000 * seconds)).map { index in
+                phase += 2 * Double.pi * 440 * Foundation.pow(2, (midi(Double(index) / 48_000) - 69) / 12) / 48_000
+                return Float(0.3 * (Foundation.sin(phase) + 0.4 * Foundation.sin(2 * phase)))
+            })
+            return tracker.finish()
+        }
+        func hum(_ seconds: Double, _ midi: (Double) -> Double) -> [Int] { take(seconds, midi).map(\.pitch) }
+        let turn = 2 * Double.pi * 5.5
+        XCTAssertEqual(hum(1.5) { $0 < 0.2 ? 69 : 69 + 0.8 * Foundation.sin(turn * ($0 - 0.2)) }, [69])
+        // A voice that starts at the top of its swing sounds the upper key first: live, nothing
+        // after it is known yet. It settles within half a swing.
+        for start in [0.0, 0.25, 0.5, 0.75] {
+            for (middle, depth) in [(69.0, 0.8), (69.4, 0.4)] {
+                let notes = take(1.5) { middle + depth * Foundation.sin(turn * $0 + 2 * Double.pi * start) }
+                XCTAssertLessThanOrEqual(notes.count, 2, "\(middle) ± \(depth) from \(start): \(notes.map(\.pitch))")
+                XCTAssertGreaterThan(notes.last?.durationSeconds ?? 0, 1.25)
+                XCTAssertTrue((69...70).contains(notes.last?.pitch ?? 0))
+            }
+        }
+        XCTAssertEqual(hum(1.2) { 68.7 + 0.3 * Foundation.sin(turn * $0) }, [69])
+        XCTAssertEqual(hum(0.8) { 60 + Double(Int($0 / 0.2)) }, [60, 61, 62, 63], "a semitone is a new note")
+        XCTAssertEqual(hum(0.8) { 60.3 + 2 * Double(Int($0 / 0.2)) }, [60, 62, 64, 66])
+        // A step sung a little narrow rests nearer the next key, and that is the key.
+        XCTAssertEqual(hum(1) { $0 < 0.5 ? 60 : 60.9 }, [60, 61])
+        XCTAssertEqual(hum(1) { $0 < 0.5 ? 61 : 60.12 }, [61, 60])
+        let scale = [60, 62, 64, 64.9, 67, 69, 71, 71.9]
+        XCTAssertEqual(hum(1.6) { scale[Swift.min(Int($0 / 0.2), 7)] }, [60, 62, 64, 65, 67, 69, 71, 72])
+        let steps = take(1) { $0 < 0.5 ? 60 : 60.9 }
+        XCTAssertEqual(steps.last?.startSeconds ?? 0, 0.5, accuracy: 0.03, "it starts where the voice went there")
+    }
 }

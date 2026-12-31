@@ -63,8 +63,33 @@ public struct AutomationLane: Codable, Equatable, Sendable {
         if position >= Double(last.tick) { return last.value }
         let low = pointIndex(before: position), high = low + 1
         let a = points[low], b = points[high]
-        let t = (position - Double(a.tick)) / Double(b.tick - a.tick)
-        return a.value + (b.value - a.value) * AutomationPoint.shape(t, curve: a.curve)
+        return Self.value(from: a, to: b, at: (position - Double(a.tick)) / Double(b.tick - a.tick))
+    }
+
+    /// The value the share `t` of the way from `a` to `b`; `turning` as `turn(atPosition:)` reads it.
+    public static func value(from a: AutomationPoint, to b: AutomationPoint, at t: Double, turning: Bool = false) -> Double {
+        var way = b.value - a.value
+        if turning, way > 180 { way -= 360 } else if turning, way < -180 { way += 360 }
+        let value = a.value + way * AutomationPoint.shape(t, curve: a.curve)
+        guard turning else { return value }
+        return value > 180 ? value - 360 : value < -180 ? value + 360 : value
+    }
+
+    /// The value of a lane of degrees, −180 … 180: between two points it turns the shorter way,
+    /// over ±180 when that is behind the listener. Two points half a circle apart keep the
+    /// direction their numbers give.
+    public func turn(atPosition position: Double) -> Double? {
+        guard let first = points.first, let last = points.last else { return nil }
+        guard position.isFinite, position > Double(first.tick) else { return first.value }
+        if position >= Double(last.tick) { return last.value }
+        let low = pointIndex(before: position)
+        let a = points[low], b = points[low + 1]
+        return Self.value(from: a, to: b, at: (position - Double(a.tick)) / Double(b.tick - a.tick), turning: true)
+    }
+
+    /// Whether two neighbouring points lie more than half a circle apart by their numbers.
+    static func turnsPastHalf(_ points: [AutomationPoint]) -> Bool {
+        zip(points, points.dropFirst()).contains { abs($1.value - $0.value) > 180 }
     }
 
     /// The value at a fractional tick for a parameter whose values are choices (a waveform):

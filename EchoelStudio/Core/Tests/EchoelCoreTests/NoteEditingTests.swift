@@ -4,22 +4,23 @@ import XCTest
 final class NoteEditingTests: XCTestCase {
     private let bar = MusicalTime.ticksPerBar(.common)
     private let step = NoteEditing.Grid.sixteenth.rawValue
+    private let grid = NoteGrid(.sixteenth, meter: MeterMap(signature: .common))
 
     private func clip(_ notes: [Note] = []) -> Clip {
         Clip(name: "C", length: bar, notes: notes)
     }
 
     func testSnappingRoundsDownToTheGrid() {
-        XCTAssertEqual(NoteEditing.snap(479, to: 240), 240)
-        XCTAssertEqual(NoteEditing.snap(480, to: 240), 480)
-        XCTAssertEqual(NoteEditing.snap(-5, to: 240), 0)
-        XCTAssertEqual(NoteEditing.snap(77, to: 0), 77)
+        XCTAssertEqual(grid.line(atOrBefore: 479), 240)
+        XCTAssertEqual(grid.line(atOrBefore: 480), 480)
+        XCTAssertEqual(grid.line(atOrBefore: -5), 0)
+        XCTAssertEqual(NoteGrid(.off, meter: grid.meter).line(atOrBefore: 77), 77)
         XCTAssertEqual(NoteEditing.Grid.allCases.map(\.rawValue).filter { 960 % $0 != 0 }, [], "every grid divides a beat")
     }
 
     func testATapOnEmptySpaceAddsOneSnappedStep() throws {
         let c = clip()
-        let command = try XCTUnwrap(NoteEditing.tap(in: c, pitch: 60, tick: 500, grid: step))
+        let command = try XCTUnwrap(NoteEditing.tap(in: c, pitch: 60, tick: 500, grid: grid))
         guard case let .addNotes(id, notes) = command else { return XCTFail("\(command)") }
         XCTAssertEqual(id, c.id)
         XCTAssertEqual(notes.map(\.start), [480])
@@ -30,22 +31,22 @@ final class NoteEditingTests: XCTestCase {
     func testATapOnANoteRemovesIt() throws {
         let note = Note(pitch: 64, start: 0, length: 960)
         let c = clip([note])
-        XCTAssertEqual(NoteEditing.tap(in: c, pitch: 64, tick: 900, grid: step), .removeNotes(c.id, [note.id]))
-        XCTAssertNotEqual(NoteEditing.tap(in: c, pitch: 64, tick: 960, grid: step), .removeNotes(c.id, [note.id]),
+        XCTAssertEqual(NoteEditing.tap(in: c, pitch: 64, tick: 900, grid: grid), .removeNotes(c.id, [note.id]))
+        XCTAssertNotEqual(NoteEditing.tap(in: c, pitch: 64, tick: 960, grid: grid), .removeNotes(c.id, [note.id]),
                           "the note ends before tick 960")
     }
 
     func testTapsOutsideTheClipOrKeyboardDoNothing() {
         let c = clip()
-        XCTAssertNil(NoteEditing.tap(in: c, pitch: 128, tick: 0, grid: step))
-        XCTAssertNil(NoteEditing.tap(in: c, pitch: -1, tick: 0, grid: step))
-        XCTAssertNil(NoteEditing.tap(in: c, pitch: 60, tick: bar, grid: step))
-        XCTAssertNil(NoteEditing.tap(in: c, pitch: 60, tick: -1, grid: step))
+        XCTAssertNil(NoteEditing.tap(in: c, pitch: 128, tick: 0, grid: grid))
+        XCTAssertNil(NoteEditing.tap(in: c, pitch: -1, tick: 0, grid: grid))
+        XCTAssertNil(NoteEditing.tap(in: c, pitch: 60, tick: bar, grid: grid))
+        XCTAssertNil(NoteEditing.tap(in: c, pitch: 60, tick: -1, grid: grid))
     }
 
     func testANoteAddedAtTheClipEndIsShortenedToFit() throws {
         let c = Clip(name: "odd", length: 1_000)
-        let command = try XCTUnwrap(NoteEditing.tap(in: c, pitch: 60, tick: 999, grid: 960))
+        let command = try XCTUnwrap(NoteEditing.tap(in: c, pitch: 60, tick: 999, grid: NoteGrid(.beat, meter: grid.meter)))
         guard case let .addNotes(_, notes) = command else { return XCTFail() }
         XCTAssertEqual(notes.first?.start, 960)
         XCTAssertEqual(notes.first?.length, 40)
@@ -59,13 +60,13 @@ final class NoteEditingTests: XCTestCase {
     func testMovingSnapsAndStaysInsideTheClipAndKeyboard() {
         let c = clip()
         let note = Note(pitch: 120, start: 240, length: 240)
-        let right = NoteEditing.moved(note, byTicks: 130, semitones: 12, grid: step, in: c)
+        let right = NoteEditing.moved(note, byTicks: 130, semitones: 12, grid: grid, in: c)
         XCTAssertEqual(right.start, 480)                  // 370 → nearest step
         XCTAssertEqual(right.pitch, 127)
-        let left = NoteEditing.moved(note, byTicks: -10_000, semitones: -200, grid: step, in: c)
+        let left = NoteEditing.moved(note, byTicks: -10_000, semitones: -200, grid: grid, in: c)
         XCTAssertEqual(left.start, 0)
         XCTAssertEqual(left.pitch, 0)
-        XCTAssertEqual(NoteEditing.moved(note, byTicks: 99_999, semitones: 0, grid: step, in: c).start, bar - 1)
+        XCTAssertEqual(NoteEditing.moved(note, byTicks: 99_999, semitones: 0, grid: grid, in: c).start, bar - 1)
         XCTAssertEqual(left.id, note.id)
     }
 
@@ -75,30 +76,30 @@ final class NoteEditingTests: XCTestCase {
         let c = clip([low, high])
         // A drag of the low note by nearly two steps and a third: both move, interval and distance kept.
         let up = NoteEditing.movedTogether([low, high], leader: low, byTicks: 2 * step - 10, semitones: 4,
-                                           grid: step, in: c)
+                                           grid: grid, in: c)
         XCTAssertEqual(up.map(\.start), [2 * step, 4 * step])
         XCTAssertEqual(up.map(\.pitch), [64, 71])
         XCTAssertEqual(up.map(\.id), [low.id, high.id])
         // Before the clip start: the group stops where its earliest note reaches 0, shape kept.
         let back = NoteEditing.movedTogether([low, high], leader: high, byTicks: -bar, semitones: 0,
-                                             grid: step, in: c)
+                                             grid: grid, in: c)
         XCTAssertEqual(back.map(\.start), [0, 2 * step])
         // Past the clip end: held where the latest note is on the last tick that still starts in it.
         let late = NoteEditing.movedTogether([low, high], leader: low, byTicks: 10 * bar, semitones: 0,
-                                             grid: step, in: c)
+                                             grid: grid, in: c)
         XCTAssertEqual(late.map(\.start), [bar - 1 - 2 * step, bar - 1])
         // Above the keyboard: held where the highest note reaches the top.
-        let top = NoteEditing.movedTogether([low, high], leader: low, byTicks: 0, semitones: 100, grid: step, in: c)
+        let top = NoteEditing.movedTogether([low, high], leader: low, byTicks: 0, semitones: 100, grid: grid, in: c)
         XCTAssertEqual(top.map(\.pitch), [Note.pitchRange.upperBound - 7, Note.pitchRange.upperBound])
-        XCTAssertEqual(NoteEditing.movedTogether([], leader: low, byTicks: 0, semitones: 0, grid: step, in: c), [])
+        XCTAssertEqual(NoteEditing.movedTogether([], leader: low, byTicks: 0, semitones: 0, grid: grid, in: c), [])
     }
 
     func testResizingSnapsTheEndAndKeepsAMinimum() {
         let c = clip()
         let note = Note(pitch: 60, start: 960, length: 240)
-        XCTAssertEqual(NoteEditing.resized(note, toEnd: 1_700, grid: step, in: c).length, 720)
-        XCTAssertEqual(NoteEditing.resized(note, toEnd: 0, grid: step, in: c).length, step)
-        XCTAssertEqual(NoteEditing.resized(note, toEnd: 99_999, grid: step, in: c).length, bar - 960)
+        XCTAssertEqual(NoteEditing.resized(note, toEnd: 1_700, grid: grid, in: c).length, 720)
+        XCTAssertEqual(NoteEditing.resized(note, toEnd: 0, grid: grid, in: c).length, step)
+        XCTAssertEqual(NoteEditing.resized(note, toEnd: 99_999, grid: grid, in: c).length, bar - 960)
     }
 
     /// Grabbing a 1/16 note's right edge and dragging right keeps lengthening it on every event:
@@ -111,7 +112,7 @@ final class NoteEditingTests: XCTestCase {
         }
         XCTAssertTrue(takesTheEnd(20, origin), "inside the 14-point edge")
         XCTAssertFalse(takesTheEnd(10, origin), "the body moves")
-        let grown = NoteEditing.resized(origin, toEnd: 2 * step, grid: step, in: clip())
+        let grown = NoteEditing.resized(origin, toEnd: 2 * step, grid: grid, in: clip())
         XCTAssertEqual(grown.length, 2 * step)
         XCTAssertFalse(takesTheEnd(20, grown), "measured on the grown note, the same grab would read as a move")
         XCTAssertTrue(takesTheEnd(20, origin), "so the drag asks the note it started on, and stays a resize")
@@ -135,7 +136,7 @@ final class NoteEditingTests: XCTestCase {
 
     func testAddNoteInAnEmptyClipWritesC4AtTheStart() {
         let c = clip()
-        let notes = added(NoteEditing.addAfterLast(in: c, grid: step))
+        let notes = added(NoteEditing.addAfterLast(in: c, grid: grid))
         XCTAssertEqual(notes.map(\.pitch), [60])
         XCTAssertEqual(notes.map(\.start), [0])
         XCTAssertEqual(notes.map(\.length), [step])
@@ -143,35 +144,35 @@ final class NoteEditingTests: XCTestCase {
 
     func testAddNoteFollowsTheLastNoteOneStepLaterAtItsPitch() {
         let first = Note(pitch: 64, start: 0, length: step)
-        let notes = added(NoteEditing.addAfterLast(in: clip([first]), grid: step))
+        let notes = added(NoteEditing.addAfterLast(in: clip([first]), grid: grid))
         XCTAssertEqual(notes.map(\.pitch), [64])
         XCTAssertEqual(notes.map(\.start), [step])
         let line = clip([first] + notes)
-        XCTAssertEqual(added(NoteEditing.addAfterLast(in: line, grid: step)).map(\.start), [2 * step],
+        XCTAssertEqual(added(NoteEditing.addAfterLast(in: line, grid: grid)).map(\.start), [2 * step],
                        "done again, it writes the next note of a line")
     }
 
     func testAddNoteStartsAfterTheNoteThatEndsLastOnTheNextGridLine() {
         let long = Note(pitch: 60, start: 0, length: 960)
         let short = Note(pitch: 67, start: 240, length: 240)
-        let after = added(NoteEditing.addAfterLast(in: clip([long, short]), grid: step))
+        let after = added(NoteEditing.addAfterLast(in: clip([long, short]), grid: grid))
         XCTAssertEqual(after.map(\.start), [960], "a short later note does not hide the long one still sounding")
         XCTAssertEqual(after.map(\.pitch), [60])
         let offGrid = Note(pitch: 62, start: 0, length: 250)
-        XCTAssertEqual(added(NoteEditing.addAfterLast(in: clip([offGrid]), grid: step)).map(\.start), [480],
+        XCTAssertEqual(added(NoteEditing.addAfterLast(in: clip([offGrid]), grid: grid)).map(\.start), [480],
                        "an end off the grid goes to the next grid line, never onto the note")
         let chord = [Note(pitch: 60, start: 0, length: 240), Note(pitch: 64, start: 0, length: 240)]
-        XCTAssertEqual(added(NoteEditing.addAfterLast(in: clip(chord), grid: step)).map(\.pitch), [64],
+        XCTAssertEqual(added(NoteEditing.addAfterLast(in: clip(chord), grid: grid)).map(\.pitch), [64],
                        "of notes ending together, the one written last")
     }
 
     func testAddNoteHasNoRoomAfterANoteThatEndsTheClip() {
-        XCTAssertNil(NoteEditing.addAfterLast(in: clip([Note(pitch: 60, start: bar - step, length: step)]), grid: step))
-        XCTAssertNil(NoteEditing.addAfterLast(in: clip([Note(pitch: 60, start: 0, length: bar * 2)]), grid: step))
-        XCTAssertNil(NoteEditing.addAfterLast(in: clip([Note(pitch: 60, start: 0, length: bar - 100)]), grid: step),
+        XCTAssertNil(NoteEditing.addAfterLast(in: clip([Note(pitch: 60, start: bar - step, length: step)]), grid: grid))
+        XCTAssertNil(NoteEditing.addAfterLast(in: clip([Note(pitch: 60, start: 0, length: bar * 2)]), grid: grid))
+        XCTAssertNil(NoteEditing.addAfterLast(in: clip([Note(pitch: 60, start: 0, length: bar - 100)]), grid: grid),
                      "the next grid line is the clip's end")
         let odd = Clip(name: "odd", length: 1_000, notes: [Note(pitch: 60, start: 0, length: 960)])
-        XCTAssertEqual(added(NoteEditing.addAfterLast(in: odd, grid: 960)).map(\.length), [40],
+        XCTAssertEqual(added(NoteEditing.addAfterLast(in: odd, grid: NoteGrid(.beat, meter: grid.meter))).map(\.length), [40],
                        "a last step shorter than the grid gets what is left, as a tap there does")
     }
 
@@ -182,7 +183,7 @@ final class NoteEditingTests: XCTestCase {
         try Command.createClip(track: track, id: clipID, name: "C", length: bar).apply(to: &project)
         for _ in 0..<3 {
             let current = try XCTUnwrap(project.clip(clipID))
-            try XCTUnwrap(NoteEditing.addAfterLast(in: current, grid: step)).apply(to: &project)
+            try XCTUnwrap(NoteEditing.addAfterLast(in: current, grid: grid)).apply(to: &project)
         }
         XCTAssertEqual(try XCTUnwrap(project.clip(clipID)).notes.map(\.start), [0, step, 2 * step])
     }
@@ -208,13 +209,13 @@ final class NoteEditingTests: XCTestCase {
     func testLongerAndShorterChangeTheLengthByWholeSteps() throws {
         let c = clip()
         let note = Note(pitch: 60, start: 960, length: step)
-        let longer = try XCTUnwrap(NoteEditing.resized(note, bySteps: 1, grid: step, in: c))
+        let longer = try XCTUnwrap(NoteEditing.resized(note, bySteps: 1, grid: grid, in: c))
         XCTAssertEqual(longer.length, 2 * step)
-        XCTAssertEqual(try XCTUnwrap(NoteEditing.resized(longer, bySteps: -1, grid: step, in: c)).length, step)
-        XCTAssertNil(NoteEditing.resized(note, bySteps: -1, grid: step, in: c), "one step is the shortest")
-        XCTAssertNil(NoteEditing.resized(Note(pitch: 60, start: bar - step, length: step), bySteps: 1, grid: step, in: c),
+        XCTAssertEqual(try XCTUnwrap(NoteEditing.resized(longer, bySteps: -1, grid: grid, in: c)).length, step)
+        XCTAssertNil(NoteEditing.resized(note, bySteps: -1, grid: grid, in: c), "one step is the shortest")
+        XCTAssertNil(NoteEditing.resized(Note(pitch: 60, start: bar - step, length: step), bySteps: 1, grid: grid, in: c),
                      "the clip ends there")
-        XCTAssertNil(NoteEditing.resized(Note(pitch: 60, start: 0, length: 100), bySteps: -1, grid: step, in: c),
+        XCTAssertNil(NoteEditing.resized(Note(pitch: 60, start: 0, length: 100), bySteps: -1, grid: grid, in: c),
                      "Shorter never makes a note longer")
     }
 

@@ -12,6 +12,8 @@ enum RegionNotes {
         var notes: [HeardNote]
         /// The share of the sounding frames that had one clear pitch (`Transcription.voicedShare`).
         var voicedShare: Double
+        /// Tones with a pitch that were shorter than a note (`Transcription.tooShort`).
+        var tooShort = 0
     }
 
     /// The notes in frames `offset ..< offset + length` of the file at `url`; nil when it cannot
@@ -26,7 +28,10 @@ enum RegionNotes {
         guard let heard = NoteTranscriber.transcribe(frames, sampleRate: mono.sampleRate, isCancelled: isCancelled) else {
             return nil
         }
-        let notes = heard.notes.map { HeardNote(start: $0.start, length: $0.length, hertz: $0.hertz, velocity: $0.velocity) }
-        return Heard(notes: notes, voicedShare: heard.voicedShare)
+        let notes = heard.notes.map { note in
+            HeardNote(start: note.start, length: note.length, hertz: note.hertz, velocity: note.velocity,
+                      isUncertain: note.isUncertain, contour: note.contour.map { .init(time: $0.time, hertz: $0.hertz) })
+        }
+        return Heard(notes: notes, voicedShare: heard.voicedShare, tooShort: heard.tooShort)
     }
 }

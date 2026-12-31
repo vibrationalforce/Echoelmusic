@@ -77,6 +77,15 @@ public enum ADMExport {
         return Plan(parts: parts, objectSong: objectSong, song: project)
     }
 
+    /// The tracks placed in the room that this file holds in stereo, because they play on outputs of
+    /// their own; nil when there is none.
+    public static func leftOut(of plan: Plan) -> String? {
+        let names = plan.parts.filter { $0.role == .bed && plan.song.track($0.track)?.spatialObject != nil }.map(\.name)
+        guard !names.isEmpty else { return nil }
+        return "In stereo instead of at their place in the room: \(names.joined(separator: ", ")). "
+            + "Set the output to Master to export the 3D position."
+    }
+
     /// The file's metadata for `plan` rendered to `frameCount` frames at `sampleRate`: each
     /// object follows its authored spatial path or its automated and modulated pan.
     public static func layout(_ plan: Plan, title: String, frameCount: Int, sampleRate: Double) -> ADMBWF.Layout {
@@ -90,7 +99,8 @@ public enum ADMExport {
                 for axis in SpatialAxis.allCases {
                     lanes[axis] = plan.song.automation(for: .init(.track(part.track), axis.key))
                 }
-                let blocks = ADMBWF.blocks(position: object.position, lanes: lanes, tempoMap: tempoMap, duration: duration)
+                let blocks = ADMBWF.blocks(position: object.position, lanes: lanes, turnsShortWay: object.turnsShortWay == true,
+                                           tempoMap: tempoMap, duration: duration)
                 return ADMBWF.Object(name: part.name, blocks: blocks, number: object.number)
             }
             let target = ParameterAddress.pan(part.track)

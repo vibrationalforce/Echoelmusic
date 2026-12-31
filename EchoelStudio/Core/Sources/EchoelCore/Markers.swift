@@ -56,6 +56,6 @@ extension Project {
     /// WAV cue point, a timecode and a video editor count in.
     public func markerSeconds() -> [(seconds: Double, name: String)] {
         let map = tempoMap
-        return markers.map { (map.seconds(at: $0.tick), $0.name) }
+        return allMarkers.map { (map.seconds(at: $0.tick), $0.name) }
     }
 }

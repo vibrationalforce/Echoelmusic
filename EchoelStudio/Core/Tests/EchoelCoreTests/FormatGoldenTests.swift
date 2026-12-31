@@ -828,6 +828,59 @@ final class FormatGoldenTests: XCTestCase {
     }
     """.utf8)
 
+    /// A part written for a B♭ clarinet (`notation`, optional inside format 5) next to one whose clefs a later build named.
+    static let formatFiveNotation = Data("""
+    {
+      "formatVersion": 5,
+      "name": "Parts",
+      "tempo": 120,
+      "timeSignature": { "numerator": 4, "denominator": 4 },
+      "master": { "volumeDB": 0, "pan": 0, "isMuted": false, "isSoloed": false },
+      "scenes": [],
+      "modRoutes": [],
+      "tracks": [
+        {
+          "id": "7A000000-0000-4000-8000-0000000000C1",
+          "name": "Clarinet",
+          "kind": "instrument",
+          "colorIndex": 0,
+          "mixer": { "volumeDB": 0, "pan": 0, "isMuted": false, "isSoloed": false },
+          "clips": [], "placements": [], "slots": [],
+          "notation": { "transposition": -2, "staves": "treble" }
+        },
+        {
+          "id": "7A000000-0000-4000-8000-0000000000C2",
+          "name": "Later",
+          "kind": "instrument",
+          "colorIndex": 1,
+          "mixer": { "volumeDB": 0, "pan": 0, "isMuted": false, "isSoloed": false },
+          "clips": [], "placements": [], "slots": [],
+          "notation": { "staves": "sopranino" }
+        }
+      ]
+    }
+    """.utf8)
+
+    /// A song written to a picture (`film`, optional inside format 5), with a point that names no kind.
+    static let formatFiveFilm = Data("""
+    {
+      "formatVersion": 5,
+      "name": "Reel",
+      "tempo": 120,
+      "timeSignature": { "numerator": 4, "denominator": 4 },
+      "master": { "volumeDB": 0, "pan": 0, "isMuted": false, "isSoloed": false },
+      "scenes": [],
+      "modRoutes": [],
+      "film": {
+        "rate": { "numerator": 30000, "denominator": 1001 },
+        "dropFrame": true,
+        "start": 107892,
+        "points": [{ "frame": 0, "name": "In" }, { "frame": 935, "name": "Door", "hit": true }]
+      },
+      "tracks": []
+    }
+    """.utf8)
+
     /// A compressor on the bass keyed by the kick (`keyInput`, optional inside format 5), next to
     /// an effect with no key.
     static let formatFiveKeyInput = Data("""
@@ -980,7 +1033,7 @@ final class FormatGoldenTests: XCTestCase {
                      formatFourRegionEdits, formatFourArpeggio, formatFourMarkers, formatFourTakes, formatFourLighting,
                      formatFourTexture, formatFourBake, formatFourMotion, formatFourGrade, formatFourSubtitles,
                      formatFourDDSPProfile, formatFourStereoInput, Self.formatFourFromTheFuture, Self.formatFiveBodyTakes,
-                     Self.formatFiveKeyInput, Self.formatFiveClipWarp] {
+                     Self.formatFiveKeyInput, Self.formatFiveClipWarp, Self.formatFiveNotation] {
             let project = try ProjectCodec.decode(data)
             XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(project)), project)
         }
@@ -1353,6 +1406,43 @@ final class FormatGoldenTests: XCTestCase {
             for track in try ProjectCodec.decode(data).tracks {
                 XCTAssertTrue(track.regions.allSatisfy { $0.grade == nil }, "an older part shows its file as it is")
             }
+        }
+    }
+
+    func testATrackOpensWithTheWayItIsWritten() throws {
+        let project = try ProjectCodec.decode(Self.formatFiveNotation)
+        XCTAssertEqual(project.tracks[0].notation, PartNotation(transposition: -2, staves: .treble))
+        XCTAssertEqual(project.tracks[1].notation?.staves, .automatic, "clefs of a later build are chosen by the range")
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: ProjectCodec.encode(project)) as? [String: Any])
+        let stored = try XCTUnwrap((root["tracks"] as? [[String: Any]])?.last?["notation"] as? [String: Any])
+        XCTAssertEqual(Set(stored.keys), ["transposition", "staves"])
+        XCTAssertEqual(stored["staves"] as? String, "sopranino", "the later name is saved back unchanged")
+        let text = try XCTUnwrap(String(data: Self.formatFiveNotation, encoding: .utf8))
+        for (old, new) in [("\"transposition\": -2", "\"transposition\": -37"), ("\"staves\": \"treble\"", "\"staves\": \"\"")] {
+            XCTAssertThrowsError(try ProjectCodec.decode(Data(text.replacingOccurrences(of: old, with: new).utf8)))
+        }
+        for data in [earliest, formatFour, formatFourArpeggio] {
+            let written = try XCTUnwrap(String(data: ProjectCodec.encode(ProjectCodec.decode(data)), encoding: .utf8))
+            XCTAssertFalse(written.contains("notation"), "a track without settings writes no key")
+        }
+    }
+
+    func testASongOpensWithItsPicture() throws {
+        let project = try ProjectCodec.decode(Self.formatFiveFilm)
+        let film = try XCTUnwrap(project.film)
+        XCTAssertEqual(film, Film(rate: FilmRate(30_000, 1_001), dropFrame: true, points: [
+            FilmPoint(frame: 0, name: "In", isHit: false), FilmPoint(frame: 935, name: "Door"),
+        ]))
+        XCTAssertEqual(film.timecode(ofFrame: 0), "01:00:00;00")
+        XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(project)), project)
+        let text = try XCTUnwrap(String(data: Self.formatFiveFilm, encoding: .utf8))
+        for (old, new) in [("30000", "0"), ("\"denominator\": 1001", "\"denominator\": 0"), ("30000", "24000"), ("107892", "-1"),
+                           ("\"frame\": 935", "\"frame\": 0"), ("\"Door\"", "\" \"")] {
+            XCTAssertThrowsError(try ProjectCodec.decode(Data(text.replacingOccurrences(of: old, with: new).utf8)), new)
+        }
+        for data in [earliest, formatFour] {
+            let written = try XCTUnwrap(String(data: ProjectCodec.encode(ProjectCodec.decode(data)), encoding: .utf8))
+            XCTAssertFalse(written.contains("\"film\""), "a song without a picture writes no key")
         }
     }
 

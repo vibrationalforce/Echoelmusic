@@ -13,6 +13,17 @@ public struct HumNote: Equatable, Sendable {
 /// Create a fresh tracker for each take or hardware sample-rate change.
 public final class HumTracker {
     public static let maximumSeconds = 60.0
+    /// How far from its own middle a held note may swing, and how far from the key it sounds on.
+    /// Under a semitone each, so the next key is always a new note.
+    private static let holdSemitones = 0.9
+    private static let keySemitones = 0.95
+    /// A voice that stays this far to one side of the key for this long, in seconds, rests nearer
+    /// the next key and is on it. A swing comes back sooner.
+    private static let asideSemitones = 0.6
+    private static let asideSeconds = 0.1
+    /// The middle is the mean of the note's readings, one about every 5 ms, until it follows by
+    /// this share of the way.
+    private static let follow = 0.03
 
     /// A stable pitch for live audition. A nil transition releases the instrument.
     public var currentPitch: Int? { held?.pitch }
@@ -21,6 +32,12 @@ public final class HumTracker {
         var pitch: Int
         var start: Int
         var peakPower: Double
+        /// Where the voice rests: it follows slowly, so vibrato and a voice that sings a little
+        /// sharp are measured from their own middle, not from the key.
+        var centre: Double
+        var readings = 1
+        /// Since when the voice stays on one side, and on which.
+        var aside: (start: Int, sharp: Bool)?
     }
 
     private let tracker: PitchTracker
@@ -47,7 +64,7 @@ public final class HumTracker {
     public init(sampleRate: Double, concertA: Double = 440) {
         let valid = sampleRate.isFinite && (8_000.0...384_000.0).contains(sampleRate)
         let rate = valid ? sampleRate : 48_000
-        let yin = PitchTracker(sampleRate: rate)
+        let yin = PitchTracker(sampleRate: rate, leavesEdgeOut: true)
         tracker = yin
         reference = (400.0...480.0).contains(concertA) ? concertA : 440
         limit = valid ? Int(rate * Self.maximumSeconds) : 0
@@ -101,8 +118,24 @@ public final class HumTracker {
         // Hysteresis holds small vibrato. A few ambiguous hops between pitches never
         // trigger a new note, and the previous pitch cannot hang through an unvoiced gap.
         if let active = held {
-            if let midi, abs(midi - Double(active.pitch)) <= NoteTranscriber.changeSemitones {
+            if let midi, abs(midi - active.centre) <= Self.holdSemitones,
+               abs(midi - Double(active.pitch)) <= Self.keySemitones {
+                let away = midi - Double(active.pitch)
+                if abs(away) <= Self.asideSemitones {
+                    held?.aside = nil
+                } else if let aside = active.aside, aside.sharp == (away > 0) {
+                    if Double(centre - aside.start) >= Self.asideSeconds * tracker.sampleRate {
+                        close(at: aside.start)
+                        held = Segment(pitch: Int(midi.rounded()), start: Swift.max(aside.start, lastEnd), peakPower: power, centre: midi)
+                        pending = nil
+                        return
+                    }
+                } else {
+                    held?.aside = (centre, away > 0)
+                }
                 held?.peakPower = Swift.max(active.peakPower, power)
+                held?.readings += 1
+                held?.centre += Swift.max(Self.follow, 1 / Double(active.readings + 1)) * (midi - active.centre)
                 pending = nil
                 gap = nil
                 return
@@ -117,15 +150,23 @@ public final class HumTracker {
         }
         if let next = pending, abs(midi - Double(next.pitch)) <= 0.6 {
             pending?.peakPower = Swift.max(next.peakPower, power)
+            pending?.readings += 1
+            pending?.centre += (midi - next.centre) / Double(next.readings + 1)
             consecutive += tracker.hop
         } else {
             let early = elapsed - soundStart <= 2 * windowDelay + tracker.hop
             let start = early ? soundStart : centre
-            pending = Segment(pitch: Int(midi.rounded()), start: start, peakPower: power)
+            pending = Segment(pitch: Int(midi.rounded()), start: start, peakPower: power, centre: midi)
             consecutive = tracker.hop
         }
 
         guard consecutive >= attackFrames, var next = pending else { return }
+        // A neighbouring key reached without a pause may be the other turn of one swing: the
+        // middle starts between the two and stays there for about half a swing.
+        if let before = held, abs(before.pitch - next.pitch) == 1 {
+            next.centre = (next.centre + before.centre) / 2
+            next.readings = 20
+        }
         close(at: next.start)
         next.start = Swift.max(next.start, lastEnd)
         held = next

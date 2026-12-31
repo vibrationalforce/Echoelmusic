@@ -87,6 +87,7 @@ public struct VideoPadMonitor: Sendable {
               note.index == Int(pitch) - SampleSlice.firstNote else { return }
         switch value {
         case .pitchBend(let bend): note.noteBend = (Double(bend) - 2_147_483_648) * 48 / 2_147_483_648
+        case .bend(let semitones): note.noteBend = Double(semitones)
         case .pressure(let amount): note.polyPressure = Double(amount) / Double(UInt32.max)
         case .brightness(let amount): note.brightness = (Double(amount) - 2_147_483_648) / 2_147_483_648
         case .reset:

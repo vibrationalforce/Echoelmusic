@@ -48,6 +48,25 @@ final class LiveRouter: Sendable {
         var pedalDown = [UInt64](repeating: 0, count: LiveKeys.sourceCapacity)
         /// So can a wheel or the pressure.
         var expression = LiveExpression()
+        /// What each keyboard announced about its fingers' channels.
+        var fingers = MPEPorts()
+
+        /// The name a key is held under. On a finger's channel of an announced zone the key has none
+        /// of its own, whatever `native` a MIDI 2.0 message gives it: the finger names the voice. A
+        /// key struck before the zone came or went keeps the name it was struck with. Video pads read
+        /// the messages themselves, under the names these carry.
+        func keyName(source: UInt8, channel: UInt8, key: UInt8, native: UInt64) -> UInt64 {
+            guard native != 0, keys.held(source: source, channel: channel, key: key, owner: native) == nil else { return native }
+            let isFingers = videoPads == nil && fingers.owner(source: source, channel: channel) != 0
+            return isFingers || keys.held(source: source, channel: channel, key: key) != nil ? 0 : native
+        }
+
+        /// Whether `channel` holds a key on the built-in synth, on whatever track is live now.
+        func holdsVoice(source: UInt8, channel: UInt8) -> Bool {
+            fingers.owner(source: source, channel: channel) != 0 && (0...127).contains { key in
+                keys.held(source: source, channel: channel, key: key).map { directSynthSlots.contains($0.slot) } == true
+            }
+        }
     }
 
     /// Also what keeps the engine's live ring single-producer (`EngineCore.playLive`): the MIDI
@@ -150,7 +169,12 @@ final class LiveRouter: Sendable {
     func set(core: EngineCore?, slot: Int?, lock: [UInt8]?, directSynthSlots: Set<Int>, videoPads: VideoPads? = nil) {
         target.withLock { (state: inout Target) in
             // Another core has none of the old one's notes; the same core keeps them to release.
-            if state.core !== core { state = Target() }
+            if state.core !== core {
+                // The keyboards stay connected and announce their zones only once.
+                let fingers = state.fingers
+                state = Target()
+                state.fingers = fingers
+            }
             state.core = core
             if state.slot != slot || state.videoPads != videoPads {
                 state.videoPads = videoPads
@@ -209,8 +233,10 @@ final class LiveRouter: Sendable {
     /// The render thread checks the owner again because its voice may since have been stolen.
     func applyToHeldKey(_ expression: EngineCore.NoteExpression, source: UInt8, channel: UInt8, key: UInt8, owner: UInt64) -> Bool {
         target.withLock { state in
-            guard let core = state.core, let held = state.keys.held(source: source, channel: channel, key: key, owner: owner),
+            let name = state.keyName(source: source, channel: channel, key: key, native: owner)
+            guard let core = state.core, let held = state.keys.held(source: source, channel: channel, key: key, owner: name),
                   state.directSynthSlots.contains(held.slot) else { return false }
+            let owner = name == 0 ? state.fingers.owner(source: source, channel: channel) : name
             core.applyLiveNoteExpression(expression, slot: held.slot, pitch: held.pitch, owner: owner)
             if held.slot == state.slot {
                 state.videoMonitor?.express(expression, pitch: held.pitch, owner: owner)
@@ -242,20 +268,50 @@ final class LiveRouter: Sendable {
     func receive(source: UInt8 = LiveKeys.defaultSource, status: UInt8, _ data1: UInt8, _ data2: UInt8, noteOwner: UInt64 = 0) {
         var struck = false
         target.withLock { (state: inout Target) in
+            var onset: UInt64 = 0
+            let channel = status & 0x0F
+            // A zone counts from its announcement on, also while no engine or track takes the notes.
+            let reading = state.fingers.receive(source: source, status: status, data1, data2)
+            let noteOwner = state.keyName(source: source, channel: channel, key: data1, native: noteOwner)
             guard let core = state.core else { return }
+            // The built-in synth hears a finger as one note. Video pads read the member channels
+            // themselves, and every other instrument takes the messages as they are.
+            let direct = state.videoPads == nil && state.slot.map(state.directSynthSlots.contains) == true
+            if state.videoPads == nil {
+                switch reading {
+                case .ordinary: break
+                case .parameter: if direct { return }
+                case .finger(let change):
+                    // A held note goes on following its finger after another track became the live one.
+                    guard direct || state.holdsVoice(source: source, channel: channel) else { break }
+                    express(change, source: source, channel: channel, in: state, core: core)
+                    // Coming to rest, a wheel or pressure reaches the instruments it had moved as a whole.
+                    var others = state.expression.others(source: source, status: status, data1, data2, slot: nil)
+                    while others != 0 {
+                        let other = others.trailingZeroBitCount
+                        others &= others - 1
+                        core.playLive(slot: other, status: status, data1, data2, source: source)
+                    }
+                    return
+                }
+            }
             let decided = Self.decide(&state, source: source, status: status, data1, data2, owner: noteOwner)
+            // The voice carries its finger's name; the key is held under the one it came with.
+            let finger = direct && noteOwner == 0 ? state.fingers.owner(source: source, channel: status & 0x0F) : 0
+            let voiceOwner = finger != 0 ? finger : noteOwner
             let kind = status & 0xF0
             let isNote = kind == 0x80 || kind == 0x90
             if isNote {
                 // A note plays as the held keys decide, and the take keeps what was heard.
                 for note in decided.notes {
                     core.playLive(slot: note.slot, status: note.status, note.pitch, note.velocity,
-                                  noteOwner: note.velocity > 0 ? noteOwner : 0, source: source)
+                                  noteOwner: note.velocity > 0 ? voiceOwner : 0, source: source)
                     if note.slot == state.slot {
-                        state.videoMonitor?.receive(source: source, status: note.status, note.pitch, note.velocity, owner: noteOwner)
+                        state.videoMonitor?.receive(source: source, status: note.status, note.pitch, note.velocity, owner: voiceOwner)
                     }
                 }
                 struck = decided.notes.contains { $0.velocity > 0 }
+                if struck, finger != 0 { onset = finger }
             } else if kind == 0xA0 {
                 // Poly pressure reaches the note its key sounds: under a key lock the pitch its press
                 // latched, in the slot the press went to, whatever is live now. A key that is up
@@ -287,10 +343,15 @@ final class LiveRouter: Sendable {
                 let moment = core.midiMoment
                 if isNote {
                     for note in decided.notes {
-                        events?.append(Captured(moment: moment, status: note.status, data1: note.pitch, data2: note.velocity, owner: noteOwner, source: source))
+                        events?.append(Captured(moment: moment, status: note.status, data1: note.pitch, data2: note.velocity, owner: voiceOwner, source: source))
                     }
                 } else {
                     events?.append(Captured(moment: moment, status: status, data1: data1, data2: data2, source: source))
+                }
+            }
+            if onset != 0 {
+                state.fingers.onset(source: source, channel: status & 0x0F) { change in
+                    express(change, source: source, channel: status & 0x0F, key: data1, in: state, core: core)
                 }
             }
         }
@@ -298,6 +359,24 @@ final class LiveRouter: Sendable {
         // on the MIDI thread, and one hop for the run, not one per note.
         if struck, !playedFirstNote.exchange(true, ordering: .relaxed) {
             Task { @MainActor in DiagnosticLog.app.milestone(DiagnosticReport.Event.firstNote) }
+        }
+    }
+
+    /// One finger's bend, pressure or slide, to the notes its channel holds on the built-in synth,
+    /// or only to `key`, and the bend into the take. Under `target`'s lock.
+    private func express(_ change: MPEPorts.Expression, source: UInt8, channel: UInt8, key: UInt8? = nil,
+                         in state: Target, core: EngineCore) {
+        let owner = state.fingers.owner(source: source, channel: channel)
+        guard owner != 0 else { return }
+        for key in key.map({ $0...$0 }) ?? 0...127 {
+            guard let held = state.keys.held(source: source, channel: channel, key: key),
+                  state.directSynthSlots.contains(held.slot) else { continue }
+            core.applyLiveNoteExpression(change.voice, slot: held.slot, pitch: held.pitch, owner: owner)
+            guard let control = change.take else { continue }
+            capture.withLock { events in
+                events?.append(Captured(moment: core.midiMoment, status: 0, data1: held.pitch, data2: 0,
+                                        owner: owner, noteControl: control, source: source))
+            }
         }
     }
 
@@ -338,6 +417,7 @@ final class LiveRouter: Sendable {
                 // releases and before any reconnect, even with no track in focus and no held key.
                 state.pedalDown[Int(source) % LiveKeys.sourceCapacity] = 0
                 state.expression.disconnect(source)
+                state.fingers.disconnect(source)
                 state.videoMonitor?.disconnect(source)
                 core?.disconnectLiveSource(source: source)
                 capture.withLock { events in
@@ -471,6 +551,7 @@ final class ControlInbox: Sendable {
         switch expression {
         case .pitchBend(let value), .brightness(let value):
             return abs(Int(UMP.scaleDown(value, from: 32, to: 14)) - 8192) <= 128
+        case .bend(let semitones): return abs(semitones) < 0.1
         case .pressure(let value): return UMP.scaleDown(value, from: 32, to: 7) == 0
         case .reset, .detach: return true
         }
@@ -1478,7 +1559,7 @@ final class MIDIInput {
                                 if let byte = message.liveMIDI1?.first {
                                     play(byte.status, byte.data1, byte.data2, normalized: Double(byte.data2) / 127, owner: owner)
                                 }
-                            case .pitchBend, .brightness:
+                            case .pitchBend, .bend, .brightness:
                                 if unheard.post() { drainUnheard = true }
                             case .reset, .detach: break
                             }

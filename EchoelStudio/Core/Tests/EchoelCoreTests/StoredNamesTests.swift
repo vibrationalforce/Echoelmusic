@@ -193,6 +193,7 @@ final class StoredNamesTests: XCTestCase {
         XCTAssertEqual(ArpRate.allCases.map(\.rawValue), ["quarter", "eighth", "sixteenth", "thirtySecond", "quarterTriplet",
                                                          "eighthTriplet", "sixteenthTriplet", "thirtySecondTriplet"])
         XCTAssertEqual(ArpOrder.allCases.map(\.rawValue), ["up", "down", "upDown", "downUp", "asPlayed", "random"])
+        XCTAssertEqual(PartNotation.Staves.allCases.map(\.rawValue), ["automatic", "treble", "bass", "alto", "tenor", "grand"])
         // A modulation route stores its source, curve and polarity by name (W2).
         XCTAssertEqual(ModulationSource.allCases.map(\.rawValue),
                        ["body.heartRate", "body.hrv", "body.coherence", "body.breath", "lfo.1", "macro.1", "midi.cc.1",

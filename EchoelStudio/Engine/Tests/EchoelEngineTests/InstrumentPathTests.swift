@@ -187,6 +187,27 @@ final class InstrumentPathTests: XCTestCase {
         }
     }
 
+    /// A curve that states its range is heard over it; the same semitones written over the synth's
+    /// own two sound the same.
+    func testASynthPlaysANotesBendOverTheRangeItStates() throws {
+        func heard(_ point: Note.PitchBend) throws -> [Float] {
+            let t = try tune([Note(pitch: 57, start: 0, length: 3_840, pitchBends: [point])])
+            let core = engine()
+            publish(t, to: core)
+            core.play()
+            return render(core, frames: 48_000)
+        }
+        func crossings(_ samples: [Float]) -> Int {
+            let part = samples[12_000..<36_000]
+            return zip(part, part.dropFirst()).filter { $0 < 0 && $1 >= 0 }.count
+        }
+        let one = try heard(.init(offset: 0, semitones: 1, range: 24))
+        assertSame(one, try heard(.init(offset: 0, value: 0xC000_0000)), "one semitone over 24 and over 2")
+        XCTAssertEqual(crossings(try heard(.init(offset: 0, semitones: 0, range: 24))), 110, accuracy: 2, "A3 over half a second")
+        XCTAssertEqual(crossings(try heard(.init(offset: 0, semitones: 12, range: 24))), 220, accuracy: 2, "an octave up")
+        XCTAssertEqual(crossings(try heard(.init(offset: 0, semitones: -12, range: 48))), 55, accuracy: 2, "an octave down")
+    }
+
     func testTheDrumsSoundExactlyLikeTheKitPlayedDirectly() throws {
         // A kick, a snare, an open hat that a closed hat chokes, and a second, harder kick.
         let t = try tune([Note(pitch: 36, velocity: 100, start: 0, length: 240),

@@ -109,8 +109,9 @@ public enum DAWprojectExport {
             trackLanes.append(XML("Lanes", [("track", masterTrack), ("id", ids.next("lanes"))], [points]))
         }
         var arrangement: [XML] = [XML("Lanes", [("timeUnit", "beats"), ("id", ids.next("lanes"))], trackLanes)]
-        if !project.markers.isEmpty {
-            arrangement.append(XML("Markers", [("id", ids.next("markers"))], project.markers.map {
+        let markers = project.allMarkers
+        if !markers.isEmpty {
+            arrangement.append(XML("Markers", [("id", ids.next("markers"))], markers.map {
                 XML("Marker", [("time", beats($0.tick)), ("name", EDLExport.clean($0.name, fallback: "Marker"))])
             }))
         }
@@ -349,9 +350,9 @@ public enum DAWprojectExport {
             self.text = nil
         }
 
-        init(_ name: String, text: String) {
+        init(_ name: String, _ attributes: [(String, String)] = [], text: String) {
             self.name = name
-            self.attributes = []
+            self.attributes = attributes
             self.children = []
             self.text = text
         }

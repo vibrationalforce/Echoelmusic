@@ -20,6 +20,25 @@ public struct SpatialObject: Codable, Equatable, Sendable {
     /// Stable ADM-OSC object number. The ADM-BWF export uses it for the audioObject ID.
     public let number: Int
     public var position: SpatialPosition
+    /// Whether an automated azimuth turns the shorter way, also behind the listener (format 9).
+    /// Nil in a song moved before that existed: its azimuth runs through the front, as it was heard.
+    public var turnsShortWay: Bool?
+
+    init(number: Int, position: SpatialPosition, turnsShortWay: Bool? = nil) {
+        self.number = number
+        self.position = position
+        self.turnsShortWay = turnsShortWay
+    }
+
+    /// Where the object is at `tick` with the lanes of its track. Arithmetic only, render-safe.
+    @inline(__always)
+    public func position(at tick: Double, azimuth: AutomationLane?, elevation: AutomationLane?,
+                         distance: AutomationLane?) -> SpatialPosition {
+        SpatialPosition(azimuth: (turnsShortWay == true ? azimuth?.turn(atPosition: tick) : azimuth?.value(atPosition: tick))
+                            ?? position.azimuth,
+                        elevation: elevation?.value(atPosition: tick) ?? position.elevation,
+                        distance: distance?.value(atPosition: tick) ?? position.distance)
+    }
 }
 
 public enum SpatialAxis: String, CaseIterable, Codable, Sendable {
@@ -63,13 +82,8 @@ extension Project {
         guard let object = track.spatialObject else {
             return .from(pan: automation(for: .pan(track.id))?.value(atPosition: position) ?? track.mixer.pan)
         }
-        var result = object.position
-        for axis in SpatialAxis.allCases {
-            if let value = automation(for: .init(.track(track.id), axis.key))?.value(atPosition: position) {
-                result[keyPath: axis.field] = value
-            }
-        }
-        return result
+        func lane(_ axis: SpatialAxis) -> AutomationLane? { automation(for: .init(.track(track.id), axis.key)) }
+        return object.position(at: position, azimuth: lane(.azimuth), elevation: lane(.elevation), distance: lane(.distance))
     }
 
     /// All three axes at the same tick in one undo group. A new lane is anchored at the
@@ -92,5 +106,18 @@ extension Project {
             commands.append(.setAutomation(address, points: points))
         }
         return commands
+    }
+}
+
+extension Project {
+    /// Whether the lane `target` turns the short way behind the listener once it holds `points`, or
+    /// as it stands. The first step of more than half a circle decides it for the whole lane: a lane
+    /// an earlier build gave such a step keeps going the way its numbers say, also for steps added now.
+    public func turnsShortWay(_ target: ParameterAddress, with points: [AutomationPoint]? = nil) -> Bool {
+        guard target.key == SpatialAxis.azimuth.key, case .track(let id) = target.owner,
+              let object = track(id)?.spatialObject else { return false }
+        guard let points else { return object.turnsShortWay == true }
+        guard AutomationLane.turnsPastHalf(points) else { return false }
+        return object.turnsShortWay == true || !AutomationLane.turnsPastHalf(automation(for: target)?.points ?? [])
     }
 }

@@ -42,6 +42,7 @@ extension Project {
         }
         try Self.validateMeter(signature: timeSignature, changes: timeSignatureChanges)
         try Self.validateMarkers(markers, nameLimit: 2 * Names.maximumLength)
+        if let problem = film?.problem { throw Self.invalid("film", problem) }
         try lighting.validate()
         try Subtitles.validate(subtitles)
         try Self.validate(master, name: "master")
@@ -176,6 +177,10 @@ extension Project {
             if let arpeggio = track.arpeggio {
                 guard track.kind == .instrument else { throw Self.invalid("arpeggio", "only an instrument track arpeggiates") }
                 if let problem = arpeggio.problem { throw Self.invalid("arpeggio", problem) }
+            }
+            if let notation = track.notation {
+                guard track.kind == .instrument else { throw Self.invalid("notation", "only an instrument track is written in the score") }
+                if let problem = notation.problem { throw Self.invalid("notation", problem) }
             }
             for send in track.sends {
                 guard track.kind != .returnTrack,

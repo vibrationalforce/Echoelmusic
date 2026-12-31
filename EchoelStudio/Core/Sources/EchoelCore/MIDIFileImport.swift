@@ -3,7 +3,8 @@ import Foundation
 /// Reads a Standard MIDI File (format 0 or 1) — the counterpart of `MIDIFile`, which writes one —
 /// and imports notes, controller changes, pitch bend, markers, tempo and meter in one undo step.
 /// Format 0 splits by channel. A format 1 track with channel-wide expression also splits when
-/// needed so one instrument never receives another channel’s bend. Programs, pressure, channel
+/// needed so one instrument never receives another channel’s bend. Where the file announces an MPE
+/// zone, the zone is one track and each note keeps its own bend. Programs, pressure, channel
 /// modes and system exclusive are skipped. Ticks are scaled to the document’s 960 per quarter.
 public enum MIDIFileImport {
     /// Larger files are refused before they are read: no song needs one.
@@ -70,6 +71,31 @@ public enum MIDIFileImport {
         public var timeSignatureChanges: [TimeSignatureChange] = []
         /// Named FF 06 events. At a shared document tick the first usable label wins.
         public var markers: [Marker] = []
+        /// What an MPE file did to single notes that a clip cannot hold.
+        public var leftOut: NoteExpression = []
+
+        public struct NoteExpression: OptionSet, Equatable, Sendable {
+            public let rawValue: Int
+            public init(rawValue: Int) { self.rawValue = rawValue }
+            public static let pressure = NoteExpression(rawValue: 1)
+            public static let slide = NoteExpression(rawValue: 2)
+            public static let pedal = NoteExpression(rawValue: 4)
+            public static let controllers = NoteExpression(rawValue: 8)
+            /// A bend of the whole zone by more than the two semitones a clip's wheel reaches.
+            public static let wideBend = NoteExpression(rawValue: 16)
+        }
+
+        public var notice: String? {
+            let single = [(NoteExpression.pressure, "pressure"), (.slide, "slide"), (.pedal, "pedal"), (.controllers, "other controllers")]
+                .filter { leftOut.contains($0.0) }.map(\.1)
+            var lines: [String] = []
+            if let last = single.last {
+                let list = single.count == 1 ? last : single.dropLast().joined(separator: ", ") + " and " + last
+                lines.append("Imported as MPE with the pitch bends of its notes. The \(list) of single notes \(single.count == 1 && last != "other controllers" ? "is" : "are") not in the clip.")
+            }
+            if leftOut.contains(.wideBend) { lines.append("A bend of all notes together reaches two semitones here and is wider in the file.") }
+            return lines.isEmpty ? nil : lines.joined(separator: " ")
+        }
     }
 
     // MARK: Reading
@@ -131,7 +157,8 @@ public enum MIDIFileImport {
                 meter.append(change)
             }
         }
-        let tracks = parsed.flatMap { track -> [ImportedTrack] in
+        let zones = try readingZones(parsed)
+        let tracks = zones.zones + zones.rest.flatMap { track -> [ImportedTrack] in
             if format == 0 || !track.controls.isEmpty { return splitByChannel(track) }
             // Keep the established format-1 grouping for note-only files.
             guard let first = track.notes.first else { return [] }
@@ -146,7 +173,8 @@ public enum MIDIFileImport {
                            .map { TempoChange(tick: $0.key, bpm: $0.value) },
                        timeSignature: signature,
                        timeSignatureChanges: changes,
-                       markers: markers.map { Marker(tick: $0.key, name: $0.value) }.sorted { $0.tick < $1.tick })
+                       markers: markers.map { Marker(tick: $0.key, name: $0.value) }.sorted { $0.tick < $1.tick },
+                       leftOut: zones.leftOut)
     }
 
     /// A note as read, with its channel, before the file's tracks become the song's.
@@ -160,6 +188,9 @@ public enum MIDIFileImport {
         var paddedEnd: Tick?
         var notes: [ChannelNote] = []
         var controls: [Int: [ControlChange]] = [:]
+        var announcements = MPEAnnouncements()
+        /// The channels that sent pressure.
+        var pressed: Set<Int> = []
         var tempos: [(Tick, Double)] = []
         var signatures: [(tick: Tick, signature: TimeSignature)] = []
     }
@@ -263,7 +294,10 @@ public enum MIDIFileImport {
                 let control = kind == 0xE0
                     ? ControlChange(kind: .pitchBend, start: tick, value: Int(data1) | (Int(data2) << 7))
                     : ControlChange(kind: .controller(number: Int(data1)), start: tick, value: Int(data2))
+                if kind == 0xB0 { track.announcements.controller(data1, data2, channel: channel, tick: tick) }
                 track.controls[channel, default: []].append(control)
+            } else if kind == 0xA0 || kind == 0xD0 {
+                track.pressed.insert(channel)
             }
         }
         // A note the file never ends stops where its track does.

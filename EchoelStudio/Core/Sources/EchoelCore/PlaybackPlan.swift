@@ -133,7 +133,8 @@ public struct PlaybackPlan: Equatable, Sendable {
             /// 14-bit, centre 8192; `pitch` is unused.
             case pitchBend(UInt16)
             /// For this sounding pitch only. Full MIDI 2.0 precision, midway at 0x80000000.
-            case notePitchBend(UInt32)
+            /// A note's own bend; `range` is the semitones of full scale, 0 the instrument's own.
+            case notePitchBend(UInt32, range: UInt8 = 0)
         }
 
         public var tick: Tick
@@ -239,8 +240,14 @@ public struct PlaybackPlan: Equatable, Sendable {
     /// note that starts inside a stretch of its take sounds, ended at the stretch's end; the rest
     /// of the take is silent.
     static func noteIntervals(of track: Track) -> [Interval] {
+        resolvingOverlaps(placedNotes(of: track).map(\.interval))
+    }
+
+    /// The same notes before overlaps of one pitch are resolved, each with the note it comes from: what
+    /// the score writes, where two fingers on one pitch are two notes.
+    static func placedNotes(of track: Track) -> [(interval: Interval, note: NoteID)] {
         let windows = takeWindows(of: track)
-        var intervals: [Interval] = []
+        var intervals: [(interval: Interval, note: NoteID)] = []
         for placement in track.placements {
             guard let clip = track.clips.first(where: { $0.id == placement.clip }) else { continue }
             let chosen = windows[placement.id.rawValue]
@@ -254,10 +261,10 @@ public struct PlaybackPlan: Equatable, Sendable {
                     interval.end = Swift.min(interval.end, window.upperBound)
                     interval.limit = Swift.min(interval.limit, window.upperBound)
                 }
-                intervals.append(interval)
+                intervals.append((interval, note.id))
             }
         }
-        return resolvingOverlaps(intervals)
+        return intervals
     }
 
     /// For each placement that is a take of a folder that plays, the stretches its comp chooses it
@@ -385,7 +392,7 @@ public struct PlaybackPlan: Equatable, Sendable {
             if let bends = interval.bends {
                 for point in bends where point.offset < interval.end - interval.start {
                     events.append(NoteEvent(tick: interval.start + point.offset, pitch: UInt8(interval.pitch),
-                                            kind: .notePitchBend(point.value)))
+                                            kind: .notePitchBend(point.value, range: UInt8(clamping: point.range ?? 0))))
                 }
             }
             events.append(NoteEvent(tick: interval.end, pitch: UInt8(interval.pitch), kind: .noteOff))
@@ -532,6 +539,15 @@ public struct Swing: Equatable, Sendable {
         let moved = within <= half ? within * offbeat / half
             : offbeat + (within - half) * (Double(pair) - offbeat) / half
         return start + moved
+    }
+
+    /// Where a note has to be written to sound on `position` — the inverse of `position(of:)`.
+    public func written(at position: Double) -> Double {
+        guard amount > 0, position.isFinite else { return position }
+        let pair = Double(Self.pairTicks), half = pair / 2
+        let start = (position / pair).rounded(.down) * pair
+        let offbeat = half + amount * half / 3, within = position - start
+        return start + (within <= offbeat ? within * half / offbeat : half + (within - offbeat) * half / (pair - offbeat))
     }
 
     /// The whole tick and the fraction an event at `tick` sounds on.

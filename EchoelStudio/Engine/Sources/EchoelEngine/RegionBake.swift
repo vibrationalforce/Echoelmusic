@@ -54,6 +54,13 @@ public enum RegionBake {
         return nil
     }
 
+    /// How `source` sits in the mix, for the new track that plays the bake: level, pan and the place
+    /// in the room. A moving place is automation, which `placementIssue` refuses.
+    public static func placement(of source: Track, on baked: TrackID) -> [Command] {
+        [.setVolume(.track(baked), db: source.mixer.volumeDB), .setPan(.track(baked), pan: source.mixer.pan)]
+            + (source.spatialObject.map { [.setSpatialPosition(track: baked, position: $0.position)] } ?? [])
+    }
+
     /// The song cut down to the one region on its own track, as the bake renders it. Nil when the
     /// track or the region does not exist or the track is not an audio track.
     public static func project(_ song: Project, track id: TrackID, region regionID: RegionID) -> Project? {

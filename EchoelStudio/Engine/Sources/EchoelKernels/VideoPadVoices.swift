@@ -150,6 +150,7 @@ final class VideoPadVoices {
             guard strikes[key]?.owner == owner else { continue }
             switch value {
             case .pitchBend(let bend): strikes[key]?.noteBend = Float(Int64(bend) - 0x8000_0000) * (48 / 2_147_483_648)
+            case .bend(let semitones): strikes[key]?.noteBend = Swift.min(Swift.max(semitones, -96), 96)
             case .pressure(let pressure): strikes[key]?.polyPressure = Float(pressure) / Float(UInt32.max)
             case .brightness(let slide): strikes[key]?.brightness = Float(Int64(slide) - 0x8000_0000) / 2_147_483_648
             case .reset:

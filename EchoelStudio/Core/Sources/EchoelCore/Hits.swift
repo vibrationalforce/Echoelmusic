@@ -66,7 +66,7 @@ public enum Hits {
     /// snaps to.
     public static func ticks(in project: Project, files: [MediaID: FileHits]) -> [Tick] {
         var ticks = Set<Tick>()
-        for track in project.tracks where track.kind == .video {
+        for track in project.tracks where track.kind == .video && !track.mixer.isMuted {
             for region in track.regions {
                 guard let found = files[region.media] else { continue }
                 for hit in hits(of: region, in: project, file: found) { ticks.insert(hit.tick) }

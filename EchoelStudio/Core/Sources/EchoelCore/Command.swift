@@ -19,6 +19,9 @@ public enum Command: Codable, Equatable, Sendable {
     case setConcertPitch(hertz: Double)
     case setSwing(Double)
 
+    /// The picture the song is written to — rate, start timecode and the points locked to it — or nil for none.
+    case setFilm(Film?)
+
     // Markers (PRO-W1): named positions on the timeline, one per tick.
     case addMarker(at: Tick, name: String)
     case renameMarker(at: Tick, name: String)
@@ -101,6 +104,8 @@ public enum Command: Codable, Equatable, Sendable {
     case setMonitor(TrackID, MonitorMode)
     /// An instrument track's arpeggiator: its settings (switched on or off), or nil to remove it.
     case setArpeggio(TrackID, Arpeggio?)
+    /// How an instrument track is written in the score: transposition and clefs, or nil for the usual ones.
+    case setNotation(TrackID, PartNotation?)
 
     // MIDI
     /// Makes `control` move `target`, replacing whatever it moved before.
@@ -543,6 +548,10 @@ extension Command {
                 list.removeAll { $0.id == id }
             }
 
+        case .setFilm(let film):
+            if let problem = film?.problem { throw CommandError.invalidValue(parameter: "film", reason: problem) }
+            project.film = film
+
         case let .addMarker(tick, name):
             try Self.validateMarkerTick(tick)
             guard project.marker(at: tick) == nil else {
@@ -943,7 +952,8 @@ extension Command {
                 guard position.isValid, let number = project.spatialNumbers[id], (1...0xeffe).contains(number) else {
                     throw CommandError.invalidValue(parameter: "position", reason: "outside the ADM polar coordinate range")
                 }
-                project.tracks[index].spatialObject = SpatialObject(number: number, position: position)
+                project.tracks[index].spatialObject = SpatialObject(number: number, position: position,
+                                                                    turnsShortWay: track.spatialObject?.turnsShortWay)
             } else {
                 project.tracks[index].spatialObject = nil
                 project.automation.removeAll { $0.target.owner == .track(id) && SpatialAxis(key: $0.target.key) != nil }
@@ -1030,6 +1040,14 @@ extension Command {
             if let problem = arpeggio?.problem { throw CommandError.invalidValue(parameter: "arpeggio", reason: problem) }
             project.tracks[t].arpeggio = arpeggio
 
+        case let .setNotation(id, notation):
+            let t = try project.requireTrack(id)
+            guard project.tracks[t].kind == .instrument else {
+                throw CommandError.invalidValue(parameter: "track", reason: "only an instrument track is written in the score")
+            }
+            if let problem = notation?.problem { throw CommandError.invalidValue(parameter: "notation", reason: problem) }
+            project.tracks[t].notation = notation
+
         case let .mapMIDI(control, target):
             guard control.isValid else {
                 throw CommandError.invalidValue(parameter: "control", reason: "channel 0…15, controller 0…127")
@@ -1048,6 +1066,11 @@ extension Command {
                                                 reason: "names no parameter that can be automated (the tempo has its own track)")
             }
             try AutomationLane.validate(points, range: descriptor.range)
+            if target.key == SpatialAxis.azimuth.key, case .track(let id) = target.owner,
+               let track = project.tracks.firstIndex(where: { $0.id == id }), project.tracks[track].spatialObject != nil {
+                let turns = project.turnsShortWay(target, with: points)
+                project.tracks[track].spatialObject?.turnsShortWay = turns ? true : nil
+            }
             if let index = project.automation.firstIndex(where: { $0.target == target }) {
                 if points.isEmpty {
                     project.automation.remove(at: index)
@@ -1702,6 +1725,7 @@ extension Command {
             guard !points.isEmpty, points.allSatisfy({ point in
                 defer { last = point.offset }
                 return point.offset > last && point.offset < note.length
+                    && point.range.map(Note.PitchBend.rangeLimits.contains) != false
             }) else {
                 throw CommandError.invalidValue(parameter: "pitchBends", reason: "offsets must increase within the note")
             }

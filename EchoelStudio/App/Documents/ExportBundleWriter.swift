@@ -18,7 +18,8 @@ enum ExportBundleWriter {
     private static let chunk = 1 << 20
 
     /// Writes `parts` in order into a new archive at `url`, replacing one that is there. Throws
-    /// `ZipArchive.Failure.tooLarge` before writing past 4 GiB, and removes the half-written file.
+    /// `ZipArchive.Failure.tooLarge` before writing past 4 GiB, and removes the half-written file,
+    /// also when its task is cancelled.
     static func write(_ parts: [Part], to url: URL) throws {
         let files = FileManager.default
         if files.fileExists(atPath: url.path) { try files.removeItem(at: url) }
@@ -40,6 +41,7 @@ enum ExportBundleWriter {
                     defer { try? input.close() }
                     var copied = 0
                     while let piece = try input.read(upToCount: chunk), !piece.isEmpty {
+                        try Task.checkCancellation()
                         try out.write(contentsOf: piece)
                         copied += piece.count
                     }
@@ -61,6 +63,7 @@ enum ExportBundleWriter {
         var crc = ZipArchive.CRC32()
         var size = 0
         while let piece = try input.read(upToCount: chunk), !piece.isEmpty {
+            try Task.checkCancellation()
             crc.update(piece)
             size += piece.count
             guard UInt64(size) <= ZipArchive.maximumSize else { throw ZipArchive.Failure.tooLarge }

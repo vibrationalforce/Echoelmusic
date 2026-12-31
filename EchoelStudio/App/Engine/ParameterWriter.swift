@@ -137,7 +137,8 @@ final class ParameterWriter {
         let lane = project.automation(for: address) ?? AutomationLane(target: address, points: [])
         // A typed value, reset or VoiceOver step never sweeps points between separate touches.
         let points = lane.pointsRecording(clamped, at: now, after: continuous ? written[address] : nil,
-                                          initialValue: current, stepped: descriptor.taper == .stepped)
+                                          initialValue: current, stepped: descriptor.taper == .stepped,
+                                          turning: project.turnsShortWay(address))
         let key = group ?? "automation.\(address)"
         do {
             try store.perform(.setAutomation(address, points: points), coalescingKey: continuous ? key : nil)

@@ -44,7 +44,7 @@ extension Command {
         case addInsert, removeInsert, moveInsert, setInsertBypass, setInsertState, setInsertKeyInput
         case addMasterInsert, removeMasterInsert, moveMasterInsert, setMasterInsertBypass, setMasterInsertState
         case addMedia, removeMedia
-        case setVolume, setPan, setSpatialPosition, setMute, setSolo, setSend, setOutput, setInput, setMonitor, setArpeggio
+        case setVolume, setPan, setSpatialPosition, setMute, setSolo, setSend, setOutput, setInput, setMonitor, setArpeggio, setNotation
         case mapMIDI, unmapMIDI, setAutomation
         case setModRoute, removeModRoute
         case createClip, createAudioClip, deleteClip, renameClip, setClipLength, setClipAudio
@@ -59,6 +59,7 @@ extension Command {
         case bakeRegion, revertRegionBake
         case addScene, removeScene, renameScene, setSlot
         case setInstrumentWavetable
+        case setFilm
         case addMarker, renameMarker, moveMarker, removeMarker
         case setInstrumentSound
         case foldTake, compTake, removeTakeGroup
@@ -121,6 +122,7 @@ extension Command {
         case .setInput: .setInput
         case .setMonitor: .setMonitor
         case .setArpeggio: .setArpeggio
+        case .setNotation: .setNotation
         case .mapMIDI: .mapMIDI
         case .unmapMIDI: .unmapMIDI
         case .setAutomation: .setAutomation
@@ -166,6 +168,7 @@ extension Command {
         case .removeScene: .removeScene
         case .renameScene: .renameScene
         case .setSlot: .setSlot
+        case .setFilm: .setFilm
         case .addMarker: .addMarker
         case .renameMarker: .renameMarker
         case .moveMarker: .moveMarker
@@ -437,6 +440,12 @@ public enum CommandCatalog {
                                             P("gate", .number, "Share of each step a note sounds, 0.05…1.", optional: true),
                                             P("latch", .boolean, "Keys stay held until the next chord.", optional: true),
                                             P("seed", .integer, "The random order's seed.", optional: true)])
+        case .setNotation:
+            return CommandSpec(name: "track.notation", title: "Part Notation",
+                               summary: "Sets how an instrument track is written in the score. It changes the page and the MusicXML file, never the sound.",
+                               parameters: [P("track", .trackID, "The instrument track."),
+                                            P("transposition", .integer, "Semitones from the written to the sounding note, −36…36: −2 for a B♭ clarinet. Omit both settings to remove them.", optional: true),
+                                            P("staves", .string, "automatic, treble, bass, alto, tenor or grand.", optional: true)])
         case .mapMIDI:
             return CommandSpec(name: "midi.map", title: "Learn MIDI",
                                summary: "Makes a controller knob or fader move a parameter across its whole range.",
@@ -683,6 +692,13 @@ public enum CommandCatalog {
                                summary: "Sets a built-in instrument's whole sound at once: its preset name and every stored parameter value, as an A/B comparison takes it back.",
                                parameters: [P("track", .trackID, "The instrument track."), P("preset", .string, "The preset name."),
                                             P("values", .string, "Every stored value by parameter key.")])
+        case .setFilm:
+            return CommandSpec(name: "film.set", title: "Film Timing",
+                               summary: "Sets the picture the song is written to: how it counts frames, the timecode at the song's start, and cue and hit points that keep their frame when the tempo changes. Omit every setting to remove it.",
+                               parameters: [P("rate", .string, "Frames a second as a fraction: 25/1, 24000/1001, 30000/1001.", optional: true),
+                                            P("dropFrame", .boolean, "Counts SMPTE drop-frame; 29.97 and 59.94 only.", optional: true),
+                                            P("start", .integer, "The timecode frame at the song's first tick.", optional: true),
+                                            P("points", .string, "Every point: frame after the song's start, name, and hit true or false.", optional: true)])
         case .addMarker:
             return CommandSpec(name: "marker.add", title: "Add Marker",
                                summary: "Puts a named marker on the timeline. One marker per position; exported as MIDI markers and WAV cue points.",

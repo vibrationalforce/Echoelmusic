@@ -179,7 +179,8 @@ struct AutomationRow: View {
     private func addPointAtPlayhead(_ descriptor: ParameterDescriptor?) {
         guard let descriptor else { return }
         let tick = snap.nearest(engine.playheadTick(in: store.project), meter: store.project.meterMap)
-        let points = lane.pointsAdding(at: tick, fallback: descriptor.defaultValue, stepped: descriptor.taper == .stepped)
+        let points = lane.pointsAdding(at: tick, fallback: descriptor.defaultValue, stepped: descriptor.taper == .stepped,
+                                       turning: store.project.turnsShortWay(lane.target))
         if points != lane.points { try? store.perform(.setAutomation(lane.target, points: points)) }
     }
 
@@ -200,7 +201,7 @@ struct AutomationRow: View {
         let preview = contacts.blocksEdits ? nil : touch.map { proposed($0, height: size.height, descriptor) }
         let shown = preview?.points ?? lane.points
         let points = shown.map { CGPoint(x: x(of: $0.tick), y: y(of: $0.value, descriptor, size.height)) }
-        let holds = descriptor.taper == .stepped
+        let holds = descriptor.taper == .stepped, turning = store.project.turnsShortWay(lane.target, with: shown)
         var line = Path()
         line.move(to: CGPoint(x: 0, y: points[0].y))
         line.addLine(to: points[0])
@@ -214,11 +215,15 @@ struct AutomationRow: View {
             let a = shown[index], b = shown[index + 1]
             // Enough steps that a bend reads as a curve at any zoom.
             let steps = Swift.max(2, Swift.min(48, Int((points[index + 1].x - points[index].x) / 3)))
+            var before = a.value
             for step in 1...steps {
                 let t = Double(step) / Double(steps)
-                let value = a.value + (b.value - a.value) * AutomationPoint.shape(t, curve: a.curve)
-                line.addLine(to: CGPoint(x: points[index].x + (points[index + 1].x - points[index].x) * CGFloat(t),
-                                         y: y(of: value, descriptor, size.height)))
+                let value = AutomationLane.value(from: a, to: b, at: t, turning: turning)
+                let end = CGPoint(x: points[index].x + (points[index + 1].x - points[index].x) * CGFloat(t),
+                                  y: y(of: value, descriptor, size.height))
+                // Behind the listener the row goes on from its other edge.
+                if turning, abs(value - before) > 180 { line.move(to: end) } else { line.addLine(to: end) }
+                before = value
             }
         }
         line.addLine(to: CGPoint(x: size.width, y: points[points.count - 1].y))
@@ -250,7 +255,7 @@ struct AutomationRow: View {
     /// The middle of the segment after point `index`, on its curve.
     private func bendHandle(_ index: Int, _ descriptor: ParameterDescriptor, _ height: CGFloat, in points: [AutomationPoint]) -> CGPoint {
         let a = points[index], b = points[index + 1]
-        let value = a.value + (b.value - a.value) * AutomationPoint.shape(0.5, curve: a.curve)
+        let value = AutomationLane.value(from: a, to: b, at: 0.5, turning: store.project.turnsShortWay(lane.target, with: points))
         return CGPoint(x: (x(of: a.tick) + x(of: b.tick)) / 2, y: y(of: value, descriptor, height))
     }
 
@@ -341,7 +346,8 @@ struct AutomationRow: View {
             return (.point(index), points)
         }
         if let index = nearestBend(to: drag.startLocation, height: height, descriptor) {
-            let rising = points[index + 1].value >= points[index].value
+            let way = points[index + 1].value - points[index].value
+            let rising = store.project.turnsShortWay(lane.target) && abs(way) > 180 ? way < 0 : way >= 0
             let amount = Double(drag.translation.height / max(height, 1)) * 2 * (rising ? 1 : -1)
             points[index].curve = min(max(points[index].curve + amount, AutomationPoint.curveRange.lowerBound),
                                       AutomationPoint.curveRange.upperBound)

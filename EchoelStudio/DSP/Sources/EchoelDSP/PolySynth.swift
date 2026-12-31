@@ -72,6 +72,8 @@ public struct SynthPatch: Equatable, Codable, Sendable {
 /// Expression for one addressed native MIDI 2.0 strike. A detached strike keeps its sound.
 public enum SynthNoteExpression: Equatable, Sendable {
     case pitchBend(UInt32)
+    /// A bend in semitones, for a sender that states its own range.
+    case bend(semitones: Float)
     case pressure(UInt32)
     case brightness(UInt32)
     case reset
@@ -101,6 +103,8 @@ public struct SynthVoice: Sendable {
     fileprivate var noteOwner: UInt64 = 0
     private var noteBend: Float = 1
     fileprivate var noteBendTarget: Float = 1
+    /// Nothing has sounded since the strike: a bend that comes now is where the note starts.
+    private var startsAtBend = false
     fileprivate var notePressureGain: Float = 1
     fileprivate var noteBrightnessOctaves: Float = 0
     private let noteBendPole: Float
@@ -264,6 +268,7 @@ public struct SynthVoice: Sendable {
         noteOwner = owner
         noteBend = 1
         noteBendTarget = 1
+        startsAtBend = true
         notePressureGain = 1
         noteBrightnessOctaves = 0
     }
@@ -344,6 +349,10 @@ public struct SynthVoice: Sendable {
                     isGliding = false
                 }
                 increment = exp2f(glideOctaves)
+            }
+            if startsAtBend {
+                noteBend = noteBendTarget
+                startsAtBend = false
             }
             if noteBend != noteBendTarget {
                 let next = noteBendTarget + (noteBend - noteBendTarget) * noteBendPole
@@ -549,6 +558,9 @@ public struct PolySynth: Sendable {
             case .pitchBend(let value):
                 let centered = Float(Int64(value) - 0x8000_0000) / 2_147_483_648
                 voices[i].noteBendTarget = exp2f(centered * Self.bendRange / 12)
+            case .bend(let semitones):
+                guard semitones.isFinite else { return }
+                voices[i].noteBendTarget = exp2f(Swift.min(Swift.max(semitones, -96), 96) / 12)
             case .pressure(let value):
                 voices[i].notePressureGain = 1 + 0.41253754 * (Float(value) / Float(UInt32.max))
             case .brightness(let value):

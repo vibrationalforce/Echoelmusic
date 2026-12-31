@@ -235,11 +235,60 @@ final class SnappingTests: XCTestCase {
     // MARK: The note editor off the grid
 
     func testWithTheMagnetOffATapWritesASixteenthWhereTheFingerIs() throws {
-        let command = try XCTUnwrap(NoteEditing.tap(in: clip([]), pitch: 60, tick: 333, grid: 0))
+        let command = try XCTUnwrap(NoteEditing.tap(in: clip([]), pitch: 60, tick: 333, grid: NoteGrid(.off, meter: common)))
         guard case let .addNotes(_, notes) = command else { return XCTFail("\(command)") }
         XCTAssertEqual(notes.map(\.start), [333])
         XCTAssertEqual(notes.map(\.length), [NoteEditing.freeNoteLength])
-        XCTAssertEqual(NoteEditing.moved(notes[0], byTicks: 7, semitones: 0, grid: 0, in: clip([])).start, 340)
+        XCTAssertEqual(NoteEditing.moved(notes[0], byTicks: 7, semitones: 0, grid: NoteGrid(.off, meter: common), in: clip([])).start, 340)
+    }
+
+    // MARK: The note editor's lines count from the bar line (ED-1)
+
+    /// 4/4 for two bars, then 3/4, a clip over the whole of it, the magnet on Bar.
+    func testABarWrittenAfterAMeterChangeIsTheBarDrawnThere() throws {
+        let meter = MeterMap(signature: .common, changes: [TimeSignatureChange(tick: 7_680, signature: TimeSignature(3, 4))])
+        let bars = NoteGrid(.bar, meter: meter)
+        let long = Clip(name: "Long", length: 19_200)
+        guard case let .addNotes(_, notes)? = NoteEditing.tap(in: long, pitch: 60, tick: 10_700, grid: bars) else { return XCTFail("a note") }
+        XCTAssertEqual(notes.map(\.start), [10_560])
+        XCTAssertEqual(notes.map(\.length), [2_880])
+        XCTAssertEqual(bars.lines(upTo: long.length, spacing: 0), [0, 3_840, 7_680, 10_560, 13_440, 16_320, 19_200])
+        XCTAssertEqual(NoteEditing.moved(notes[0], byTicks: 2_000, semitones: 0, grid: bars, in: long).start, 13_440)
+        XCTAssertEqual(NoteEditing.resized(notes[0], bySteps: 1, grid: bars, in: long)?.length, 5_760)
+    }
+
+    func testANoteGetsShorterByOneBeatAfterAChangeToLongerBeats() {
+        let meter = MeterMap(signature: TimeSignature(6, 8), changes: [TimeSignatureChange(tick: 2_880, signature: .common)])
+        let grid = NoteGrid(.beat, meter: meter), clip = Clip(name: "Line", length: 11_520)
+        let half = Note(pitch: 60, start: 2_880, length: 1_920)
+        XCTAssertEqual(NoteEditing.resized(half, bySteps: -1, grid: grid, in: clip)?.length, 960)
+        XCTAssertNil(NoteEditing.resized(Note(pitch: 60, start: 2_880, length: 960), bySteps: -1, grid: grid, in: clip))
+        let five = MeterMap(signature: TimeSignature(2, 4), changes: [TimeSignatureChange(tick: 1_920, signature: TimeSignature(5, 4))])
+        let bar = Note(pitch: 60, start: 1_920, length: 4_800)
+        XCTAssertEqual(NoteEditing.resized(bar, bySteps: 1, grid: NoteGrid(.bar, meter: five), in: clip)?.length, 9_600)
+        XCTAssertNil(NoteEditing.resized(bar, bySteps: 0, grid: grid, in: clip))
+    }
+
+    func testATripletGridStartsAgainAtEveryBarOfThree() throws {
+        let grid = NoteGrid(.quarterTriplet, meter: MeterMap(signature: TimeSignature(3, 4)))
+        let two = Clip(name: "Two", length: 5_760)
+        XCTAssertEqual(grid.lines(upTo: 5_760, spacing: 0), [0, 640, 1_280, 1_920, 2_560, 2_880, 3_520, 4_160, 4_800, 5_440, 5_760])
+        guard case let .addNotes(_, notes)? = NoteEditing.tap(in: two, pitch: 60, tick: 2_900, grid: grid) else { return XCTFail("a note") }
+        XCTAssertEqual(notes.map(\.start), [2_880])
+        // The bar's last step is what is left of the bar, and the next note starts the next bar.
+        guard case let .addNotes(_, last)? = NoteEditing.tap(in: two, pitch: 60, tick: 2_600, grid: grid) else { return XCTFail("a note") }
+        XCTAssertEqual(last.map(\.length), [320])
+        var holding = two
+        holding.notes = last
+        guard case let .addNotes(_, next)? = NoteEditing.addAfterLast(in: holding, grid: grid) else { return XCTFail("a note") }
+        XCTAssertEqual(next.map(\.start), [2_880])
+    }
+
+    func testThinnedLinesKeepEveryBarLine() {
+        let grid = NoteGrid(.thirtySecond, meter: MeterMap(signature: TimeSignature(7, 8)))
+        let lines = grid.lines(upTo: 6_720, spacing: 900)
+        XCTAssertEqual(lines, [0, 960, 1_920, 2_880, 3_360, 4_320, 5_280, 6_240, 6_720])
+        XCTAssertEqual(NoteGrid(.off, meter: common).lines(upTo: 480, spacing: 0), [0, 240, 480])
     }
 
     func testSpeechNeverCountsInTicks() {

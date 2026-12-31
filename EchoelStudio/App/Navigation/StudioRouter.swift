@@ -45,6 +45,10 @@ enum StudioSheet: Identifiable, Hashable {
     case tempoCalculator
     /// The style library: what a genre is usually made of, and "Use Style" for the parts ticked (S8).
     case styles
+    /// The song as written music: full score or one part, as PDF and MusicXML too.
+    case score
+    /// The picture the song is written to: frame rate, start timecode, cue and hit points.
+    case film
     /// Which key the song's notes fit best, as a proposal (TH-9).
     case keyFinder
     /// A chord sketch for the song's key, proposed and added only on the musician's word (TH-7).

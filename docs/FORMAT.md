@@ -21,8 +21,8 @@ that would be larger fails, and the song on disk stays as it was.
 
 ## Versioning
 
-- `formatVersion` (integer) is required. This document describes **5–8**. The current reader opens formats 1 through 8.
-  Format 8 preserves hidden MIDI beyond a clip playback end; format 7 preserves pitch curves on individual notes. A song with authored spatial objects otherwise uses format 6. Other songs use format 5.
+- `formatVersion` (integer) is required. This document describes **5–9**. The current reader opens formats 1 through 9.
+  Format 9 preserves the range a pitch curve states for itself and the turn of a moving object; format 8 preserves hidden MIDI beyond a clip playback end; format 7 preserves pitch curves on individual notes. A song with authored spatial objects otherwise uses format 6. Other songs use format 5.
 - A file with a **newer** number is refused rather than opened with parts missing; a number below
   1 is refused as damaged.
 - Saving selects the version required by the song. Undo or removal restores the lowest version that can preserve the remaining song.
@@ -76,6 +76,7 @@ that would be larger fails, and the song on disk stays as it was.
 | `timeSignature` | `{numerator, denominator}` | required; denominator a power of two ≤ 32 |
 | `timeSignatureChanges` | `[{tick, numerator, denominator}]` | optional; ticks rising, after 0, each on a bar line (below) |
 | `markers` | `[{tick, name}]` | optional; ticks rising from 0, each once, at most 1 000 (below) |
+| `film` | film | optional, added inside format 5 (2026-12-31); the picture the song is written to (below) |
 | `lighting` | light show | optional; fixtures, cues and where cues start (below) |
 | `subtitles` | `[{id, start, end, text}]` | optional; timed text on the timeline, starts rising, never overlapping, at most 10 000 (below) |
 | `context` | musical context | optional; absent = C, chromatic, 12 equal at 440 Hz, straight |
@@ -141,7 +142,11 @@ absent = `sixteenth`), `order` (`up` `down` `upDown` `downUp` `asPlayed` `random
 `octaves` 1 … 4, `gate` 0.05 … 1 (the share of a step a note sounds, 1 legato), `latch` (bool),
 `seed` 0 … 4294967295 (the random order's sequence); a rate or order a reader does not know is kept
 by name and plays as `sixteenth` or `up`. It re-times the notes the track plays and never writes
-one), `takeGroups` (take folders, below). What a track holds follows
+one), `notation` (added inside format 5, 2026-12-30: how an instrument track is written in the score,
+absent = at concert pitch with the clefs its range needs: `transposition` −36 … 36 semitones from the
+written to the sounding note, absent = 0, `staves` (`automatic` `treble` `bass` `alto` `tenor` `grand`;
+another name is kept and written as `automatic`); it changes no sound, and an earlier format-5 build
+ignores it), `takeGroups` (take folders, below). What a track holds follows
 its kind: an instrument track has MIDI clips and no regions; an audio track has audio clips (in
 session slots only) and regions of audio files; a return track has effects only — no clips,
 placements, slots or regions; a video track has regions of video files only — no clips,
@@ -198,7 +203,10 @@ and normalized `distance` in 0…1). The number stays with the track UUID across
 The three optional automation lanes use the existing track address and point format with
 keys `object.azimuth`, `object.elevation` and `object.distance`. ADM-OSC and the exported
 ADM BWF use the same authored coordinates. An ADM BWF object ID uses the hexadecimal value
-0x1001 plus the assigned number. Absent an authored position, the stereo pan supplies the
+0x1001 plus the assigned number. With the optional `turnsShortWay` (format 9), the azimuth between two
+points turns the shorter way, also over ±180 degrees behind the listener; without it the numbers are
+followed through 0. The flag covers the whole lane: a lane that already holds a step of more than half a
+circle without it keeps following its numbers, also in steps added later. Absent an authored position, the stereo pan supplies the
 azimuth with zero elevation and unit distance as in earlier songs. Songs with an authored object require at least format 6, so earlier native readers
 refuse them before editing. Removing the last object, including through Undo, restores format 5.
 
@@ -355,9 +363,15 @@ shared file contains the performance and never includes a device identifier.
 `pitchBends` array. Each point has an `offset` in whole ticks from the note attack and a `value`
 between 0 and 4,294,967,295 inclusive. The neutral value is 2,147,483,648. Offsets increase strictly,
 starting at zero or later and ending before the note length. A value holds until the next point or
-the end of the note. The built-in synth uses its existing ±2-semitone range. A single-channel MIDI 1
+the end of the note. The built-in synth reads such a curve over ±2 semitones, video pads over ±48. A single-channel MIDI 1
 file carries the notes and channel wheel. A native MIDI 2.0 performance can preserve its original
 addressed messages separately.
+
+**A pitch curve with its own range (format 9).** A point may also carry `range`, a whole number of
+semitones from 1 to 96 that full scale stands for. An instrument that bends single notes then plays
+`(value - 2,147,483,648) / 2,147,483,648 × range` semitones, whatever its own range is. A point
+without `range` keeps the reading above. An older build would play the curve too narrow, so it
+refuses the song.
 
 **Retained MIDI beyond the playback end (format 8).** A MIDI clip may carry an optional
 `retainedTail` object `{sourceLength, notes, controls}`. The visible `length` remains the
@@ -388,6 +402,15 @@ writes the key only when the song has a marker, so a song without one is stored 
 and an earlier format-4 build opens a song with markers and shows none. A MIDI export writes each
 as a Marker event (FF 06) in the first track; a WAV or stem export as a cue point (`cue ` chunk)
 with its name as a label (`LIST`/`adtl`/`labl`), at its frame from the song's start.
+
+**Film:** `{rate, dropFrame, start, points}` — the picture the song is written to; Echoel writes
+the key only when the song has one, and an earlier format-5 build opens the song without it and
+drops the key when it saves. `rate` is `{numerator, denominator}` in frames a second (`30000/1001`
+for 29.97), 1 to 240 rounded. `dropFrame` (absent = false) counts SMPTE 12M drop-frame, only at
+30000/1001 and 60000/1001. `start` is the timecode frame at tick 0, counted from 00:00:00:00.
+`points` — at most 1 000 `{frame, name, hit}`, frames rising from 0 after the song's start, each
+once, the name never empty; `hit` absent = false, a cue. A point keeps its **frame** when the tempo
+changes, a marker its tick. The exports that write markers write each point on the tick nearest its frame.
 
 **Light show:** `{fixtures, cues, placements}` — added inside format 4 (CUES, 2026-11-05); Echoel
 writes the key only when the song has a fixture or a cue, so a song without one is stored exactly
