@@ -759,7 +759,7 @@ final class DocumentController {
         }
     }
 
-    /// A take's file is newer than the written song, and `TakeRecovery` goes by that date. An Undo
+    /// A take's or a bake's file is newer than the written song, and `TakeRecovery` goes by that date. An Undo
     /// before the next save leads back to what is written, so the next save writes all the same:
     /// otherwise the take that was let go would come back at the next opening.
     private func takeIsNewerThanTheSong() { savedProject = nil }
@@ -3265,6 +3265,7 @@ final class DocumentController {
         ]
         do {
             try store.perform(commands, title: "Bake Effects")
+            takeIsNewerThanTheSong()
             lastError = nil
         } catch {
             log.error("bake rejected — \(String(describing: error), privacy: .public)")
@@ -3332,6 +3333,7 @@ final class DocumentController {
                              frameCount: baked.count, sampleRate: rate)
         do {
             try store.perform(.bakeRegion(track: trackID, regionID, media: file, bake: bake))
+            takeIsNewerThanTheSong()
             lastError = nil
         } catch {
             log.error("pitch and texture bake rejected — \(String(describing: error), privacy: .public)")
