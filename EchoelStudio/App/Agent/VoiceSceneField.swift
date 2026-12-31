@@ -85,7 +85,9 @@ struct VoiceSceneField: View {
     }
 }
 
-private struct VoiceFieldScope: View {
+struct VoiceFieldScope: View {
+    let microphone: VoiceSession?
+    init(microphone: VoiceSession? = nil) { self.microphone = microphone }
     @Environment(ProjectStore.self) private var store
     @Environment(AudioEngine.self) private var engine
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -93,7 +95,9 @@ private struct VoiceFieldScope: View {
 
     var body: some View {
         ForegroundTimeline(.animation(minimumInterval: reduceMotion ? 0.5 : 1.0 / 20)) { date in
-            let frame = FieldFrame.current(store: store, engine: engine)
+            let original = FieldFrame.current(store: store, engine: engine)
+            let frame = microphone?.localField(original) ?? original
+            let input = microphone == nil ? "" : "voice \(Int((frame.level * 100).rounded())) percent, "
             let shown = motion.next(frame, date: date, still: reduceMotion)
             let moving = !reduceMotion
             let breath = frame.breath != nil
@@ -113,13 +117,17 @@ private struct VoiceFieldScope: View {
                     context.stroke(ring(0.69 + 0.27 * spread), with: .color(Theme.Color.accent.opacity(0.54)), lineWidth: 2)
                 }
                 if shown.hasPulse {
-                    context.fill(ring(0.14), with: .color(Theme.Color.accent.opacity(0.3 + 0.36 * shown.centreLight)))
+                    let light = moving ? shown.centreLight : 0.5
+                    context.fill(ring(0.14), with: .color(Theme.Color.accent.opacity(0.3 + 0.36 * light)))
                 }
             }
             .background(Theme.Color.background)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Field signals")
-            .accessibilityValue(FieldCanvasView.spoken(frame) + (breath ? ", breath available" : ", no breath estimate"))
+            .accessibilityLabel(microphone == nil ? "Field signals" : "Voice and body signals")
+            .accessibilityValue(input + FieldCanvasView.spoken(frame)
+                                + (frame.pulse == nil ? ", no pulse" : "")
+                                + (breath ? ", breath available" : ", no breath estimate"))
+            .privacySensitive()
         }
     }
 

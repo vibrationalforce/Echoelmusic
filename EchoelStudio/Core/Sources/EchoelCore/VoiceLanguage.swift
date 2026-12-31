@@ -86,6 +86,10 @@ extension VoiceCue {
         return cue
     }
 
+    static let spokenNumbers = ["one":1, "ein":1, "eins":1, "einen":1, "two":2, "zwei":2, "three":3, "drei":3, "four":4, "vier":4,
+                                "five":5, "fünf":5, "six":6, "sechs":6, "seven":7, "sieben":7,
+                                "eight":8, "acht":8, "sixteen":16, "sechzehn":16, "thirty-two":32, "zweiunddreißig":32]
+
     /// A compact German/English vocabulary works even when the optional language model is unavailable.
     /// No auto-execution. Preview names every interpreted action before Apply.
     public static func parse(_ request: String, hasHum: Bool) throws -> VoiceCue {
@@ -103,10 +107,8 @@ extension VoiceCue {
         guard !clean.contains("/"), !has("no", "not", "don't", "stop", "without", "off", "remove", "delete", "undo", "mute",
                    "kein", "keine", "keinen", "nicht", "aus", "ohne", "lösche", "entferne", "rückgängig",
                    "leiser", "lauter", "stumm", "pan", "volume", "faster", "slower") else { throw invalid }
-        let numbers = ["one":1, "ein":1, "einen":1, "two":2, "zwei":2, "three":3, "drei":3, "four":4, "vier":4,
-                       "eight":8, "acht":8, "sixteen":16, "sechzehn":16, "thirty-two":32, "zweiunddreißig":32]
         func word(_ i: Int) -> String { words.indices.contains(i) ? words[i] : "" }
-        func integer(_ i: Int) -> Int? { Int(word(i)) ?? numbers[word(i)] }
+        func integer(_ i: Int) -> Int? { Int(word(i)) ?? spokenNumbers[word(i)] }
         var cue = VoiceCue()
         let techno = has("techno", "deep-techno", "technogroove")
         let disco = has("disco", "disco-y", "discoartig")

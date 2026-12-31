@@ -19,6 +19,9 @@ struct VoiceStudioView: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var session = VoiceSession()
+    @State private var requireAddress = false
+    @State private var filterVoice = false
+    @State private var foreground = false
     @State private var language = Locale.current.language.languageCode?.identifier == "de" ? "de-DE" : "en-US"
     @State private var track: TrackID?
     @State private var bar = 1
@@ -26,7 +29,7 @@ struct VoiceStudioView: View {
     @State private var grid = false
     @State private var bass = false
     @State private var showField = false
-    @State private var preview: CreativeSongTool.Preview?
+    @State private var preview: VoiceReview?
     @State private var proposal: VoiceCue.Proposal?
     @State private var reel: ReelRequest?
     @State private var destructive = false
@@ -58,6 +61,7 @@ struct VoiceStudioView: View {
     var body: some View {
         Form {
             input
+            voiceOptions
             if !session.tones.isEmpty { melody }
             if !session.busy { planningControls }
             if let message = session.message { Text(message).font(.callout) }
@@ -70,6 +74,7 @@ struct VoiceStudioView: View {
         .navigationDestination(item: $reel) { ReelStudioView(initial: $0) }
         .scrollDismissesKeyboard(.interactively)
         .onAppear {
+            foreground = phase == .active
             let first = store.project.tracks.first { $0.kind == .instrument && $0.instrument.device == .synth }
             track = engine.liveTrack.flatMap { store.project.track($0) }.flatMap { $0.kind == .instrument ? $0.id : nil } ?? first?.id
             let tick = max(0, engine.playheadTick(in: store.project))
@@ -82,15 +87,6 @@ struct VoiceStudioView: View {
                 invalidate()
             }
         }
-        .onChange(of: session.spokenRevision) {
-            // Spoken film cues only offer the review button. Keep them out
-            // of both the model and the song command path.
-            if ReelRequest.parse(session.request) != nil {
-                tell("Review the Reel settings before rendering.")
-            } else {
-                prepare(withModel: OnDeviceModel.status.isAvailable)
-            }
-        }
         .onChange(of: blocked) { if blocked { interrupt() } }
         .onChange(of: engine.isPlaying) { if engine.isPlaying { stopListening() } }
         .task(id: playback) {
@@ -101,13 +97,24 @@ struct VoiceStudioView: View {
             }
             if !Task.isCancelled, playback == number { playback = nil }
         }
-        .onChange(of: store.documentGeneration) { interrupt(); clearDraft() }
+        .onChange(of: store.documentGeneration) {
+            interrupt()
+            session.forgetVoice()
+            clearDraft()
+        }
         .onChange(of: phase) {
+            foreground = phase == .active
             // Permission dialogs transiently make the app inactive while opening.
             if phase == .background || (phase != .active && session.phase != .opening) { interrupt() }
+            if phase == .background {
+                session.forgetVoice()
+                session.request = ""
+            }
         }
         .onDisappear {
+            foreground = false
             interrupt()
+            session.forgetVoice()
             if reel == nil { clearDraft() }
         }
     }
@@ -127,8 +134,9 @@ struct VoiceStudioView: View {
                         Label("Speak", systemImage: "mic.fill").frame(maxWidth: .infinity, minHeight: 44)
                     }
                     .buttonStyle(.borderedProminent)
-                    .accessibilityHint("Listens for a new request and prepares a preview. Tap Finish to stop.")
-                    .disabled(playing)
+                    .disabled(playing || (filterVoice && !session.filterReady))
+                    .accessibilityHint(requireAddress ? "Say Hey Echoel, then your request. Tap Finish to review."
+                                       : "Listens for a new request and prepares a preview. Tap Finish to stop.")
                     Button { start(speaking: false) } label: {
                         Label("Hum", systemImage: "waveform").frame(maxWidth: .infinity, minHeight: 44)
                     }
@@ -142,9 +150,13 @@ struct VoiceStudioView: View {
                     set: { invalidate(); session.request = $0 }
                 ), axis: .vertical)
                 .lineLimit(2...7)
+                .privacySensitive()
                 .focused($typing)
                 .disabled(busy)
                 Menu("Try a cue", systemImage: "music.note.list") {
+                    Button("Render load") { example(language == "de-DE" ? "Renderlast" : "Render load") }
+                    Button("Mute track 1") { example(language == "de-DE" ? "Spur 1 stumm" : "Mute track 1") }
+                    Button("Solo track 1") { example(language == "de-DE" ? "Spur 1 Solo an" : "Track 1 solo on") }
                     Button("Disco · Dm7, Fmaj7, G") {
                         example("Disco chords Dm7 Dm7 Fmaj7 G, bass, drums, 122 BPM")
                     }
@@ -173,8 +185,49 @@ struct VoiceStudioView: View {
             } else if playing {
                 Text("Speak waits until nothing sounds. You can hum or type meanwhile.")
             } else {
-                Text("Speak replaces the request. Hum reads one note at a time. No voice audio is saved here. Opening the mic or USB input can briefly interrupt playback.")
+                Text("Speak replaces the request. Hum reads one note at a time. Voice audio stays unsaved. Switching apps clears the request text. Opening the mic or USB input can briefly interrupt playback.")
             }
+        }
+    }
+
+    private var voiceOptions: some View {
+        Section {
+            Toggle("Require “Hey Echoel” after Speak", isOn: option($requireAddress))
+                .disabled(busy || filterVoice)
+            if requireAddress {
+                Toggle("Compare my voice locally", isOn: Binding(
+                    get: { filterVoice }, set: { enabled in
+                        invalidate()
+                        filterVoice = enabled
+                        if !enabled { session.forgetVoice() }
+                    }
+                )).disabled(busy || session.sampleCount > 0)
+                if filterVoice {
+                    Text("Say “Hey Echoel” once per sample. Only acoustic features are kept in memory until you leave this page, change songs or switch apps. A similar voice or recording may pass.")
+                        .font(.callout)
+                    if !session.filterReady {
+                        Button("Learn sample \(session.sampleCount + 1) of 3") { start(speaking: true, learning: true) }
+                            .frame(minHeight: 44)
+                            .disabled(blocked || playing || busy || phase != .active)
+                            .accessibilityIdentifier("studio.voice.learn")
+                    } else {
+                        Label("Voice filter ready", systemImage: "waveform")
+                    }
+                    if session.sampleCount > 0 {
+                        Button("Forget my voice", role: .destructive) {
+                            invalidate()
+                            session.forgetVoice()
+                            tell("Voice samples cleared. Learn again or turn off the filter to speak.")
+                        }
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("studio.voice.forget")
+                    }
+                }
+            }
+        } header: {
+            Text("Spoken requests")
+        } footer: {
+            Text("Only listens after a tap, for one phrase. Say “Stop” or “Abbrechen” while listening to cancel. You can always type.")
         }
     }
 
@@ -185,7 +238,17 @@ struct VoiceStudioView: View {
             ProgressView("Finishing…")
         } else {
             if session.phase == .speaking {
-                Text(session.partial.isEmpty ? "Listening…" : session.partial)
+                if requireAddress {
+                    Text(filterVoice && !session.filterReady ? "Say “Hey Echoel” once, then tap Finish."
+                         : "Say “Hey Echoel”, then your request.")
+                } else {
+                    Text(session.partial.isEmpty ? "Listening…" : session.partial).privacySensitive()
+                }
+                VoiceFieldScope(microphone: session)
+                    .frame(height: 84)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small))
+                Text("Inner ring · voice. Centre · pulse. Outer ring · estimated breath. Body signals appear only when available.")
+                    .font(.caption)
             } else {
                 LabeledContent("Live MIDI", value: session.pitch.map(Self.noteName) ?? "—")
                     .monospacedDigit()
@@ -201,7 +264,9 @@ struct VoiceStudioView: View {
             .buttonStyle(.borderedProminent)
             .accessibilityLabel("Finish listening")
         }
-        Button("Cancel") { session.cancel() }.frame(minHeight: 44)
+        Button("Cancel") { interrupt() }
+            .frame(minHeight: 44)
+            .accessibilityIdentifier("studio.voice.cancel")
     }
 
     private var melody: some View {
@@ -245,7 +310,7 @@ struct VoiceStudioView: View {
                         .frame(minHeight: 44)
                         .disabled(!hasInput || blocked)
                 }
-                Button("Preview musical cue") { prepare(withModel: false) }
+                Button("Preview local request") { prepare(withModel: false) }
                     .frame(minHeight: 44)
                     .disabled(!hasInput || blocked)
             }
@@ -253,14 +318,17 @@ struct VoiceStudioView: View {
             if settings != nil {
                 Text("This uses the current arrangement. Review the timing and text before rendering on this device.")
             } else {
-                Text(OnDeviceModel.status.isAvailable
-                     ? "Ask EchoelAI interprets free requests. Musical cues use chord names, bars, BPM, parts, filter, position and visuals."
-                     : OnDeviceModel.status.sentence + " You can still speak or type musical cues and hum.")
+                Text(language == "de-DE"
+                     ? "Lokal per Sprache oder Text, z. B. „Renderlast“, „Spur 1 stumm“, „Spur 1 stumm aus“, „Spur 2 Solo an“ oder „Spur 2 Solo aus“. Erst Apply ändert den Song."
+                     : "Try “Render load”, “Mute track 1”, “Unmute track 1” or “Track 2 solo on” and “Track 2 solo off”. Only Apply edits the song.")
+                if OnDeviceModel.status.isAvailable {
+                    Text("Tap Ask EchoelAI to use the on-device language model for free-form musical requests.")
+                }
             }
         }
     }
 
-    private func review(_ edit: CreativeSongTool.Preview) -> some View {
+    private func review(_ edit: VoiceReview) -> some View {
         Section("Preview") {
             Text(edit.detail)
             if let song = proposal?.audition {
@@ -342,13 +410,29 @@ struct VoiceStudioView: View {
         typing = false
     }
 
-    private func start(speaking: Bool) {
+    private func start(speaking: Bool, learning: Bool = false) {
+        guard foreground, !busy, !blocked, !learning || (filterVoice && !session.filterReady) else { return }
+        let mode: VoiceActivation.Mode
+        if learning { mode = .learn }
+        else if filterVoice { mode = .filtered }
+        else { mode = requireAddress ? .wake : .direct }
         typing = false
         invalidate()
         let synth = selection?.kind == .instrument && selection?.instrument.device == .synth
         session.begin(engine: engine, store: store, locale: speaking ? Locale(identifier: language) : nil,
-                      monitor: !speaking && monitor && synth ? track : nil) {
-            !blocked && !(speaking && playing)
+                      monitor: !speaking && monitor && synth ? track : nil,
+                      mode: mode, onRequest: reviewSpokenRequest) {
+            foreground && !blocked && !(speaking && playing)
+        }
+    }
+
+    private func reviewSpokenRequest() {
+        guard foreground, !blocked, !busy else { return }
+        // Film cues only offer the review button. Dictation never invokes a language model.
+        if ReelRequest.parse(session.request) != nil {
+            tell("Review the Reel settings before rendering.")
+        } else {
+            prepare(withModel: false)
         }
     }
 
@@ -358,6 +442,19 @@ struct VoiceStudioView: View {
         invalidate()
         let request = session.request.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
+            if let local = try VoiceReview.quick(session.request, in: store, hasHum: !session.tones.isEmpty) {
+                switch local {
+                case .renderLoad:
+                    let reading = RenderLoadLine.words(for: engine.isPlaying ? engine.loadShown : nil,
+                                                       playing: engine.isPlaying)
+                    session.message = "Render load · Snapshot\n" + reading.text
+                    announce(reading.spoken)
+                case .review(let checked):
+                    preview = checked
+                    announce(checked.detail)
+                }
+                return
+            }
             if withModel, !request.isEmpty {
                 #if canImport(FoundationModels)
                 if #available(iOS 26.0, *), OnDeviceModel.status.isAvailable {
@@ -376,7 +473,7 @@ struct VoiceStudioView: View {
         if bass && !session.tones.isEmpty { cue.hummedBass = true }
         let result = try cue.preview(in: store, selected: track, bar: bar, tones: session.tones, snap: grid)
         proposal = result
-        preview = result.edit
+        preview = VoiceReview(result.edit)
         announce(result.edit.detail)
     }
 
@@ -408,11 +505,11 @@ struct VoiceStudioView: View {
                     try propose(cue)
                 } else {
                     guard !hasMelody else {
-                        tell("The proposed edit omitted your melody. Try Preview musical cue.")
+                        tell("The proposed edit omitted your melody. Try Preview local request.")
                         return
                     }
                     let ordinary = try prompt.prepare(response: response, in: store)
-                    preview = ordinary.preview
+                    preview = VoiceReview(ordinary.preview)
                     destructive = ordinary.requiresDestructiveConfirmation
                     announce(ordinary.preview.detail)
                 }
@@ -431,14 +528,14 @@ struct VoiceStudioView: View {
                 tell("The song changed. Create a fresh preview.")
             } catch {
                 guard !Task.isCancelled, generation == token else { return }
-                tell("No valid local proposal. Edit the text or try Preview musical cue.")
+                tell("No valid local proposal. Edit the text or try Preview local request.")
             }
         }
     }
     #endif
 
-    private func apply(_ edit: CreativeSongTool.Preview) {
-        guard !blocked, !busy else { return }
+    private func apply(_ edit: VoiceReview) {
+        guard preview === edit, phase == .active, !blocked, !busy else { return }
         stopListening()
         do {
             try edit.apply(to: store)
@@ -450,7 +547,7 @@ struct VoiceStudioView: View {
             tell(edit.changesSong ? "Applied as one undo step." : "Showing the local Field.")
         } catch {
             invalidate()
-            tell("The song changed or this edit is unavailable. Create a fresh preview.")
+            tell((error as? AgentError)?.description ?? "The song changed or this edit is unavailable. Create a fresh preview.")
         }
     }
 
@@ -482,6 +579,7 @@ struct VoiceStudioView: View {
         generation = UUID()
         planning?.cancel()
         planning = nil
+        preview?.cancel()
         preview = nil
         proposal = nil
         destructive = false
