@@ -135,6 +135,29 @@ final class ProjectLibraryTests: XCTestCase {
         }
     }
 
+    /// A song that names something only a newer build knows (here a track kind) is not damaged
+    /// either: a newer build opens it. Until 18.12.2026 its copy one save back stood in for it, the
+    /// musician read that the song was damaged, and the next save wrote the older song over the newer.
+    func testASongThatNeedsANewerBuildIsNeverReplacedByItsCopy() throws {
+        let url = library.newURL(for: "Loop")
+        var project = try song("Loop")
+        try library.write(project, to: url)
+        try Command.setTempo(bpm: 128).apply(to: &project)
+        try library.write(project, to: url)
+        let previous = url.appendingPathComponent(ProjectLibrary.previousDocumentName)
+        XCTAssertEqual(try ProjectCodec.decode(Data(contentsOf: previous)).tempo, 93, "a copy that opens is there")
+        let document = url.appendingPathComponent(ProjectLibrary.documentName)
+        let today = "\"kind\" : \"instrument\""
+        let json = try XCTUnwrap(String(data: Data(contentsOf: document), encoding: .utf8))
+        XCTAssertEqual(json.components(separatedBy: today).count, 2, "the encoder's spacing changed; the replacement would not land once")
+        let newer = Data(json.replacingOccurrences(of: today, with: "\"kind\" : \"hologram\"").utf8)
+        try newer.write(to: document)
+        XCTAssertThrowsError(try library.readRecovering(url)) {
+            XCTAssertEqual($0 as? ProjectCodec.DecodeError, .needsNewerBuild(field: "track kind", name: "hologram"))
+        }
+        XCTAssertEqual(try Data(contentsOf: document), newer, "the newer song is left as it was")
+    }
+
     func testNamesAreMadeSafeForFiles() {
         XCTAssertEqual(ProjectLibrary.fileName(for: "a/b:c"), "a-b-c")
         XCTAssertEqual(ProjectLibrary.fileName(for: "  ...  "), "Untitled")
