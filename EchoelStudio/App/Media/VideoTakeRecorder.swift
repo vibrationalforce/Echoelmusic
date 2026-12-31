@@ -147,10 +147,15 @@ final class VideoTakeRecorder {
     func record(onto track: TrackID?) {
         guard canRecord, let camera, let documents, let engine else { return }
         guard let target = documents.newTakeTarget(fileExtension: "mov") else { return }
-        guard life.record() else { return }
+        if !engine.isPlaying { engine.play() }
+        // Audio that cannot start says why in the status line. A film beside a song that stands still
+        // would land nowhere, so the camera films nothing.
+        guard engine.isPlaying, life.record() else {
+            documents.discardEmptyTake(target)
+            return
+        }
         take = (life.generation, target, track)
         startTick = nil
-        if !engine.isPlaying { engine.play() }
         camera.record(to: target.url, generation: life.generation)
     }
 
