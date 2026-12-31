@@ -22,6 +22,8 @@ struct VideoPadCameraButton: View {
     @State private var song = 0
     @State private var audioWasUp = false
     @State private var movie: PadCameraMovie?
+    /// The camera closed while the app was inactive; `receive` runs once it is active again.
+    @State private var waitsForActive = false
     @State private var problem: String?
     @State private var importing: Task<Void, Never>?
 
@@ -42,7 +44,7 @@ struct VideoPadCameraButton: View {
         .frame(minHeight: Theme.Size.touch)
         .disabled(blocked || presented || importing != nil)
         .accessibilityHint("Opens the camera and microphone for up to 30 seconds. Camera pulse pauses while filming.")
-        .fullScreenCover(isPresented: $presented, onDismiss: receive) {
+        .fullScreenCover(isPresented: $presented, onDismiss: { receive(isActive: phase == .active) }) {
             PadCameraCover(canContinue: { presented && !blocked && store.documentGeneration == song }) { kept, reason in
                 guard presented else { return }
                 movie = kept
@@ -53,6 +55,9 @@ struct VideoPadCameraButton: View {
             .onChange(of: blocked || song != store.documentGeneration, initial: true) { _, stop in
                 if stop { interrupt() }
             }
+        }
+        .onChange(of: phase) { _, now in
+            if now == .active, waitsForActive { receive(isActive: true) }
         }
         .onDisappear { importing?.cancel() }
 
@@ -65,26 +70,42 @@ struct VideoPadCameraButton: View {
         }
     }
 
+    private static let stopped = "Capture stopped. Return to the song and try again."
+
     private func interrupt() {
         movie = nil
-        problem = "Capture stopped. Return to the song and try again."
+        problem = Self.stopped
         presented = false
     }
 
     /// The picker has relinquished the microphone. Only the engine may reset
-    /// its own session, and only when it is still idle and actually needs it.
-    private func receive() {
+    /// its own session, and only when it is still idle and actually needs it. A call or Control
+    /// Center over the closing camera is no withdrawal: the movie waits until the app is active.
+    private func receive(isActive: Bool) {
+        waitsForActive = !isActive
+        guard isActive else { return }
         let captured = movie
         movie = nil
-        guard !blocked, phase == .active else { return }
+        guard !blocked else {
+            if captured != nil { problem = Self.stopped }
+            return
+        }
         let session = AVAudioSession.sharedInstance()
         if audioWasUp && (!engine.isUp || session.category != .playback || session.mode != .default) {
             engine.restartAudio()
         }
-        guard let captured, song == store.documentGeneration else { return }
+        guard let captured else { return }
+        guard song == store.documentGeneration else {
+            problem = Self.stopped
+            return
+        }
         importing = Task { @MainActor in
             defer { captured.discard(); importing = nil }
-            guard !Task.isCancelled, !blocked, phase == .active, song == store.documentGeneration else { return }
+            guard !Task.isCancelled else { return }
+            guard !blocked, song == store.documentGeneration else {
+                problem = Self.stopped
+                return
+            }
             await accept(captured.url)
         }
     }
