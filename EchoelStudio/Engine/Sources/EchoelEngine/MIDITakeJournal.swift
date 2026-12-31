@@ -207,6 +207,8 @@ public enum MIDITakeJournal {
     }
 
     private static let eventBytes = 41
+    /// The kind of a bend that brings its own range is this plus the semitones, 1 … 96, so a row keeps its size.
+    private static let rangedBend: UInt8 = 128
 
     private static func packed(_ events: [LoopRecording.Event]) -> Data {
         var data = Data(capacity: events.count * eventBytes)
@@ -218,7 +220,8 @@ public enum MIDITakeJournal {
             data.append(contentsOf: [event.status, event.data1, event.data2, event.source])
             let (kind, value): (UInt8, UInt32) = switch event.noteControl {
             case nil: (0, 0)
-            case .bend(let value)?: (1, value)
+            case .bend(let value, let range?)? where Note.PitchBend.rangeLimits.contains(range): (rangedBend + UInt8(range), value)
+            case .bend(let value, _)?: (1, value)
             case .detach?: (2, 0)
             case .videoPadDisconnect?: (3, 0)
             }
@@ -243,6 +246,8 @@ public enum MIDITakeJournal {
             case 1: control = .bend(UInt32(truncatingIfNeeded: little(row, 37, 4)))
             case 2: control = .detach
             case 3: control = .videoPadDisconnect
+            case let kind where kind > rangedBend && Note.PitchBend.rangeLimits.contains(Int(kind - rangedBend)):
+                control = .bend(UInt32(truncatingIfNeeded: little(row, 37, 4)), range: Int(kind - rangedBend))
             default: return nil
             }
             events.append(.init(moment: .init(sample: sample, played: played, generation: little(row, 16, 8)),

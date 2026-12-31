@@ -37,6 +37,22 @@ final class MIDITakeJournalTests: XCTestCase {
         }
     }
 
+    /// A finger's bend stands for semitones of its own zone: read back over another range it is another pitch.
+    func testABendComesBackWithTheRangeItWasPlayedOver() async throws {
+        let song = try song()
+        var events = played(5)
+        for (index, range) in [nil, 1, 12, 48, 96].enumerated() {
+            events[index * 6 + 1].noteControl = .bend(0x9000_0000 + UInt32(index), range: range)
+        }
+        let end = 5 * quarter, take = try await readBack(events, head: head(song.track), end: end)
+        XCTAssertEqual(take.events, events)
+        XCTAssertFalse(take.isTorn)
+        var restored = song.project
+        for command in take.commands(in: restored, clip: ClipID()) { try command.apply(to: &restored) }
+        let ranges = clips(restored, song.track).flatMap(\.notes).sorted { $0.start < $1.start }.map { $0.pitchBends?.first?.range }
+        XCTAssertEqual(ranges, [nil, 1, 12, 48, 96])
+    }
+
     private func file() -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).miditake")
         addTeardownBlock { try? FileManager.default.removeItem(at: url) }
