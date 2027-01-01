@@ -35,7 +35,7 @@ actor StreamPublisher {
 
     private struct Destination {
         let session: any StreamSession
-        let format: StreamFormat
+        let canvas: StreamCanvas
         let attempt: UInt64
         let connection: Task<Void, any Error>
     }
@@ -74,7 +74,8 @@ actor StreamPublisher {
             throw StreamPublisherError.unsupported
         }
         let stream = await session.stream
-        let size = CGSize(width: target.format.pixelWidth, height: target.format.pixelHeight)
+        let canvas = target.canvas
+        let size = CGSize(width: canvas.pixelWidth, height: canvas.pixelHeight)
         let videoBitRate = target.quality.videoKbps * 1_000
         try await stream.setVideoSettings(VideoCodecSettings(
             videoSize: size,
@@ -102,7 +103,7 @@ actor StreamPublisher {
                 Task { await self?.dropped(id, attempt: attempt) }
             }
         }
-        destinations[id] = Destination(session: session, format: target.format, attempt: attempt, connection: connection)
+        destinations[id] = Destination(session: session, canvas: canvas, attempt: attempt, connection: connection)
         publish(id, Report(state: .connecting))
         do {
             try await connection.value
@@ -126,10 +127,10 @@ actor StreamPublisher {
         publish(id, Report(state: .live))
     }
 
-    /// A picture of one shape, to every open destination in that shape.
+    /// One rendered size goes only to encoders configured for that same canvas.
     func append(_ frame: FieldStreamSource.Frame) async {
         nonisolated(unsafe) let buffer = frame.sampleBuffer
-        for (id, destination) in destinations where destination.format == frame.format {
+        for (id, destination) in destinations where destination.canvas == frame.canvas {
             let stream = await destination.session.stream
             guard !retired, destinations[id]?.attempt == destination.attempt else { continue }
             await stream.append(buffer)
@@ -150,7 +151,7 @@ actor StreamPublisher {
 
     /// Whether any destination still wants a picture of `format`.
     func wants(_ format: StreamFormat) -> Bool {
-        destinations.values.contains { $0.format == format }
+        destinations.values.contains { $0.canvas.format == format }
     }
 
     var isOpen: Bool { !destinations.isEmpty }

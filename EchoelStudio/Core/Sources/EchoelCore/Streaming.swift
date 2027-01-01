@@ -43,7 +43,7 @@ public enum StreamFormat: String, Codable, Sendable, CaseIterable {
         }
     }
 
-    /// The encoded size: 1080 pixels on the short side (1080p).
+    /// The original size for this shape. A destination can also use a smaller canvas.
     public var pixelWidth: Int {
         switch self {
         case .landscape: 1920
@@ -61,6 +61,20 @@ public enum StreamFormat: String, Codable, Sendable, CaseIterable {
 
     /// Whether the shape is a crop of the vertical or landscape picture rather than one of the two.
     public var isCrop: Bool { self == .square || self == .portrait }
+}
+
+/// The Metal renderer and publisher must agree on both dimensions, even for
+/// two vertical destinations in one session. Only targets construct a canvas.
+public struct StreamCanvas: Hashable, Sendable {
+    public let format: StreamFormat
+    public let pixelWidth: Int
+    public let pixelHeight: Int
+
+    fileprivate init(format: StreamFormat, compact: Bool) {
+        self.format = format
+        pixelWidth = compact ? 720 : format.pixelWidth
+        pixelHeight = compact ? 1280 : format.pixelHeight
+    }
 }
 
 /// Where a stream can go. A platform here is a preset — a name, the transport it expects, its
@@ -143,12 +157,12 @@ public enum StreamPlatform: String, Codable, Sendable, CaseIterable {
     }
 
     /// The shapes the platform's own player is built for, the recommended one first — the shape a
-    /// new destination starts with. Instagram plays both (vertical lives and longform); a custom
+    /// new destination starts with. Instagram Live prefers portrait video. A custom
     /// server takes whatever it is sent. Any destination may still choose any shape.
     public var recommendedFormats: [StreamFormat] {
         switch self {
         case .youtubeShorts, .tiktok: [.vertical]
-        case .instagram: [.vertical, .landscape]
+        case .instagram: [.vertical]
         case .facebook, .linkedin, .x: [.landscape, .vertical, .square]
         case .youtube, .twitch, .kick, .vimeo, .restream, .owncast, .peertube, .mixcloud: [.landscape]
         case .customRTMP, .customSRT: [.landscape, .vertical, .square, .portrait]
@@ -176,7 +190,7 @@ public enum StreamPlatform: String, Codable, Sendable, CaseIterable {
         case .youtubeShorts: "YouTube Studio → Go live → Stream, vertical: the stream key. A vertical live shows in Shorts."
         case .twitch: "Twitch dashboard → Settings → Stream: the primary stream key."
         case .facebook: "Facebook Live Producer → Streaming software: the stream key."
-        case .instagram: "Instagram Live Producer (on the web): server URL and stream key, new for each live."
+        case .instagram: "For the Field and master mix, open Instagram Live Producer on another device. Choose Practice for a private test. Copy the server URL and current key separately."
         case .tiktok: "TikTok LIVE Studio or LIVE Center: server URL and stream key."
         case .kick: "Kick dashboard → Settings → Stream: server URL and stream key."
         case .x: "X Media Studio → Producer: the RTMPS server and stream key."
@@ -212,6 +226,14 @@ public struct StreamTarget: Codable, Hashable, Identifiable, Sendable {
     public var quality: StreamQuality
     public var isEnabled: Bool
 
+    /// A missing value preserves the 1080p output of already saved destinations.
+    /// Older apps ignore this optional preference and still decode every destination.
+    public var instagram720p: Bool?
+
+    public var canvas: StreamCanvas {
+        StreamCanvas(format: format, compact: platform == .instagram && format == .vertical && instagram720p == true)
+    }
+
     /// A destination from its preset: the platform's server, recommended shape and bit rate,
     /// unless given.
     public init(id: UUID = UUID(), name: String? = nil, platform: StreamPlatform, server: String? = nil,
@@ -223,6 +245,7 @@ public struct StreamTarget: Codable, Hashable, Identifiable, Sendable {
         self.format = format ?? platform.recommendedFormat
         self.quality = quality ?? StreamQuality(videoKbps: platform.recommendedVideoKbps)
         self.isEnabled = isEnabled
+        self.instagram720p = platform == .instagram ? true : nil
     }
 
     /// Why an address cannot be built. Each case says what to change.
@@ -370,6 +393,16 @@ public struct StreamPlan: Equatable, Sendable {
     /// The shapes the next stream draws: one picture per shape, shared by every destination in it.
     public var enabledFormats: [StreamFormat] {
         StreamFormat.allCases.filter { format in enabledTargets.contains { $0.format == format } }
+    }
+
+    /// Reuse a render only when both the shape and the pixel dimensions match.
+    public var enabledCanvases: [StreamCanvas] {
+        var seen = Set<StreamCanvas>()
+        return enabledTargets.map(\.canvas).filter { seen.insert($0).inserted }
+    }
+
+    public var sendsToInstagram: Bool {
+        enabledTargets.contains { $0.platform == .instagram }
     }
 
     public enum Refusal: Equatable, Sendable {

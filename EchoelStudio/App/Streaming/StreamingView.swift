@@ -23,14 +23,17 @@ struct StreamingView: View {
                     Text("Add a destination, enter its stream key and turn it on to enable Go Live.")
                         .font(.subheadline)
                 }
-                EchoelSection("Browser monitor") {
+                if !streaming.isOn {
+                    EchoelSection { InstagramCameraGuideLink() }
+                }
+                EchoelSection("Browser monitor", footer: "Reads public HTTPS pages and HLS playlists side by side. It plays and sends nothing. Set up outgoing streams under Destinations.") {
                     NavigationLink {
                         StudioBrowserView()
                     } label: {
                         Label("Browser & Streams", systemImage: "globe")
                             .frame(minHeight: Theme.Size.touch)
                     }
-                    .accessibilityHint("Check up to three public HLS lists. Broadcasting stays unchanged.")
+                    .accessibilityHint("Reads up to three public HTTPS sources side by side. No stream keys.")
                     .accessibilityIdentifier("studio.live.browser")
                     StreamMonitorShare()
                 }
@@ -80,10 +83,20 @@ struct StreamingView: View {
                 Button {
                     Task { await streaming.goLive(store: store, engine: engine) }
                 } label: {
-                    Label("Go Live", systemImage: "dot.radiowaves.left.and.right")
+                    Label(streaming.plan.sendsToInstagram ? "Start Sending" : "Go Live", systemImage: "dot.radiowaves.left.and.right")
                 }
                 .buttonStyle(EchoelRowButtonStyle())
                 .disabled(streaming.plan.refusal != nil)
+            }
+            if streaming.plan.sendsToInstagram {
+                if streaming.isOn {
+                    NoteText("Check the preview and audience in Live Producer on another device. End there first, then stop here.")
+                } else {
+                    NoteText("Keep Echoelmusic in the foreground. Use Practice in Instagram Live Producer for a private test.")
+                    if streaming.plan.enabledTargets.count > 1 {
+                        NoteText("Sending starts for all enabled destinations. Other channels may go public immediately. For a private test, turn off every other destination.", tone: .warning)
+                    }
+                }
             }
             if !streaming.plan.targets.isEmpty && streaming.plan.refusal == .noTarget {
                 NoteText("Turn on a destination below to enable Go Live.")
@@ -98,10 +111,12 @@ struct StreamingView: View {
         EchoelSection("Destinations") {
             ForEach(streaming.plan.targets) { target in
                 destinationRow(target)
+                    .deleteDisabled(streaming.isOn)
             }
             .onDelete { offsets in
+                guard !streaming.isOn else { return }
+                let targets = streaming.plan.targets
                 for index in offsets {
-                    let targets = streaming.plan.targets
                     guard targets.indices.contains(index) else { continue }
                     streaming.remove(targets[index].id)
                 }
@@ -182,31 +197,34 @@ struct StreamingView: View {
 struct StreamLiveReadout: View {
     @Environment(StreamingController.self) private var streaming
 
+    private var timeLabel: String { streaming.plan.sendsToInstagram ? "Stream time" : "On Air" }
+
     var body: some View {
         if let started = streaming.startedAt {
             ForegroundTimeline(.periodic(from: started, by: 1)) { date in
-                ValueRow("On Air", value: Self.duration(date.timeIntervalSince(started)))
+                ValueRow(timeLabel, value: Self.duration(date.timeIntervalSince(started)))
             }
         } else {
-            ValueRow("On Air", value: streaming.lifecycle.phase == .stopping ? "Stopping" : "Connecting")
+            ValueRow(timeLabel, value: streaming.lifecycle.phase == .stopping ? "Stopping" : "Connecting")
         }
         ForEach(streaming.plan.enabledTargets) { target in
             let report = streaming.reports[target.id]
             // The words say "Network too slow"; the red only repeats it.
-            ValueRow(target.name, value: Self.reading(report))
+            ValueRow(target.name, value: Self.reading(report, platform: target.platform))
                 .foregroundStyle(report?.isCongested == true ? Theme.Color.record : Theme.Color.text)
         }
     }
 
-    private static func reading(_ report: StreamPublisher.Report?) -> String {
+    private static func reading(_ report: StreamPublisher.Report?, platform: StreamPlatform) -> String {
         guard let report else { return "Waiting" }
         switch report.state {
         case .connecting: return "Connecting"
         case .closed: return "Off"
         case .failed(let reason): return reason
         case .live:
-            guard let kbps = report.sentKbps else { return "Live" }
-            return (report.isCongested ? "Network too slow · " : "Live · ") + StreamingView.megabits(kbps)
+            let status = platform == .instagram ? "Connected" : "Live"
+            guard let kbps = report.sentKbps else { return status }
+            return (report.isCongested ? "Network too slow" : status) + " · " + StreamingView.megabits(kbps)
         }
     }
 
@@ -226,6 +244,7 @@ struct StreamTargetEditor: View {
     @State private var key = ""
     @State private var hasKey: Bool
     @State private var keyRefused = false
+    @State private var removalFailed = false
 
     private static let audioRates = [96, 128, 160, 192, 256, 320]
 
@@ -236,16 +255,20 @@ struct StreamTargetEditor: View {
 
     var body: some View {
         List {
+            if target.platform == .instagram {
+                EchoelSection { InstagramCameraGuideLink() }
+            }
             EchoelSection(target.platform.title, footer: target.platform.whereToFind) {
                 TextField("Name", text: $target.name)
                     .echoelInput()
                     .accessibilityLabel("Destination Name")
-                TextField(target.platform.defaultServer ?? "rtmp://server/app", text: $target.server)
+                Text("Server URL").font(Theme.Font.label).accessibilityHidden(true)
+                TextField(target.platform.defaultServer ?? (target.platform == .instagram ? "Paste the Live Producer URL" : "rtmp://server/app"), text: $target.server)
                     .echoelInput()
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
-                    .accessibilityLabel("Server Address")
+                    .accessibilityLabel("Server URL")
                 if let note = target.plaintextNote {
                     NoteText(note, tone: .warning)
                 }
@@ -271,23 +294,32 @@ struct StreamTargetEditor: View {
             SecureField(hasKey ? "Stored, type to replace" : "Stream key", text: $key)
                 .echoelInput()
                 .accessibilityLabel("Stream Key")
-                .accessibilityValue(hasKey ? "Stored" : "None")
+                .accessibilityValue(key.isEmpty ? (hasKey ? "Stored" : "None") : "Not saved yet")
                 .accessibilityHint(hasKey ? "Type a new key to replace the stored one." : "Type the key the platform gave you.")
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .onSubmit(storeKey)
             Button("Keep Key", action: storeKey)
                 .buttonStyle(EchoelRowButtonStyle())
-                .disabled(key.isEmpty)
+                .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             if hasKey {
                 Button("Remove Key", role: .destructive) {
-                    StreamKeyStore.removeKey(for: target.id)
-                    hasKey = false
+                    removalFailed = !StreamKeyStore.removeKey(for: target.id)
+                    if !removalFailed {
+                        hasKey = false
+                        keyRefused = false
+                        key = ""
+                    }
                 }
                 .buttonStyle(EchoelRowButtonStyle())
             }
-            if keyRefused {
-                NoteText("The keychain did not keep the key. Tap Keep Key to try again.", tone: .problem)
+            if !key.isEmpty {
+                NoteText("Tap Keep Key before leaving. Unsaved text will be discarded.")
+            }
+            if removalFailed {
+                NoteText("The key could not be removed. Try Remove Key again.", tone: .problem)
+            } else if keyRefused {
+                NoteText("The key could not be saved. Paste it again, then tap Keep Key.", tone: .problem)
             }
         }
     }
@@ -301,8 +333,18 @@ struct StreamTargetEditor: View {
 
     private var shapeSection: some View {
         EchoelSection("Picture",
-                      footer: "\(target.format.pixelWidth) × \(target.format.pixelHeight), 30 frames a second. Recommended for \(target.platform.title): \(target.platform.recommendedFormats.map(\.title).joined(separator: ", ")).") {
+                      footer: "\(target.canvas.pixelWidth) × \(target.canvas.pixelHeight), 30 frames a second. Recommended for \(target.platform.title): \(target.platform.recommendedFormats.map(\.title).joined(separator: ", ")).") {
             EchoelSegments("Shape", selection: $target.format, options: formatOptions)
+            if target.platform == .instagram && target.format == .vertical {
+                Picker("Resolution", selection: Binding(
+                    get: { target.instagram720p == true },
+                    set: { target.instagram720p = $0 }
+                )) {
+                    Text("720 × 1280").tag(true)
+                    Text("1080 × 1920").tag(false)
+                }
+                .pickerStyle(.menu)
+            }
         }
     }
 
@@ -316,11 +358,16 @@ struct StreamTargetEditor: View {
                 ForEach(Self.audioRates, id: \.self) { Text("\($0) kbit/s").tag($0) }
             }
             .pickerStyle(.menu)
+            if target.platform == .instagram &&
+                (target.quality.audioKbps > 256 || !(2_250...6_000).contains(target.quality.videoKbps)) {
+                NoteText("For Instagram, use 2250–6000 kbit/s video and up to 256 kbit/s audio.", tone: .warning)
+            }
         }
     }
 
     private func storeKey() {
-        guard !key.isEmpty else { return }
+        guard !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        removalFailed = false
         keyRefused = !StreamKeyStore.setKey(key, for: target.id)
         hasKey = StreamKeyStore.hasKey(for: target.id)
         key = ""
@@ -342,7 +389,7 @@ struct StreamLiveBadge: View {
                     .accessibilityHidden(true)
                 if let started = streaming.startedAt {
                     ForegroundTimeline(.periodic(from: started, by: 1)) { date in
-                        Text("Live " + StreamLiveReadout.duration(date.timeIntervalSince(started)))
+                        Text((streaming.plan.sendsToInstagram ? "Stream " : "Live ") + StreamLiveReadout.duration(date.timeIntervalSince(started)))
                     }
                 } else {
                     Text(streaming.lifecycle.phase == .stopping ? "Stopping" : "Connecting")
@@ -357,7 +404,50 @@ struct StreamLiveBadge: View {
             .overlay(RoundedRectangle(cornerRadius: Theme.Radius.medium).stroke(Theme.Color.border, lineWidth: 1))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Live Stream On Air")
+        .accessibilityLabel(streaming.plan.sendsToInstagram ? "Stream status" : "Live Stream On Air")
         .accessibilityHint("Opens the Go Live page.")
+    }
+}
+
+/// An offline guide only. This path does not create a destination or start a publisher.
+/// The audio input chosen by Instagram cannot be observed by Echoelmusic.
+private struct InstagramCameraGuideLink: View {
+    @Environment(\.locale) private var locale
+
+    private var german: Bool { locale.language.languageCode?.identifier == "de" }
+
+    var body: some View {
+        NavigationLink {
+            List {
+                Section(german ? "1 · Mischpult und iRig Stream" : "1 · Mixer and iRig Stream") {
+                    Text(german
+                         ? "Verbinde den Stereo-Line-Ausgang über Cinch mit dem iRig und das iRig über USB-C mit dem iPhone. Für die erste Probe mit externem Ton LOOPBACK aus und MONO ein."
+                         : "Connect the mixer line outputs to the iRig RCA inputs, then connect USB-C to the iPhone. For the first external mix test, set LOOPBACK off and MONO on.")
+                    Text(german
+                         ? "Spiele die lauteste Stelle. Stelle LEVEL auf Grün. Bei Rot zurückdrehen."
+                         : "Play the loudest section. Adjust LEVEL for green. Reduce it if the red light comes on.")
+                }
+                Section(german ? "2 · Ton lokal prüfen" : "2 · Check the recording") {
+                    Text(german
+                         ? "Schließe Echoelmusic. Nimm zehn Sekunden mit der Kamera-App auf. Schalte nur den Ausgang zum iRig kurz stumm. Prüfe, ob die Musik in der Aufnahme aussetzt und wiederkommt."
+                         : "Close Echoelmusic. Record ten seconds in Camera. Briefly mute only the feed to the iRig. Check that the recorded mix cuts out and comes back.")
+                }
+                Section(german ? "3 · In Instagram proben" : "3 · Rehearse in Instagram") {
+                    Text(german
+                         ? "Öffne in Instagram + → Live → Teilen mit. Wähle Übung (Practice). Fehlt die Option, starte die Probe nicht."
+                         : "In Instagram choose + → Live → Share with → Practice. If Practice is missing, do not start a test.")
+                    Text(german
+                         ? "Prüfe im Kontrollzentrum unter Instagram → Audioeingang, ob das iRig ausgewählt ist. Diese App kann die Quelle und die Zielgruppe von Instagram nicht prüfen."
+                         : "In Control Center, verify the iRig under Instagram → Audio Input. Echoelmusic cannot check Instagram’s input or audience.")
+                }
+            }
+            .navigationTitle(german ? "Kameraprobe" : "Camera rehearsal")
+            .navigationBarTitleDisplayMode(.inline)
+        } label: {
+            Label(german ? "Instagram mit Kamera und USB-Ton" : "Instagram with camera and USB audio", systemImage: "camera")
+                .frame(minHeight: Theme.Size.touch)
+        }
+        .accessibilityHint(german ? "Öffnet eine Anleitung ohne Stream-Key." : "Opens a guide. No stream key needed.")
+        .accessibilityIdentifier("studio.live.instagram.cameraGuide")
     }
 }

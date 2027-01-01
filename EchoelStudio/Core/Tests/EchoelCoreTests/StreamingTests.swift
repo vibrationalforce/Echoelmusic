@@ -148,12 +148,12 @@ final class StreamingTests: XCTestCase {
     }
 
     /// A new destination starts in its platform's recommended shape and bit rate; Instagram
-    /// takes both vertical and longform, every vertical feed starts vertical.
+    /// recommends vertical. Landscape remains an explicit choice.
     func testAPresetCarriesItsShapeAndBitRate() {
         for platform in [StreamPlatform.tiktok, .youtubeShorts, .instagram] {
             XCTAssertEqual(StreamTarget(platform: platform).format, .vertical, platform.title)
         }
-        XCTAssertEqual(StreamPlatform.instagram.recommendedFormats, [.vertical, .landscape])
+        XCTAssertEqual(StreamPlatform.instagram.recommendedFormats, [.vertical])
         XCTAssertEqual(StreamTarget(platform: .youtube).format, .landscape)
         XCTAssertEqual(StreamTarget(platform: .twitch).format, .landscape)
         XCTAssertEqual(StreamTarget(platform: .twitch).quality.videoKbps, 6_000)
@@ -163,6 +163,56 @@ final class StreamingTests: XCTestCase {
         }
         XCTAssertEqual(StreamTarget(platform: .youtube, format: .square).format, .square,
                        "any destination may choose any shape")
+    }
+
+    func testInstagramPortraitHasItsOwnCanvas() {
+        var target = StreamTarget(platform: .instagram)
+        XCTAssertEqual(target.canvas.pixelWidth, 720)
+        XCTAssertEqual(target.canvas.pixelHeight, 1280)
+        XCTAssertEqual(target.quality, StreamQuality(videoKbps: 4_000, audioKbps: 128))
+        target.format = .landscape
+        XCTAssertEqual(target.canvas, StreamTarget(platform: .youtube).canvas)
+        target.format = .vertical
+        target.instagram720p = false
+        XCTAssertEqual(target.canvas, StreamTarget(platform: .tiktok).canvas)
+        target.instagram720p = true
+        target.platform = .tiktok
+        XCTAssertEqual(target.canvas.pixelWidth, 1080)
+    }
+
+    func testLegacyInstagramTargetKeepsItsSizeUntilEdited() throws {
+        let data = Data(#"""
+            {"id":"26FA7528-03E0-4A04-B3D0-0057F6158750","name":"Portrait","platform":"instagram",
+             "server":"","format":"vertical","quality":{"videoKbps":4000,"audioKbps":192},"isEnabled":false}
+            """#.utf8)
+        var saved = try JSONDecoder().decode(StreamTarget.self, from: data)
+        XCTAssertNil(saved.instagram720p)
+        XCTAssertEqual(saved.canvas.pixelWidth, 1080)
+        XCTAssertEqual(saved.canvas.pixelHeight, 1920)
+        saved.instagram720p = true
+        let updated = try JSONEncoder().encode(saved)
+        let reopened = try JSONDecoder().decode(StreamTarget.self, from: updated)
+        XCTAssertEqual(reopened, saved)
+        XCTAssertEqual(reopened.canvas.pixelHeight, 1280)
+        XCTAssertEqual(reopened.quality.audioKbps, 192)
+        XCTAssertFalse(reopened.isEnabled)
+    }
+
+    func testConcurrentPortraitEncodersShareOnlyEqualCanvases() {
+        let first = StreamTarget(platform: .instagram, isEnabled: true)
+        let next = StreamTarget(platform: .instagram, isEnabled: true)
+        let full = StreamTarget(platform: .youtubeShorts, isEnabled: true)
+        var plan = StreamPlan(targets: [first, next, full], simultaneousLimit: 3)
+        XCTAssertTrue(plan.sendsToInstagram)
+        XCTAssertEqual(plan.enabledCanvases, [first.canvas, full.canvas])
+        XCTAssertEqual(plan.enabledFormats, [.vertical])
+        plan.targets[0].instagram720p = false
+        plan.targets[1].isEnabled = false
+        XCTAssertEqual(plan.enabledCanvases, [full.canvas])
+        plan.targets[0].isEnabled = false
+        XCTAssertFalse(plan.sendsToInstagram)
+        plan.targets[2].isEnabled = false
+        XCTAssertTrue(plan.enabledCanvases.isEmpty)
     }
 
     func testTheQualityStaysInItsRanges() throws {

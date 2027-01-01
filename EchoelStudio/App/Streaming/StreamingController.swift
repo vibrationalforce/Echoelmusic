@@ -81,6 +81,7 @@ final class StreamingController {
     }
 
     func remove(_ id: UUID) {
+        guard !isOn else { return }
         plan.targets.removeAll { $0.id == id }
         StreamKeyStore.removeKey(for: id)
         save()
@@ -144,7 +145,7 @@ final class StreamingController {
         self.sound = sound
         self.engine = engine
         engine.setStreamTap(sound)
-        picture.start(formats: plan.enabledFormats)
+        picture.start(formats: plan.enabledCanvases)
         if picturesPaused { picture.pauseFrames() }
         let publisher = StreamPublisher()
         self.publisher = publisher

@@ -7,7 +7,7 @@ import Metal
 /// The live stream's picture (wave W14): the Field, drawn offscreen at 30 frames a second by its
 /// own `MetalFieldRenderer` — the same clocks, flash guards, shader and looks as the
 /// window on screen (the looks chosen in the Field window, read every frame; live, so a look
-/// that listens to the master's partials hears them as the window does) — once per shape the
+/// that listens to the master's partials hears them as the window does) — once per canvas the
 /// stream carries (9:16, 16:9, 1:1, 4:5), each at its encoded size.
 /// This picture leaves the device, so its snapshot carries the body only as far as it may leave
 /// (`FieldFrame.streamed`): a heart rate read from Apple Health moves the window, never the stream.
@@ -22,7 +22,7 @@ import Metal
 final class FieldStreamSource {
     struct Frame: @unchecked Sendable {
         let sampleBuffer: CMSampleBuffer
-        let format: StreamFormat
+        let canvas: StreamCanvas
     }
 
     /// The drawn frames, oldest first; the newest few wait while the publisher is busy.
@@ -39,7 +39,7 @@ final class FieldStreamSource {
     private let textureCache: CVMetalTextureCache
     private weak var store: ProjectStore?
     private weak var engine: AudioEngine?
-    private var lanes: [StreamFormat: Lane] = [:]
+    private var lanes: [StreamCanvas: Lane] = [:]
     private var ticker: Task<Void, Never>?
 
     /// Nil on a device without Metal: there the stream has no picture to send.
@@ -57,7 +57,7 @@ final class FieldStreamSource {
     }
 
     /// Starts drawing `formats`, or changes which ones are drawn.
-    func start(formats: [StreamFormat]) {
+    func start(formats: [StreamCanvas]) {
         for format in Array(lanes.keys) where !formats.contains(format) {
             lanes[format]?.renderer.letGo()
             lanes[format] = nil
@@ -135,7 +135,7 @@ final class FieldStreamSource {
             let encoded = lane.renderer.render(into: texture) {
                 guard let sample = Self.sample(handoff.pixel, at: time) else { return }
                 _ = handoff.texture
-                continuation.yield(Frame(sampleBuffer: sample, format: format))
+                continuation.yield(Frame(sampleBuffer: sample, canvas: format))
             }
             if !encoded { skippedFrames += 1 }
         }
@@ -144,7 +144,7 @@ final class FieldStreamSource {
     /// A few buffers per shape: one being drawn, one being encoded, one waiting.
     private static let poolLimit = 6
 
-    private static func makePool(_ format: StreamFormat) -> CVPixelBufferPool? {
+    private static func makePool(_ format: StreamCanvas) -> CVPixelBufferPool? {
         let pixels: [CFString: Any] = [
             kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA,
             kCVPixelBufferWidthKey: format.pixelWidth,
