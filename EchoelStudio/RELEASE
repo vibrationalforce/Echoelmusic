@@ -1,23 +1,28 @@
-1.0 (10108) — Internal Studio · Takes that stay, jam starts, written score, plug-in recall
+1.0 (10109) — Internal Studio · Sources side by side, Instagram in portrait
 
-Internal TestFlight only. Use headphones at low level and copies of songs. Keep originals and recovery files. Do not send private audio, credentials or body data. Nothing below has been checked on a device yet.
+Internal TestFlight for iPhone and iPad only. Use headphones at low level and copies of songs. Do not enter private addresses, send private audio or share a stream key. Nothing below has been checked on a device yet.
 
-New since 10107:
-- A loop take keeps every pass, and a MIDI take cut off by a crash comes back once when the song opens again, with its bends.
-- In a jam, Play waits for the next bar line and says so. Stop before the bar calls the start off, also from the watch.
-- World Jam has One beat later beside One bar later. Both players need this version.
-- The song opens as a written score and leaves as PDF or MusicXML. Picture points take timecode, and a hit can land on a bar.
-- Echoel Acid in PolySynth, voice activation in Voice & Melody, voxel surfaces for Field and Film Director, and finding music clips by the words in their subtitles.
-- A turn of a plug-in control is one step of Undo. Effects come and go without a jump.
+New since 10108:
+- Browser & Streams reads up to three public pages or HLS playlists side by side. You choose each source, and each one stops, resets and fails on its own.
+- A new Instagram destination sends 720 × 1280. Saved destinations keep their size. Two sizes can go out at once, each to its own destination.
+- Destinations stay as they are while a stream is on. Removing a key says when it did not work.
 
-1. Set a loop of two bars, record a MIDI take of a few passes on an empty instrument track and swipe the app away while it records. Open the song again. Is the take there exactly once, with its bends?
+Picture and sound, by path:
+- Every destination in Echoelmusic: the Field and the master mix. No camera picture. YouTube, Twitch, Kick, Facebook, LinkedIn, X, Vimeo, Restream, Owncast, PeerTube and Mixcloud start at 1920 × 1080. YouTube Shorts and TikTok start at 1080 × 1920, Instagram at 720 × 1280.
+- Instagram app: the phone's camera with a mixer through the iRig and USB-C. Echoelmusic takes no part and cannot check the sound. The guide is on the Go Live page.
+- Browser & Streams: text and playlist state only. It plays no picture or sound and sends none.
+- Connected means that the server took the stream. It does not say who can watch.
 
-2. Join a jam from a second iPhone while the host plays. Does the joining phone say Starts on the next bar and stay silent until then? Do it again and press Stop before the bar, once on the phone and once on the watch. Does it stay silent?
+Do not send to a public audience for these tests. Stop if a service offers no private or practice mode.
 
-3. Unplug the audio interface during an audio take, plug it in again and open the song once more. Is everything up to that moment there, and does Export Stems give files that open one by one in another app and sound like the tracks?
+1. In Browser & Streams, enter the three HLS test lists on Wi-Fi, choose all three, read them and stop the second one during the pause. Do the other two finish, and can you do it with one thumb?
 
-4. Turn a control in an AUv3 plug-in, change the instrument, press Undo until both are back, save and open the song again. Does the plug-in sound as you left it?
+2. Repeat it with VoiceOver and the largest text. Is it clear which source is read, stopped or failed, and can you reach every button?
 
-5. With VoiceOver on, open Score, move through a page, export MusicXML and open it in a notation app. Can you reach every control, does scrolling leave values alone, and do bars, ties and tempo match the song?
+3. Close Echoelmusic. Connect the mixer to the iRig and the iRig to the phone, then follow the guide on the Go Live page. In the Camera recording, does the mix drop out when you mute the feed to the iRig?
 
-Switch on Show Render Load (song menu, Play and Sync) and note peak, late and gaps. Attach Share Report (song menu, Report…). Add iPhone, iOS, interface, free space and whether the phone was warm. Note the first problem and its exact time. Keep distribution internal.
+4. In Instagram Live Producer, choose Practice and send the Field with the master from Echoelmusic for two minutes. Is the picture upright and whole, does the sound stay in time, and does Stop end it on both sides?
+
+5. During a practice stream, play a song, open Browser & Streams and go back, then switch to another app. Does the sound stay clean, does reading leave the stream alone, and does the page say why the stream ended after the switch?
+
+Switch on Show Render Load (song menu, Play and Sync) and note peak, late and gaps. Attach Share Report (song menu, Report…). Add iPhone, iOS, interface, network and whether the phone was warm. Note the first problem and its exact time. Keep distribution internal.
