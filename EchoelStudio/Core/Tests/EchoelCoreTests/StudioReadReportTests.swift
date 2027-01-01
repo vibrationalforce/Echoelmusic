@@ -68,6 +68,24 @@ final class StudioReadReportTests: XCTestCase {
         XCTAssertNil(Self.report([first, Array(second.dropLast())]))
     }
 
+    @MainActor func testAChannelKeepsItsNumberWhenItsNeighbourWasStopped() async throws {
+        let sources = try XCTUnwrap(StudioReadSource.batch(StudioReadSource.testLists))
+        let first = try await Self.sample(sources, sequence: 2)
+        let second = try await Self.sample(sources, sequence: 3)
+        let mixed: [[StudioProbe]] = [[], [first[1]], [first[2], second[2]]]
+        let receipt = try XCTUnwrap(StudioReadReport(channels: mixed, device: "fixture", system: "test", build: "0",
+                                                     includeExtracts: false))
+        XCTAssertEqual(receipt.rounds.map { $0.map(\.channel) }, [[2, 3], [3]])
+        XCTAssertEqual(receipt.rounds.last?.first?.outcome, "progressing")
+        XCTAssertEqual(receipt.preset, "manual")
+        let refused: [[[StudioProbe]]] = [[[], []], [[first[0]], [first[0]]], [[first[0], second[1]]],
+                                          [[second[0], first[0]]]]
+        for wrong in refused {
+            XCTAssertNil(StudioReadReport(channels: wrong, device: "fixture", system: "test", build: "0",
+                                          includeExtracts: false))
+        }
+    }
+
     @MainActor func testOnlyMatchingCurrencyAndPeriodFromDistinctSourcesCompare() async throws {
         let sources = try XCTUnwrap(StudioReadSource.batch(["https://example.org/one", "https://example.org/two"]))
         let pages = try await StudioProbe.read(sources) { source in

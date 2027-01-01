@@ -32,35 +32,53 @@ public struct StudioReadReport: Encodable, Sendable {
     public let preset: String
     public let rounds: [[Row]]
 
+    /// The same sources in every round, numbered in their order.
     public init?(samples: [[StudioProbe]], device: String, system: String, build: String, includeExtracts: Bool) {
         guard (1...2).contains(samples.count), let first = samples.first, (1...3).contains(first.count),
-              Set(first.map(\.source)).count == first.count,
               samples.allSatisfy({ $0.map(\.source) == first.map(\.source) }) else { return nil }
-        if samples.count == 2 {
-            for (a, b) in zip(first, samples[1]) {
-                guard let interval = b.interval(since: a), interval > 0 else { return nil }
+        self.init(channels: first.indices.map { index in samples.map { $0[index] } },
+                  device: device, system: system, build: build, includeExtracts: includeExtracts)
+    }
+
+    /// Each channel's own rounds, which may differ in number: one channel can be stopped or read
+    /// once while its neighbour was compared. A row keeps the number of its channel on the screen.
+    public init?(channels: [[StudioProbe]], device: String, system: String, build: String, includeExtracts: Bool) {
+        let read = channels.filter { !$0.isEmpty }
+        let sources = read.compactMap { $0.first?.source }
+        guard (1...3).contains(channels.count), !read.isEmpty, Set(sources).count == sources.count else { return nil }
+        for channel in read {
+            guard channel.count <= 2, let first = channel.first else { return nil }
+            for later in channel.dropFirst() {
+                guard let interval = later.interval(since: first), interval > 0 else { return nil }
             }
         }
         self.device = device
         self.system = system
         self.build = build
-        preset = first.map { $0.source.url.absoluteString } == StudioReadSource.testLists ? "ireplay-ladder" : "manual"
-        rounds = samples.enumerated().map { round, observations in
-            observations.enumerated().map { index, sample in
-                let base = round == 0 ? nil : first[index]
-                let extracted = sample.page.map {
-                    Extract(title: $0.title, summary: $0.summary, issues: $0.issues,
-                            prices: $0.prices, licenses: $0.licenses, links: $0.links.count)
-                }
-                return Row(channel: index + 1, captured: sample.captured,
-                           elapsedMS: sample.interval(since: base).map { Int($0 * 1000) },
-                           latencyMS: sample.latencyMS,
-                           outcome: sample.problem?.rawValue ?? sample.state(since: base)?.rawValue ?? "page",
-                           sequence: sample.playlist?.lastSequence,
-                           targetSeconds: sample.playlist?.targetDuration,
-                           variants: sample.playlist?.variantCount, page: includeExtracts ? extracted : nil)
+        preset = sources.map { $0.url.absoluteString } == StudioReadSource.testLists ? "ireplay-ladder" : "manual"
+        rounds = (0..<2).compactMap { (round: Int) -> [Row]? in
+            let rows = channels.enumerated().compactMap { (index: Int, channel: [StudioProbe]) -> Row? in
+                guard channel.indices.contains(round) else { return nil }
+                return Self.row(channel[round], since: round == 0 ? nil : channel[0], channel: index + 1,
+                                includeExtracts: includeExtracts)
             }
+            return rows.isEmpty ? nil : rows
         }
+    }
+
+    private static func row(_ sample: StudioProbe, since base: StudioProbe?, channel: Int,
+                            includeExtracts: Bool) -> Row {
+        let extracted = sample.page.map {
+            Extract(title: $0.title, summary: $0.summary, issues: $0.issues,
+                    prices: $0.prices, licenses: $0.licenses, links: $0.links.count)
+        }
+        return Row(channel: channel, captured: sample.captured,
+                   elapsedMS: sample.interval(since: base).map { Int($0 * 1000) },
+                   latencyMS: sample.latencyMS,
+                   outcome: sample.problem?.rawValue ?? sample.state(since: base)?.rawValue ?? "page",
+                   sequence: sample.playlist?.lastSequence,
+                   targetSeconds: sample.playlist?.targetDuration,
+                   variants: sample.playlist?.variantCount, page: includeExtracts ? extracted : nil)
     }
 
     public func json() throws -> Data {

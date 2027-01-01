@@ -204,29 +204,6 @@ final class StudioProbeTests: XCTestCase {
         XCTAssertEqual(StudioReadSource.batch([good, "", second])?.count, 2)
     }
 
-    @MainActor func testSummaryRequiresEvidenceOfProgressForEachChannel() async throws {
-        let sources = try XCTUnwrap(StudioReadSource.batch(StudioReadSource.testLists))
-        let first = try await StudioProbe.read(sources) { _ in Self.window(8) }
-        let same = try await StudioProbe.read(sources) { _ in Self.window(8) }
-        let next = try await StudioProbe.read(sources) { source in
-            if source == sources[1] { throw StudioProbe.Problem.http }
-            return Self.window(source == sources[0] ? 9 : 7)
-        }
-        // A single-variant master still says nothing about segment progress.
-        XCTAssertEqual(sources.first?.url.lastPathComponent, "rate_5_28.m3u8")
-        let withMaster = try await StudioProbe.read(sources) { source in
-            if source != sources[0] { return Self.window(9) }
-            let master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=7700000\nrate_5_28.m3u8\n"
-            return StudioProbe.Reply(mime: "application/vnd.apple.mpegurl", data: Data(master.utf8))
-        }
-        XCTAssertEqual(withMaster[0].state(since: first[0]), .master)
-        XCTAssertTrue(StudioProbe.summary([first, withMaster]).contains("2 von 3"))
-        XCTAssertTrue(StudioProbe.summary([first]).contains("ohne Vergleich"))
-        XCTAssertTrue(StudioProbe.summary([first, same]).contains("0 von 3"))
-        XCTAssertTrue(StudioProbe.summary([first, next]).contains("1 von 3 · 1 Abruffehler"))
-        XCTAssertEqual(StudioProbe.summary([first, Array(next.reversed())]), "Kein vollständiger Vergleich.")
-    }
-
     @MainActor func testDisguisedPlaylistNeverAppearsAsReadableText() async throws {
         let source = try XCTUnwrap(StudioReadSource("https://example.org/index"))
         for prefix in [" ", "\r\n", "\u{feff}", " \u{feff}\n", "banner\n", "\u{1b}"] {

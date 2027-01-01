@@ -111,27 +111,6 @@ public struct StudioProbe: Sendable {
         return playlist?.state(since: elapsed == nil ? nil : first?.playlist, elapsed: elapsed ?? 0)
     }
 
-    /// A successful request alone says nothing about media progression.
-    /// Include channels that stopped returning a playlist in the second round.
-    public static func summary(_ samples: [[Self]]) -> String {
-        guard (1...2).contains(samples.count), let first = samples.first, !first.isEmpty,
-              let last = samples.last, first.map(\.source) == last.map(\.source) else {
-            return "Kein vollständiger Vergleich."
-        }
-        let errors = samples.joined().filter { $0.problem != nil }.count
-        let pairs = zip(first, last).filter { $0.0.playlist != nil || $0.1.playlist != nil }
-        var result = samples.count == 1 ? "Eine Messung" : "Zwei Messungen"
-        if !pairs.isEmpty {
-            if samples.count == 1 {
-                result += " · HLS ohne Vergleich"
-            } else {
-                let progress = pairs.filter { $0.1.state(since: $0.0) == .progressing }.count
-                result += " · HLS-Fortschritt bei \(progress) von \(pairs.count)"
-            }
-        }
-        return result + " · \(errors) Abruffehler"
-    }
-
     public func containsLink(to target: Self, expecting phrase: String) -> Bool {
         let word = phrase.trimmingCharacters(in: .whitespacesAndNewlines)
         guard source != target.source, !word.isEmpty, word.count <= 96,

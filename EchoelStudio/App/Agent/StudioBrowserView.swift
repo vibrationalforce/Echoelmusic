@@ -5,15 +5,17 @@ import UIKit
 
 /// Reachable from EchoelAI and from Go Live. This reader owns neither transport
 /// controls nor the publisher's destination list. Every new presentation is empty.
+/// Up to three sources run side by side, each with its own choice, stop, reset and result
+/// (`StudioReadBoard`). Nothing is requested before a source is chosen and read by a tap.
 @MainActor
 struct StudioBrowserView: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
-    @State private var fields = ["", "", ""]
-    @State private var samples = [[StudioProbe]]()
-    @State private var generation = UUID()
-    @State private var work: Task<Void, Never>?
-    @State private var message = "Bereit. Erst beim Start werden Daten abgerufen."
+    @Environment(StreamingController.self) private var streaming: StreamingController?
+    @State private var board = StudioReadBoard()
+    @State private var work: [Int: Task<Void, Never>] = [:]
+    @State private var comparesTwice = true
+    @State private var notice: String?
     @State private var search = ""
     @State private var selected = 0
     @State private var previous: Int?
@@ -21,22 +23,32 @@ struct StudioBrowserView: View {
     @State private var exporting = false
     @State private var exportID = UUID()
 
-    private var latest: [StudioProbe] { samples.last ?? [] }
-    private var active: Bool { work != nil }
-    private var sources: [StudioReadSource]? { StudioReadSource.batch(fields) }
+    private var active: Bool { !board.running.isEmpty }
+    private var pages: [Int] { board.channels.indices.filter { extract($0) != nil } }
+    /// The page on screen: the chosen one while it is there, else the first that was read.
+    private var shown: Int? { pages.contains(selected) ? selected : pages.first }
+
+    private func extract(_ channel: Int) -> StudioWebPage? {
+        board.channels.indices.contains(channel) ? board.channels[channel].latest?.page : nil
+    }
 
     var body: some View {
         let ticket = exportID
         List {
-            controls
-            if !samples.isEmpty {
-                results
-                export
+            kinds
+            templates
+            ForEach(board.channels.indices, id: \.self) { index in
+                channelSection(index)
             }
+            request
+            if !pages.isEmpty { pageSections }
+            if board.channels.contains(where: { !$0.samples.isEmpty }) { export }
         }
         .navigationTitle("Browser & Streams")
         .navigationBarTitleDisplayMode(.inline)
         .scrollDismissesKeyboard(.interactively)
+        // The one main action stays at the lower edge, within a thumb's reach.
+        .safeAreaInset(edge: .bottom) { actionBar }
         .onChange(of: phase) { _, value in
             if value != .active { clear() }
         }
@@ -46,13 +58,37 @@ struct StudioBrowserView: View {
             guard ticket == exportID, phase == .active, report != nil else { return }
             report = nil
             switch result {
-            case .success: message = "Datei gesichert."
-            case .failure: message = "Export abgebrochen oder fehlgeschlagen."
+            case .success: notice = "Datei gesichert."
+            case .failure: notice = "Export abgebrochen oder fehlgeschlagen."
             }
         }
     }
 
-    @ViewBuilder private var controls: some View {
+    // MARK: - What this page does and does not do
+
+    private var kinds: some View {
+        Section {
+            kind("Lesen · hier", "Holt den Text einer öffentlichen Seite oder den Stand einer HLS-Liste. Spielt nichts ab und sendet keinen Ton und kein Bild.")
+            kind("Ansehen · beim Anbieter", "Bild und Ton einer Quelle öffnest du in Safari oder in der App des Anbieters.")
+            kind("Senden · Go Live", streaming?.isOn == true
+                 ? "Dein ausgehender Stream ist gerade an. Lesen ändert daran nichts."
+                 : "Dein ausgehender Stream ist aus. Diese Seite startet ihn nicht.")
+        } header: {
+            Text("Lesen, Ansehen, Senden")
+        } footer: {
+            Text("Instagram mit Kamera und Mischpult läuft über die Instagram-App. Die Anleitung steht unter Go Live.")
+        }
+    }
+
+    private func kind(_ title: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.headline)
+            Text(text).font(.callout)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var templates: some View {
         Section {
             Button("Drei HLS-Testlisten eintragen") { fill(StudioReadSource.testLists) }
                 .accessibilityIdentifier("studio.reader.ireplay")
@@ -65,142 +101,188 @@ struct StudioBrowserView: View {
         } header: {
             Text("Vorlagen")
         } footer: {
-            Text("iReplay.tv · HD, Audio und Einzelbilder desselben Livekanals. Geprüft wird der Fortschritt der Listen. Die Wiedergabequalität bleibt offen.")
+            Text("Trägt nur Adressen ein. iReplay.tv zeigt HD, Audio und Einzelbilder desselben Livekanals. Geprüft wird der Fortschritt der Listen. Die Wiedergabequalität bleibt offen.")
         }
+    }
 
+    // MARK: - One source
+
+    @ViewBuilder private func channelSection(_ index: Int) -> some View {
+        let channel = board.channels[index]
+        let refusal = board.refusal(index)
+        let name = "Quelle \(index + 1)"
         Section {
-            ForEach(0..<3, id: \.self) { i in
-                TextField("HTTPS · Quelle \(i + 1)", text: Binding(get: { fields[i] }, set: { value in
-                    guard !active else { return }
-                    fields[i] = StudioReadSource.draft(value)
-                    invalidate()
-                    if value.utf8.count > 2048 { message = "Adresse zu lang. Maximal 2048 Bytes." }
-                }), axis: .vertical)
-                .lineLimit(1...4)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .keyboardType(.URL)
-                .font(.callout.monospaced())
-                .disabled(active)
-                .accessibilityLabel("HTTPS-Adresse \(i + 1)")
-                .accessibilityIdentifier("studio.reader.source.\(i)")
+            TextField("https://…", text: Binding(get: { board.channels[index].address }, set: { value in
+                guard value != board.channels[index].address else { return }
+                withdrawExport()
+                board.setAddress(value, channel: index)
+            }), axis: .vertical)
+            .lineLimit(1...4)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .keyboardType(.URL)
+            .font(.callout.monospaced())
+            .disabled(channel.isRunning)
+            .accessibilityLabel("HTTPS-Adresse \(index + 1)")
+            .accessibilityIdentifier("studio.reader.source.\(index)")
+            if let refusal, refusal != .empty {
+                Text(explain(refusal)).font(.footnote)
+            }
+            Toggle("\(name) auswählen", isOn: Binding(get: { board.channels[index].isChosen }, set: { value in
+                board.setChosen(value, channel: index)
+            }))
+            .disabled(refusal != nil || channel.isRunning)
+            .accessibilityIdentifier("studio.reader.choose.\(index)")
+            if channel.phase != .idle { status(channel, index: index) }
+            if channel.isRunning {
+                Button("\(name) stoppen", role: .destructive) { stop(index) }
+                    .accessibilityIdentifier("studio.reader.stop.\(index)")
+            } else if channel.isChosen {
+                Button(channel.phase == .idle ? "Nur \(name) lesen" : "\(name) erneut lesen") { start([index]) }
+                    .disabled(refusal != nil || phase != .active)
+                    .accessibilityIdentifier("studio.reader.read.\(index)")
+            }
+            if !channel.isBlank {
+                Button("\(name) zurücksetzen") { reset(index) }
+                    .accessibilityIdentifier("studio.reader.reset.\(index)")
             }
         } header: {
-            Text("Bis zu drei öffentliche Quellen")
-        } footer: {
-            Text("Nur vertrauenswürdige, kostenlose Ziele ohne Schlüssel oder private Pfade. Jeder Anbieter sieht deine IP-Adresse. Kein Mobilfunk, keine Anmeldung, keine Weiterleitungen. Maximal 256 KiB pro Quelle und Runde.")
+            Text(name)
         }
+    }
 
+    private func status(_ channel: StudioReadBoard.Channel, index: Int) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(words(channel.phase)).font(.headline)
+            if let base = channel.base {
+                Text(verbatim: "Runde 1 · " + describe(base, since: nil)).font(.callout.monospacedDigit())
+            }
+            if let latest = channel.latest {
+                Text(verbatim: (channel.base == nil ? "" : "Runde 2 · ") + describe(latest, since: channel.base))
+                    .font(.body.monospacedDigit())
+                Text("\(latest.latencyMS) ms · \(latest.captured, style: .time)").font(.caption)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("studio.reader.row.\(index)")
+    }
+
+    private func words(_ phase: StudioReadBoard.Phase) -> String {
+        switch phase {
+        case .idle: "Bereit"
+        case .reading(let round): round == 1 ? "Liest …" : "Liest zum zweiten Mal …"
+        case .pausing: "Wartet 15 Sekunden auf die zweite Runde"
+        case .stopped: "Gestoppt"
+        case .finished: "Fertig"
+        }
+    }
+
+    private func explain(_ refusal: StudioReadBoard.Refusal) -> String {
+        switch refusal {
+        case .empty: "Noch keine Adresse."
+        case .tooLong: "Adresse zu lang. Maximal 2048 Bytes. Bitte zurücksetzen oder ersetzen."
+        case .notPublic: "Bitte eine HTTPS-Adresse ohne IP, Port, Parameter oder Fragment eintragen."
+        case .sameAs(let other): "Steht schon bei Quelle \(other + 1)."
+        }
+    }
+
+    // MARK: - Before and during a read
+
+    private var request: some View {
         Section {
-            if active {
-                Button("Messung stoppen", role: .destructive) {
-                    cancel()
-                    announceStatus()
-                }
-                    .accessibilityIdentifier("studio.reader.stop")
-            } else {
-                Button("Zweimal messen · 15 s Pause") { start(repeatCheck: true) }
-                    .disabled(sources == nil || phase != .active)
-                    .accessibilityIdentifier("studio.reader.watch")
-                Button("Einmal lesen") { start(repeatCheck: false) }
-                    .disabled(sources == nil || phase != .active)
-                    .accessibilityIdentifier("studio.reader.read")
+            if let notice { Text(notice) }
+            Text(board.summary)
+                .accessibilityIdentifier("studio.reader.status")
+            let targets = board.ready.compactMap { board.source($0)?.url.host }
+            if !targets.isEmpty {
+                Text(verbatim: "Anfrage geht an · " + targets.joined(separator: ", "))
             }
-            if !active && sources == nil && fields.contains(where: { !$0.isEmpty }) {
-                if let index = fields.firstIndex(of: StudioReadSource.tooLong) {
-                    Button("Zu lange Adresse in Feld \(index + 1) entfernen") {
-                        fields[index] = ""
-                        invalidate()
-                    }
-                } else {
-                    Text("Bitte unterschiedliche HTTPS-Adressen ohne IP, Port, Parameter oder Fragment eintragen.")
-                }
-            }
-            HStack {
-                if active { ProgressView() }
-                Text(message).font(.footnote)
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("studio.reader.status")
-            Button("Leeren") { clear() }
+            Toggle("Nach 15 Sekunden ein zweites Mal lesen", isOn: $comparesTwice)
+                .disabled(active)
+                .accessibilityIdentifier("studio.reader.watch")
+            if !board.isBlank { Button("Alles leeren") { clear() } }
+        } header: {
+            Text("Auswahl und Datenfluss")
         } footer: {
-            Text("Im Vordergrund lassen. Beim Verlassen oder Sperren wird die Messung verworfen. Ein laufender Sendestream bleibt unabhängig davon aktiv.")
+            Text("Dein iPhone fragt jede ausgewählte Quelle direkt. Jeder Anbieter sieht deine IP-Adresse und den Pfad. Nur über WLAN, ohne Anmeldung, Cookies oder Weiterleitungen, höchstens 256 KiB je Quelle und Runde. Bitte keine Stream-Keys oder privaten Adressen eintragen. Seiteninhalte sind nur Text und lösen nichts aus. Beim Verlassen dieser Ansicht, beim Sperren und beim Wechsel der App wird alles verworfen. Ein Sendestream läuft beim Zurückgehen in Echoelmusic weiter. Wechselt die App in den Hintergrund, endet der Sendestream.")
         }
     }
 
-    @ViewBuilder private var results: some View {
-        let rounds = samples
-        let rows = rounds.last ?? []
-        let choice = selected
-        let slots = StudioReadSource.slots(fields)
-        Section("Messung \(rounds.count)") {
-            ForEach(rows.indices, id: \.self) { i in
-                let base = rounds.count == 2 && rounds[0].indices.contains(i) ? rounds[0][i] : nil
-                let item = rows[i]
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("Kanal \(i + 1) · \(item.source.url.host ?? "")").font(.headline)
-                    if slots.indices.contains(i), slots[i] != i {
-                        Text("Adresse aus Feld \(slots[i] + 1)").font(.caption)
-                    }
-                    Text(verbatim: item.source.url.lastPathComponent).font(.caption).lineLimit(2)
-                    if let base {
-                        Text(verbatim: "Runde 1 · " + describe(base, since: nil)).font(.caption.monospacedDigit())
-                    }
-                    Text(verbatim: (base == nil ? "" : "Runde 2 · ") + describe(item, since: base))
-                        .font(.body.monospacedDigit())
-                    Text("\(item.latencyMS) ms · \(item.captured, style: .time)").font(.caption)
+    private var actionBar: some View {
+        let ready = board.ready
+        return Group {
+            if active {
+                Button(role: .destructive) {
+                    stopAll()
+                } label: {
+                    Text("Alle stoppen").frame(maxWidth: .infinity, minHeight: 48)
                 }
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("studio.reader.row.\(i)")
+                .accessibilityIdentifier("studio.reader.stop")
+            } else {
+                Button {
+                    start(ready)
+                } label: {
+                    Text(ready.isEmpty ? "Erst eine Quelle auswählen" : (ready.count == 1 ? "1 Quelle lesen" : "\(ready.count) Quellen gleichzeitig lesen"))
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                }
+                .disabled(ready.isEmpty || phase != .active)
+                .accessibilityIdentifier("studio.reader.read")
             }
         }
-        if rows.contains(where: { $0.page != nil }) {
-            Section("Seiten lesen") {
-                TextField("Text suchen oder Linkziel prüfen", text: $search)
-                    .autocorrectionDisabled()
-                    .onChange(of: search) { _, value in
-                        if value.count > 96 { search = String(value.prefix(96)) }
-                    }
-                ForEach(rows.indices, id: \.self) { i in
-                    if let page = rows[i].page {
-                        Button {
-                            select(i)
-                        } label: {
-                            Label("\(i + 1) · \(page.title)", systemImage: i == choice ? "checkmark.circle" : "doc.text")
-                        }
-                        .accessibilityAddTraits(i == choice ? .isSelected : [])
-                        if !search.isEmpty {
-                            let found = [page.title, page.summary, page.text].contains {
-                                $0.localizedCaseInsensitiveContains(search)
-                            }
-                            Text(found ? "Text gefunden" : "Kein Treffer im Auszug").font(.caption)
-                        }
-                    }
+        .buttonStyle(.bordered)
+        .padding(.horizontal)
+        .padding(.vertical, 4)
+        .background(.bar)
+    }
+
+    // MARK: - Pages
+
+    @ViewBuilder private var pageSections: some View {
+        Section("Seiten lesen") {
+            TextField("Text suchen oder Linkziel prüfen", text: $search)
+                .autocorrectionDisabled()
+                .onChange(of: search) { _, value in
+                    if value.count > 96 { search = String(value.prefix(96)) }
                 }
-                if let previous {
-                    Button("Zurück zu Kanal \(previous + 1)") {
-                        selected = previous
-                        self.previous = nil
-                    }
+            ForEach(pages, id: \.self) { index in
+                if let page = extract(index) { pageRow(page, index: index) }
+            }
+            if let previous, previous != shown, pages.contains(previous) {
+                Button("Zurück zu Quelle \(previous + 1)") {
+                    selected = previous
+                    self.previous = nil
                 }
             }
-            if rows.indices.contains(choice), let page = rows[choice].page {
-                reading(page, rows: rows, choice: choice)
-            }
-            let comparisons = StudioProbe.comparisons(rows)
-            if !comparisons.isEmpty {
-                Section {
-                    ForEach(comparisons, id: \.self) { Text(verbatim: $0) }
-                } header: {
-                    Text("Preisspanne und Differenz")
-                } footer: {
-                    Text("Nur gleiche Währung und Laufzeit. Konditionen und Steuern am Original prüfen.")
-                }
+        }
+        if let shown, let page = extract(shown) { reading(page, channel: shown) }
+        let comparisons = StudioProbe.comparisons(board.channels.compactMap(\.latest))
+        if !comparisons.isEmpty {
+            Section {
+                ForEach(comparisons, id: \.self) { Text(verbatim: $0) }
+            } header: {
+                Text("Preisspanne und Differenz")
+            } footer: {
+                Text("Nur gleiche Währung und Laufzeit. Konditionen und Steuern am Original prüfen.")
             }
         }
     }
 
-    @ViewBuilder private func reading(_ page: StudioWebPage, rows: [StudioProbe], choice: Int) -> some View {
+    @ViewBuilder private func pageRow(_ page: StudioWebPage, index: Int) -> some View {
+        Button {
+            select(index)
+        } label: {
+            Label("\(index + 1) · \(page.title)", systemImage: index == shown ? "checkmark.circle" : "doc.text")
+        }
+        .accessibilityAddTraits(index == shown ? .isSelected : [])
+        if !search.isEmpty {
+            let found = [page.title, page.summary, page.text].contains {
+                $0.localizedCaseInsensitiveContains(search)
+            }
+            Text(found ? "Text gefunden" : "Kein Treffer im Auszug").font(.caption)
+        }
+    }
+
+    @ViewBuilder private func reading(_ page: StudioWebPage, channel: Int) -> some View {
         Section {
             Text(verbatim: page.summary)
             DisclosureGroup("Lesetext") {
@@ -210,22 +292,13 @@ struct StudioBrowserView: View {
             if !page.licenses.isEmpty { Text(verbatim: "Lizenzangaben · " + page.licenses.joined(separator: ", ")) }
             if !page.issues.isEmpty { Text(verbatim: page.issues.joined(separator: "\n")) }
         } header: {
-            Text("Kanal \(choice + 1) · Auszug")
+            Text("Quelle \(channel + 1) · Auszug")
         } footer: {
             Text("Statische Inhalte. Preise und Lizenzangaben bleiben Hinweise.")
         }
         Section {
-            ForEach(rows.indices, id: \.self) { target in
-                if target != choice, rows[target].page != nil {
-                    let linked = page.links.contains { StudioReadSource($0) == rows[target].source }
-                    Button(linked ? "Link zu Kanal \(target + 1) öffnen" : "Kein Link zu Kanal \(target + 1)") {
-                        select(target)
-                    }.disabled(!linked)
-                    if linked && !search.isEmpty {
-                        let found = rows[choice].containsLink(to: rows[target], expecting: search)
-                        Text(found ? "Link und Zieltext gefunden" : "Zieltext fehlt")
-                    }
-                }
+            ForEach(pages.filter { $0 != channel }, id: \.self) { target in
+                linkRow(from: channel, page: page, to: target)
             }
             DisclosureGroup("Linkziele · \(page.links.count)") {
                 ForEach(page.links, id: \.self) { address in
@@ -237,12 +310,25 @@ struct StudioBrowserView: View {
         }
     }
 
+    @ViewBuilder private func linkRow(from channel: Int, page: StudioWebPage, to target: Int) -> some View {
+        if let here = board.channels[channel].latest, let there = board.channels[target].latest {
+            let linked = page.links.contains { StudioReadSource($0) == there.source }
+            Button(linked ? "Link zu Quelle \(target + 1) öffnen" : "Kein Link zu Quelle \(target + 1)") {
+                select(target)
+            }
+            .disabled(!linked)
+            if linked && !search.isEmpty {
+                Text(here.containsLink(to: there, expecting: search) ? "Link und Zieltext gefunden" : "Zieltext fehlt")
+            }
+        }
+    }
+
     private var export: some View {
         Section {
             Button("Messprotokoll sichern") { save(details: false) }
                 .disabled(active)
                 .accessibilityIdentifier("studio.reader.receipt")
-            if latest.contains(where: { $0.page != nil }) {
+            if !pages.isEmpty {
                 Button("Mit Seitenauszügen sichern") { save(details: true) }.disabled(active)
             }
         } footer: {
@@ -281,87 +367,96 @@ struct StudioBrowserView: View {
     }
 
     private func select(_ index: Int) {
-        guard index != selected, latest.indices.contains(index) else { return }
-        previous = selected
+        guard index != shown, pages.contains(index) else { return }
+        previous = shown
         selected = index
     }
 
+    // MARK: - Actions
+
     private func fill(_ values: [String]) {
-        guard !active, values.count == 3 else { return }
-        fields = values
-        invalidate()
-        message = "Adressen prüfen und Messung starten."
+        guard !active else { return }
+        clear()
+        for (index, value) in values.enumerated() { board.setAddress(value, channel: index) }
+        notice = "Adressen eingetragen. Wähle aus, welche gelesen werden."
     }
 
-    private func invalidate() {
-        samples = []
-        previous = nil
-        selected = 0
-        search = ""
+    /// An export on its way belongs to the results it was made from.
+    private func withdrawExport() {
         exportID = UUID()
         exporting = false
         report = nil
-        message = "Bereit."
+        notice = nil
     }
 
-    private func announceStatus() {
-        if voiceOver, phase == .active {
-            Theme.Accessibility.announce(Announcement(message, priority: .normal))
+    private func start(_ channels: [Int]) {
+        guard phase == .active else { return }
+        withdrawExport()
+        for channel in channels {
+            guard let ticket = board.begin(channel, rounds: comparesTwice ? StudioReadBoard.maximumRounds : 1) else { continue }
+            work[channel] = Task { await run(ticket) }
         }
     }
 
-    private func cancel() {
-        generation = UUID()
-        work?.cancel()
-        work = nil
-        invalidate()
-        message = "Abgebrochen. Keine Ergebnisse übernommen."
+    /// One source's own run. Its failure, its pause and its end touch no other source.
+    private func run(_ ticket: StudioReadBoard.Ticket) async {
+        do {
+            for round in 0..<ticket.rounds {
+                if round > 0 {
+                    try await Task.sleep(for: .seconds(15))
+                    guard board.resume(ticket) else { return }
+                }
+                let read = try await StudioProbe.read([ticket.source]) { source in
+                    try await StudioReaderTransport.fetch(source)
+                }
+                guard let sample = read.first, board.record(sample, for: ticket) else { return }
+            }
+        } catch {
+            board.abandon(ticket)
+            return
+        }
+        work[ticket.channel] = nil
+        if active {
+            announce("Quelle \(ticket.channel + 1) fertig.", priority: .queued)
+        } else {
+            announce(board.summary, priority: .normal)
+        }
+    }
+
+    private func stop(_ channel: Int) {
+        work.removeValue(forKey: channel)?.cancel()
+        board.stop(channel)
+        announce("Quelle \(channel + 1) gestoppt.", priority: .normal)
+    }
+
+    private func stopAll() {
+        for channel in board.running {
+            work.removeValue(forKey: channel)?.cancel()
+            board.stop(channel)
+        }
+        announce(board.summary, priority: .normal)
+    }
+
+    private func reset(_ channel: Int) {
+        work.removeValue(forKey: channel)?.cancel()
+        withdrawExport()
+        board.reset(channel)
+        announce("Quelle \(channel + 1) zurückgesetzt.", priority: .normal)
     }
 
     private func clear() {
-        cancel()
-        fields = ["", "", ""]
-        message = "Sitzung geleert."
+        for task in work.values { task.cancel() }
+        work = [:]
+        withdrawExport()
+        board = StudioReadBoard()
+        search = ""
+        selected = 0
+        previous = nil
     }
 
-    private func start(repeatCheck: Bool) {
-        guard !active, phase == .active, let sources else { return }
-        invalidate()
-        let current = UUID()
-        generation = current
-        message = "Erste Messung läuft …"
-        work = Task { @MainActor in
-            defer { if generation == current { work = nil } }
-            do {
-                for round in 0..<(repeatCheck ? 2 : 1) {
-                    if round == 1 {
-                        message = "Erste Runde abgeschlossen. Zweite Messung in 15 Sekunden."
-                        try await Task.sleep(for: .seconds(15))
-                        guard generation == current, phase == .active else { return }
-                        message = "Zweite Messung läuft …"
-                    }
-                    let rows = try await StudioProbe.read(sources) { source in
-                        try await StudioReaderTransport.fetch(source)
-                    }
-                    try Task.checkCancellation()
-                    guard generation == current, phase == .active else { return }
-                    samples.append(rows)
-                    if !rows.indices.contains(selected) || rows[selected].page == nil {
-                        previous = nil
-                        selected = rows.firstIndex(where: { $0.page != nil }) ?? 0
-                    } else if let prior = previous, !rows.indices.contains(prior) || rows[prior].page == nil {
-                        previous = nil
-                    }
-                }
-                message = StudioProbe.summary(samples)
-                announceStatus()
-            } catch {
-                guard generation == current else { return }
-                invalidate()
-                message = "Messung unterbrochen."
-                announceStatus()
-            }
-        }
+    private func announce(_ text: String, priority: Announcement.Priority) {
+        guard voiceOver, phase == .active else { return }
+        Theme.Accessibility.announce(Announcement(text, priority: priority))
     }
 
     private func save(details: Bool) {
@@ -372,14 +467,15 @@ struct StudioBrowserView: View {
         #else
         let device = UIDevice.current.model == "iPhone" && !ProcessInfo.processInfo.isiOSAppOnMac ? "iPhone" : "other"
         #endif
-        guard !active, let record = StudioReadReport(samples: samples, device: device,
+        guard !active, let record = StudioReadReport(channels: board.samples, device: device,
             system: UIDevice.current.systemVersion,
             build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown",
             includeExtracts: details), let data = try? record.json() else {
-            message = "Kein vollständiger Messstand zum Sichern."
+            notice = "Kein vollständiger Messstand zum Sichern."
             return
         }
         exportID = UUID()
+        notice = nil
         report = StudioReadDocument(data: data)
         exporting = true
     }
