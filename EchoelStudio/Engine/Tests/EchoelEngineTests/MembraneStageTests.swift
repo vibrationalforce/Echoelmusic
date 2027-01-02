@@ -124,6 +124,13 @@ final class MembraneStageTests: XCTestCase {
         render(engine, blocks: 30, each: breathe)
         XCTAssertEqual(try angle(engine), base + Membrane.breathTurn, accuracy: 0.01)
 
+        engine.membrane.set(allowed, restarting: true)
+        XCTAssertNil(engine.membrane.read())
+        render(engine, blocks: 30)
+        XCTAssertEqual(try angle(engine), base, accuracy: 0.01, "no stale breath on resume")
+        render(engine, blocks: 30, each: breathe)
+        XCTAssertEqual(try angle(engine), base + Membrane.breathTurn, accuracy: 0.01)
+
         engine.membrane.set(choice)
         render(engine, blocks: 30, each: breathe)
         XCTAssertEqual(try angle(engine), base, accuracy: 0.01, "revoked")

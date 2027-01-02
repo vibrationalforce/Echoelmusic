@@ -128,10 +128,10 @@ public final class MembraneStage: @unchecked Sendable {
 
     /// One writer on the main thread. A permission change, even off then on between
     /// buffers, invalidates the previously rendered picture and cached reading.
-    public func set(_ next: MembraneChoice) {
+    public func set(_ next: MembraneChoice, restarting: Bool = false) {
         let old = choice.load(ordering: .relaxed)
         var generation = old & ~UInt64(0xFFFF)
-        if (old ^ next.word) & 7 != 0 { generation &+= 1 << 16 }
+        if restarting || (old ^ next.word) & 7 != 0 { generation &+= 1 << 16 }
         choice.store(generation | next.word, ordering: .releasing)
     }
 

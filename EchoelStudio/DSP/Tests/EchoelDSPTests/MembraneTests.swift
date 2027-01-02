@@ -243,6 +243,21 @@ final class MembraneTests: XCTestCase {
         XCTAssertEqual(detached.angle, 0, accuracy: 0.01, "a detached note keeps its last shape")
     }
 
+    func testPressureChangesOnlyTheAddressedMembraneLevel() throws {
+        func notes(pressed: Bool) throws -> [MembraneVoiceState] {
+            var synth = PolySynth(patch: patch(), sampleRate: 48_000)
+            synth.setMembrane(MembraneSetting(amount: 0.7, angle: 0.7))
+            synth.noteOn(pitch: 57, velocity: 80, owner: 1)
+            synth.noteOn(pitch: 64, velocity: 80, owner: 2)
+            if pressed { synth.applyNoteExpression(.pressure(.max), pitch: 57, owner: 1) }
+            _ = render(&synth, frames: 12_000)
+            return try [0, 1].map { try XCTUnwrap(synth.membraneState(at: $0)) }
+        }
+        let plain = try notes(pressed: false), pressed = try notes(pressed: true)
+        XCTAssertGreaterThan(pressed[0].one, plain[0].one * 1.3)
+        XCTAssertEqual(plain[1], pressed[1])
+    }
+
     // MARK: The picture
 
     func testThePictureArrivesAtTheSamePlaceAtEveryFrameRate() {

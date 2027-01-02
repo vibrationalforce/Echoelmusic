@@ -1449,9 +1449,6 @@ final class AudioEngine {
                 }
                 defer { if inputPosition == nil, resumes { seek(toTick: restingTick) } }
                 current = EngineCore(sampleRate: sampleRate, preview: preview, body: modulation)
-                heardMembranes = HeardHistory(capacity: 512, forgetAfter: 0.5)
-                lastMembraneSample = nil
-                current.membrane.set(membrane)
                 current.setClickEnabled(clickEnabled)
                 current.setClickLevel(ClickLevel.gain(decibels: clickLevelDB))
                 current.clickSound.set(clickSample)
@@ -1468,6 +1465,11 @@ final class AudioEngine {
                 if let project { publish(project) }
                 inputPosition?.restore(on: current)
             }
+            // The input may have stopped while this graph was suspended. Even when
+            // reusing the core at the same rate, wait for a fresh breath.
+            heardMembranes = HeardHistory(capacity: 512, forgetAfter: 0.5)
+            lastMembraneSample = nil
+            current.membrane.set(membrane, restarting: true)
             // A song at rest starts on the line the ruler shows. The core may stand elsewhere: at bar 1
             // when a call kept it from being made, or where the tempo before a change during a call put
             // that line. Only when it does, for a seek ends the notes held live.
