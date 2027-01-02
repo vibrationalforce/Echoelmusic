@@ -83,7 +83,32 @@ struct FieldWindow: View {
 
     /// A card, not a panel: wide enough to read the picture, narrow enough to leave the view under
     /// it usable. A regular width (an iPad, a phone on its side) gets a larger one.
-    private var width: CGFloat { horizontalSizeClass == .regular ? 240 : 160 }
+    private var width: CGFloat { Self.width(regular: horizontalSizeClass == .regular) }
+
+    fileprivate static func width(regular: Bool) -> CGFloat { regular ? 240 : 160 }
+}
+
+/// Room under the content of a scrolling view for the card in a lower corner, so the last controls
+/// can be scrolled clear of it. Nothing is added while the window is put away or rests at the top.
+private struct FieldWindowClearance: ViewModifier {
+    @AppStorage(FieldWindow.shownKey) private var shown = true
+    @AppStorage(FieldWindow.cornerKey) private var cornerName = CardCorner.bottomTrailing.rawValue
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    private var room: CGFloat {
+        guard shown, !(CardCorner(rawValue: cornerName) ?? .bottomTrailing).isTop else { return 0 }
+        let picture = FieldWindow.width(regular: horizontalSizeClass == .regular) * 10 / 16
+        return picture + Theme.Size.touch + Theme.Space.m
+    }
+
+    func body(content: Content) -> some View {
+        content.padding(.bottom, room)
+    }
+}
+
+extension View {
+    /// For the content inside a scroll view: its last controls come clear of the Field window.
+    func clearsFieldWindow() -> some View { modifier(FieldWindowClearance()) }
 }
 
 /// The Field window in its corner. It owns where the card rests and the drag that moves it, so

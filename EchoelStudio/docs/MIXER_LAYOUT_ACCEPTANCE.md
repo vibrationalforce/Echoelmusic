@@ -21,6 +21,8 @@ or other banner from the operating system.
    the master, reach sends, FX, 3D object, routing and master automation, and close them: the same
    strip must be in view. Repeat on iPad split-width and with an accessibility Dynamic Type size.
    With VoiceOver, Details takes the focus to its heading and Done returns it to the strip.
+   With the Field window in a lower corner, scroll up until the master's Details button and the
+   last control inside Details come clear of it.
 2. On Camera, go to Mixer and observe starting, finding pulse, lock and loss. With Write
    enabled on the scratch song, hold a fader stationary without first moving it. Rail/meter
    position and scroll offset must not shift at cue transitions; the song level and its

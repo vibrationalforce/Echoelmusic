@@ -45,6 +45,7 @@ struct MixerChannelDetail: View {
                     if let track { trackSections(track) } else { masterSections }
                 }
                 .padding(Theme.Space.m)
+                .clearsFieldWindow()
             }
             // Another channel starts at its top, not at the last one's scroll position.
             .id(channel)

@@ -4,7 +4,7 @@ import XCTest
 /// A hit must switch views, including when a playable surface sits above the bar.
 final class SurfaceBarUITests: XCTestCase {
     @MainActor
-    private func launch(largeText: Bool, showKeys: Bool = true) -> XCUIApplication {
+    private func launch(largeText: Bool, showKeys: Bool = true, fieldWindow: Bool = true) -> XCUIApplication {
         continueAfterFailure = false
         // A test that stopped in landscape must not turn the next one.
         XCUIDevice.shared.orientation = .portrait
@@ -14,11 +14,27 @@ final class SurfaceBarUITests: XCTestCase {
         if largeText {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         }
+        // For this launch only; the setting kept on the device stays as it is.
+        if !fieldWindow { app.launchArguments += ["-field.window.shown", "NO"] }
         app.launch()
         let restore = app.buttons["studio.showAllViews"]
         if restore.waitForExistence(timeout: 3) { restore.tap() }
         XCTAssertTrue(app.buttons["studio.surface.arrange"].waitForExistence(timeout: 15))
         return app
+    }
+
+    /// Simulator load can delay the Home transition or skip straight to
+    /// suspension. Require an actual background state, never a second tap.
+    @MainActor
+    private func assertInBackground(_ app: XCUIApplication) {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(15))
+        repeat {
+            let state = app.state
+            if state == .runningBackground || state == .runningBackgroundSuspended { return }
+            if state == .notRunning { XCTFail("App exited after Home"); return }
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
+        } while ContinuousClock.now < deadline
+        XCTFail("Home did not background the app, state = \(app.state.rawValue)")
     }
 
     @MainActor
@@ -90,7 +106,7 @@ final class SurfaceBarUITests: XCTestCase {
         XCTAssertTrue(pads.waitForExistence(timeout: 4))
 
         XCUIDevice.shared.press(.home)
-        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 4) || app.state == .runningBackgroundSuspended)
+        assertInBackground(app)
         app.activate()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 8))
         XCTAssertTrue(instrument.wait(for: \.isSelected, toEqual: true, timeout: 4))
@@ -132,7 +148,7 @@ final class SurfaceBarUITests: XCTestCase {
             XCTAssertTrue(origin.wait(for: \.isSelected, toEqual: true, timeout: 4))
             XCTAssertTrue(pads.waitForExistence(timeout: 4))
             XCUIDevice.shared.press(.home)
-            XCTAssertTrue(app.wait(for: .runningBackground, timeout: 4) || app.state == .runningBackgroundSuspended)
+            assertInBackground(app)
             app.activate()
             XCTAssertTrue(app.wait(for: .runningForeground, timeout: 8))
             XCTAssertTrue(origin.wait(for: \.isSelected, toEqual: true, timeout: 4))
@@ -190,7 +206,7 @@ final class SurfaceBarUITests: XCTestCase {
         XCTAssertTrue(restore.waitForExistence(timeout: 4))
         XCTAssertTrue(arrange.waitForNonExistence(timeout: 4))
         XCUIDevice.shared.press(.home)
-        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 4) || app.state == .runningBackgroundSuspended)
+        assertInBackground(app)
         app.activate()
         XCTAssertTrue(restore.wait(for: \.isHittable, toEqual: true, timeout: 8))
         XCTAssertGreaterThan(restore.frame.width, app.frame.width * 0.75)
@@ -217,13 +233,15 @@ final class SurfaceBarUITests: XCTestCase {
 
     @MainActor
     private func checkMixer(largeText: Bool) throws {
-        let app = launch(largeText: largeText, showKeys: false)
+        let app = launch(largeText: largeText, showKeys: false, fieldWindow: !largeText)
         let mixer = app.buttons["studio.surface.mixer"]
         mixer.tap()
         XCTAssertTrue(mixer.wait(for: \.isSelected, toEqual: true, timeout: 4))
         let all = app.descendants(matching: .any)
         let prefix = "studio.mixer.fader."
-        let faders = all.matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix))
+        // The master is pinned outside the tracks' scroll view, so an open query may answer with it.
+        let faders = all.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND identifier != %@",
+                                              prefix, prefix + "master"))
         let first = faders.firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 6))
         let id = String(first.identifier.dropFirst(prefix.count))
@@ -239,6 +257,15 @@ final class SurfaceBarUITests: XCTestCase {
         let page = scrolls.element(boundBy: 0), rails = scrolls.element(boundBy: 1)
         let master = all[prefix + "master"], masterLevel = all["studio.mixer.level.master"]
         XCTAssertTrue(page.waitForExistence(timeout: 4))
+        // The Field window rests over the master's last rows; the page scrolls them clear of it.
+        // The gestures below run with the window put away, as its own button does.
+        let hideField = app.buttons["Hide Field Window"]
+        if !largeText {
+            XCTAssertTrue(hideField.waitForExistence(timeout: 4))
+            reveal(app.buttons["studio.mixer.details.master"], in: page)
+            hideField.tap()
+            XCTAssertTrue(hideField.waitForNonExistence(timeout: 4))
+        }
         reveal(fader, in: page)
         XCTAssertTrue(master.isHittable, "The master needs no scrolling")
         XCTAssertGreaterThanOrEqual(master.frame.minX, rails.frame.maxX - 1)
@@ -324,7 +351,7 @@ final class SurfaceBarUITests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(pan.value as? String).hasPrefix("Center"))
         // A scroll that starts on Pan must not write a pan value.
         let beforeScroll = pan.frame.midY
-        let below = app.buttons["studio.mixer.details." + id].frame.maxY > page.frame.maxY + 12
+        let below = app.buttons["studio.mixer.details." + id].frame.maxY > visible(page, app).maxY + 12
         let above = middle.withOffset(CGVector(dx: 0, dy: -45))
         middle.press(forDuration: 0.05, thenDragTo: above, withVelocity: .slow, thenHoldForDuration: 0.1)
         XCTAssertTrue(try XCTUnwrap(pan.value as? String).hasPrefix("Center"))
@@ -361,6 +388,11 @@ final class SurfaceBarUITests: XCTestCase {
             try checkLargestTextInLandscape(app, fader: fader, level: level, pan: pan, page: page)
         } else {
             checkReturns(app, id: id, fader: fader, page: page)
+            app.buttons["More"].firstMatch.tap()
+            let window = app.buttons["Field Window"]
+            XCTAssertTrue(window.waitForExistence(timeout: 4))
+            window.tap()
+            XCTAssertTrue(hideField.waitForExistence(timeout: 4))
         }
     }
 
@@ -583,36 +615,52 @@ final class SurfaceBarUITests: XCTestCase {
         add(picture)
     }
 
+    /// The part of a scroll view above the bar of views: its accessibility frame reaches under the
+    /// bar, and a stroke that starts there presses a view's button instead of scrolling (10110).
+    @MainActor
+    private func visible(_ scroll: XCUIElement, _ app: XCUIApplication) -> CGRect {
+        let bounds = scroll.frame.intersection(app.frame)
+        let bar = min(app.buttons["studio.surface.instrument"].frame.minY,
+                      app.buttons["studio.surface.mixer"].frame.minY)
+        let bottom = min(bounds.maxY, bar - 8)
+        XCTAssertGreaterThan(bottom, bounds.minY)
+        return CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: bottom - bounds.minY)
+            .insetBy(dx: 1, dy: 1)
+    }
+
     /// Keep a full rail or Pan in the viewport. The scalable two-line track header
     /// and the level readout can move the lower control below the fold.
     @MainActor
     private func reveal(_ control: XCUIElement, in scroll: XCUIElement, sideways: Bool = true) {
         let app = XCUIApplication()
-        let master = app.descendants(matching: .any)["studio.mixer.fader.master"]
+        let rails = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "studio.mixer.fader."))
         // A strip as wide as the view at the largest text may stand partly beside it after a
         // sideways stroke; `sideways: false` asks for its height only.
-        let page = scroll.frame.intersection(app.frame).insetBy(dx: 1, dy: 1)
+        let page = visible(scroll, app)
         let viewport = sideways ? page : page.insetBy(dx: -page.width, dy: 0)
         XCTAssertGreaterThanOrEqual(viewport.height, control.frame.height)
         let corner = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
         for attempt in 0..<12 {
             let frame = control.frame
             if viewport.contains(frame) && control.isHittable { return }
-            // Avoid the screen edge and a fader's active axis: stay beside the master's rail, which
-            // never scrolls sideways, with a window anchor.
-            let rail = master.frame
-            let x = rail.minX - 24
-            XCTAssertGreaterThan(x, page.minX + 20)
-            XCTAssertLessThan(x, page.maxX - 20)
+            // Avoid the screen edge, the Field window at the right and every fader's active axis:
+            // the first free column of the left half, with a window anchor.
+            let taken = rails.allElementsBoundByIndex.map { $0.frame.insetBy(dx: -6, dy: 0) }
+            let columns = stride(from: page.minX + 28, to: page.midX, by: 4)
+            guard let x = columns.first(where: { x in !taken.contains { $0.minX <= x && x <= $0.maxX } }) else {
+                XCTFail("No column free of faders in \(page): \(taken)")
+                return
+            }
             let sign: CGFloat = frame.midY >= viewport.midY ? -1 : 1
-            let y = viewport.midY - sign * viewport.height * 0.30
+            let y = viewport.midY - sign * viewport.height * 0.26
             let distance = min(viewport.height * 0.50, max(60, abs(frame.midY - viewport.midY)))
             let start = corner.withOffset(CGVector(dx: x - app.frame.minX, dy: y - app.frame.minY))
             let end = start.withOffset(CGVector(dx: 0, dy: sign * distance))
             start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.15)
             let after = control.frame
             XCTAssertGreaterThan(sign * (after.midY - frame.midY), 5,
-                                 "Stroke \(attempt) did not move the strips: view \(viewport), from \(frame) to \(after), rail \(rail)")
+                                 "Stroke \(attempt) did not move the strips: view \(viewport), from \(frame) to \(after), column \(x)")
         }
         XCTAssertTrue(control.isHittable && viewport.contains(control.frame), "Control not fully exposed")
     }
@@ -636,7 +684,7 @@ final class SurfaceBarUITests: XCTestCase {
         XCTAssertEqual(fader.value as? String, value)
         let rails = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH %@", "studio.mixer.fader."))
-        let viewport = scroll.frame.insetBy(dx: 1, dy: 1)
+        let viewport = visible(scroll, app)
         // Keep subsequent sideways strokes on the rail row, away from Pan.
         // Screen-space coordinates stay valid when the first strip scrolls out.
         let topLeft = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))

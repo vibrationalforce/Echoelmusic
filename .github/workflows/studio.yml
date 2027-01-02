@@ -84,6 +84,8 @@ jobs:
           PY
       # The details stand beside the strips only where there is room, so the iPad has its own case.
       - name: Exercise the mixer beside its details on an iPad simulator
+        # Also after a red phone step, so one run shows both. The job stays red.
+        if: ${{ !cancelled() && env.TOUCH_WORK != '' }}
         working-directory: EchoelStudio
         run: |
           set -euo pipefail

@@ -130,6 +130,8 @@ struct MixerView: View {
                              width: width, height: height, short: short, spoken: $spoken)
             }
             .padding(inset)
+            // The master cannot be scrolled sideways from under the Field window, so it comes up.
+            .clearsFieldWindow()
         }
         .scrollBounceBehavior(.basedOnSize, axes: .vertical)
     }

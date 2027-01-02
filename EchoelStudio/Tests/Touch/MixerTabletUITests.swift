@@ -17,7 +17,8 @@ final class MixerTabletUITests: XCTestCase {
         XCTAssertTrue(mixer.waitForExistence(timeout: 15))
         mixer.tap()
         let all = app.descendants(matching: .any)
-        let door = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "studio.mixer.details.")).firstMatch
+        let door = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND identifier != %@",
+                                                    "studio.mixer.details.", "studio.mixer.details.master")).firstMatch
         XCTAssertTrue(door.waitForExistence(timeout: 6))
         let id = String(door.identifier.dropFirst("studio.mixer.details.".count)), name = door.label
         XCTAssertNotEqual(id, "master")
