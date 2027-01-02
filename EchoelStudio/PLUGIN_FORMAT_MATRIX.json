@@ -1,13 +1,13 @@
 {
   "schema": "echoelmusic-plugin-format-targets-v1",
-  "audit_date": "2026-12-31",
+  "audit_date": "2027-01-02",
   "source": {
     "commit": "acb2fb9bc21abaa2029485c94a1aae71ce22157e",
-    "feature_matrix_blob": "8a4b2fe2998fa0d6febf654e803afb8bda1e257e",
+    "feature_matrix_blob": "3adad3cf131e48651ab9059acf07dc9321bc6ad9",
     "auv3_plist_blob": "71a54dfef83b567f00532d0d1df958fa158745b5",
     "feature_snapshot": "2026-12-22"
   },
-  "note": "Audited against the internal candidate that also carries the written score, Echoel Acid, voice activation, the voxel look and the subtitle search.",
+  "note": "The mixer moved its sends, 3D object and body mapping into Details; the feature matrix follows. No plug-in format changed.",
   "formats": [
     {
       "id": "AUv3",

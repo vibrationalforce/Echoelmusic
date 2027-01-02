@@ -156,7 +156,8 @@
     "performanceControls": "2de4dbde55972929ca82ca4fbe806dffbf052adc",
     "directBodyMapping": "741ce46bc1f2b085989fd39526435bfc3a1590a2",
     "build10105": "8034dd803fb4eefdecd4ac3d868644546104704a",
-    "loopCandidate": "52ff560d54f730ad86f61bb0c9eba4fad01f982e"
+    "loopCandidate": "52ff560d54f730ad86f61bb0c9eba4fad01f982e",
+    "modularMixer": "dccccef3355106c4f7746763dca48c5674b73fa0"
   },
   "merge_graph": [
     "main@071d3f86 → #558 candidate@8451887b",
@@ -1290,8 +1291,8 @@
       "ownership_ref": "pr569",
       "entry_pin": {
         "verdict": "PARTIAL",
-        "tree": "pr569",
-        "found": "entry=App/Views/MixerView.swift:37/130 path=ParameterWriter tests=SendTests, EngineCoreTests, StemRenderTests, DelayCompensationTests, MixModulationTests",
+        "tree": "modularMixer",
+        "found": "entry=App/Views/MixerView.swift:208 (fader) and :128 (master), sends App/Views/MixerChannelDetail.swift:80 behind :241 (Details) path=ParameterWriter tests=SendTests, EngineCoreTests, StemRenderTests, DelayCompensationTests, MixModulationTests",
         "remaining": "reset action and master fader audio change untested"
       },
       "dimensions": {
@@ -1300,7 +1301,7 @@
         },
         "integration": {
           "state": "ENTRY_PARTIAL",
-          "tree": "pr569"
+          "tree": "modularMixer"
         },
         "automated_tests": {
           "state": "LINUX_CI_PASS_ON_CANDIDATE",
@@ -1596,7 +1597,7 @@
       "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr563",
       "code_owner": "EchoelStudio/Core/Sources/EchoelCore/Modulation.swift",
-      "baseline_evidence": "Sound > Cutoff > Map Body, or Mixer > Map Pan / Map Level. Choose Body Source explicitly, then Heart Rate, HRV, Coherence or Breath. At 48 kHz a synthetic reading for each changed the rendered note. After loss the sample difference from the unmapped reference fell below 1% of the active difference, then increased on recovery.",
+      "baseline_evidence": "Sound > Cutoff > Map Body, or Mixer > Details > Map Pan / Map Level. Choose Body Source explicitly, then Heart Rate, HRV, Coherence or Breath. At 48 kHz a synthetic reading for each changed the rendered note. After loss the sample difference from the unmapped reference fell below 1% of the active difference, then increased on recovery.",
       "independent_acceptance": "Measure baseline, map one source at 25%, adjust, mute, disconnect, restore and undo. Compare parameter values and route IDs. Check VoiceOver and the sensor status on iPhone.",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Check direct access and status with VoiceOver and large text on iPhone. Verify real sensor loss and recovery during playback.",
@@ -1610,7 +1611,7 @@
         },
         "integration": {
           "state": "DOOR_FOUND",
-          "tree": "directBodyMapping"
+          "tree": "modularMixer"
         },
         "automated_tests": {
           "state": "LOCAL_PACKAGE_PASS",
@@ -1638,8 +1639,8 @@
       },
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "directBodyMapping",
-        "found": "door=App/Views/ModulationViews.swift:163, App/Views/MixerView.swift:104, App/Views/MixerView.swift:102 → Modulation.newRoute → setModRoute → EngineSnapshot",
+        "tree": "modularMixer",
+        "found": "door=App/Views/ModulationViews.swift:163, App/Views/MixerChannelDetail.swift:124, App/Views/MixerChannelDetail.swift:122 → Modulation.newRoute → setModRoute → EngineSnapshot",
         "remaining": "Check direct access and status with VoiceOver and large text on iPhone. Verify real sensor loss and recovery during playback."
       }
     },
@@ -2228,8 +2229,8 @@
       "ownership_ref": "pr569",
       "entry_pin": {
         "verdict": "PARTIAL",
-        "tree": "pr569",
-        "found": "entry=MixerView.swift:96 -> SpatialObjectView :53/54/57 tests=SpatialObjectTests; no VBAP, no trajectory editor",
+        "tree": "modularMixer",
+        "found": "entry=MixerChannelDetail.swift:88 behind MixerView.swift:241 (Details) -> SpatialObjectView :53/54/57 tests=SpatialObjectTests; no VBAP, no trajectory editor",
         "remaining": ""
       },
       "dimensions": {
@@ -2238,7 +2239,7 @@
         },
         "integration": {
           "state": "ENTRY_PARTIAL",
-          "tree": "pr569"
+          "tree": "modularMixer"
         },
         "automated_tests": {
           "state": "LINUX_CI_PASS_ON_CANDIDATE",
