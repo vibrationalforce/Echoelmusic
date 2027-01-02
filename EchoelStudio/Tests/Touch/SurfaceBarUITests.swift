@@ -232,7 +232,7 @@ final class SurfaceBarUITests: XCTestCase {
         let pan = all["studio.mixer.pan." + id]
         let scroll = app.scrollViews.containing(.any, identifier: prefix + id).firstMatch
         XCTAssertTrue(scroll.waitForExistence(timeout: 4))
-        reveal(fader, in: scroll)
+        reveal(fader, in: scroll, avoiding: fader, app: app)
         XCTAssertTrue(level.waitForExistence(timeout: 4))
         XCTAssertFalse(fader.label.isEmpty)
         // A 160 pt frame measured 159.9999999999999 after coordinate
@@ -276,14 +276,14 @@ final class SurfaceBarUITests: XCTestCase {
         XCTAssertTrue(fader.waitForNonExistence(timeout: 4))
         mixer.tap()
         XCTAssertTrue(fader.waitForExistence(timeout: 4))
-        reveal(fader, in: scroll)
+        reveal(fader, in: scroll, avoiding: fader, app: app)
         let restored = try spokenLevel(fader, level)
         XCTAssertEqual(restored, angled, accuracy: 0.1)
         fader.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleTap()
         let reset = try spokenLevel(fader, level)
         XCTAssertEqual(reset, 0, accuracy: 0.1)
         XCTAssertTrue(pan.waitForExistence(timeout: 4))
-        reveal(pan, in: scroll)
+        reveal(pan, in: scroll, avoiding: fader, app: app)
         XCTAssertFalse(pan.label.isEmpty)
         XCTAssertNotEqual(fader.label, pan.label)
         XCTAssertGreaterThanOrEqual(pan.frame.width + coordinateNoise, 44)
@@ -303,10 +303,14 @@ final class SurfaceBarUITests: XCTestCase {
         middle.doubleTap()
         XCTAssertTrue(try XCTUnwrap(pan.value as? String).hasPrefix("Center"))
         // A scroll that starts on Pan must not write a pan value.
+        let beforeScroll = pan.frame.midY
         let above = middle.withOffset(CGVector(dx: 0, dy: -45))
         middle.press(forDuration: 0.05, thenDragTo: above, withVelocity: .slow, thenHoldForDuration: 0.1)
         XCTAssertTrue(try XCTUnwrap(pan.value as? String).hasPrefix("Center"))
-        reveal(fader, in: scroll)
+        if largeText {
+            XCTAssertGreaterThan(beforeScroll - pan.frame.midY, 10, "Vertical scrolling blocked at Pan")
+        }
+        reveal(fader, in: scroll, avoiding: fader, app: app)
         let afterScroll = try spokenLevel(fader, level)
         XCTAssertEqual(afterScroll, 0, accuracy: 0.1)
         let afterPan = try inspectNeighbour(app, fader: fader, in: scroll)
@@ -317,17 +321,29 @@ final class SurfaceBarUITests: XCTestCase {
     /// Keep a full rail or Pan in the viewport. The scalable two-line track header
     /// and the level readout can move the lower control below the fold.
     @MainActor
-    private func reveal(_ control: XCUIElement, in scroll: XCUIElement) {
-        let viewport = scroll.frame.insetBy(dx: 1, dy: 1)
+    private func reveal(_ control: XCUIElement, in scroll: XCUIElement,
+                        avoiding fader: XCUIElement, app: XCUIApplication) {
+        let viewport = scroll.frame.intersection(app.frame).insetBy(dx: 1, dy: 1)
         XCTAssertGreaterThanOrEqual(viewport.height, control.frame.height)
-        for _ in 0..<6 {
+        let corner = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
+        for attempt in 0..<6 {
             let frame = control.frame
             if viewport.contains(frame) && control.isHittable { return }
-            let dy: CGFloat = frame.maxY > viewport.maxY ? -1 : 1
-            let distance = min(viewport.height * 0.50, abs(frame.midY - viewport.midY))
-            let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: dy < 0 ? 0.8 : 0.2))
-            let end = start.withOffset(CGVector(dx: 0, dy: dy * distance))
+            // Avoid the screen edge and the fader's active axis. Stay inside
+            // this strip, in the space beside its rail, with a window anchor.
+            let rail = fader.frame
+            let x = rail.minX - viewport.minX >= 68 ? rail.minX - 36 : rail.maxX + 28
+            XCTAssertGreaterThan(x, viewport.minX + 20)
+            XCTAssertLessThan(x, viewport.maxX - 20)
+            let sign: CGFloat = frame.midY >= viewport.midY ? -1 : 1
+            let y = viewport.midY - sign * viewport.height * 0.30
+            let distance = min(viewport.height * 0.50, max(60, abs(frame.midY - viewport.midY)))
+            let start = corner.withOffset(CGVector(dx: x - app.frame.minX, dy: y - app.frame.minY))
+            let end = start.withOffset(CGVector(dx: 0, dy: sign * distance))
             start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.15)
+            let after = control.frame
+            print("Mixer scroll", attempt, "view", viewport, "before", frame, "after", after, "rail", rail)
+            XCTAssertGreaterThan(sign * (after.midY - frame.midY), 5, "Vertical swipe did not move the strip")
         }
         XCTAssertTrue(control.isHittable && viewport.contains(control.frame), "Control not fully exposed")
     }

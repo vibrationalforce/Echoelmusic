@@ -10,7 +10,7 @@ Changes since 10109:
 
 2. Swipe across the channel strips and then pull the Master fader down. Can you scroll without changing a track and then adjust the master without moving the mixer?
 
-3. Drag pan to each side, then double-tap it with VoiceOver off. Does its marker return to the centre?
+3. At the largest text size, scroll beside the fader to reach Pan. Drag it to each side, then double-tap with VoiceOver off. Does it return to centre and stay there when you scroll vertically from Pan?
 
 4. Turn on VoiceOver, focus a fader and swipe up and down. Does VoiceOver announce the level changes for the selected channel?
 
