@@ -137,6 +137,64 @@ final class BreakSlicingTests: XCTestCase {
         }
     }
 
+    func testHeldAnalysisDoesNotCutAnEqualLengthReplacementOrNewlyOpenedSong() async throws {
+        let (project, track, file) = try song()
+        try await MainActor.run {
+            let store = ProjectStore(project: project)
+            let current = try XCTUnwrap(project.track(track))
+            let pending = BreakSlicing.Pending(track: current, file: file, documentGeneration: store.documentGeneration,
+                                               writePattern: true)
+            let other = MediaFile(name: "Other", path: "Media/other.wav", frameCount: file.frameCount,
+                                  sampleRate: file.sampleRate)
+            try store.perform(.addMedia(other))
+            try store.perform(.setInstrumentSample(track, other.id))
+            let replacement = store.project
+            let steps = store.undoStack.count
+            let starts = [0, 12_000, 30_000]
+            XCTAssertNil(pending.commands(in: replacement, documentGeneration: store.documentGeneration,
+                                          starts: starts, bpm: 120))
+            XCTAssertEqual(store.project, replacement)
+            XCTAssertEqual(store.undoStack.count, steps)
+            XCTAssertNil(store.project.track(track)?.instrument.slices)
+            XCTAssertEqual(store.project.track(track)?.clips.count, 0)
+
+            // Opening an identical song still invalidates work started on the previous document.
+            store.open(project)
+            XCTAssertNil(pending.commands(in: store.project, documentGeneration: store.documentGeneration,
+                                          starts: starts, bpm: 120))
+        }
+    }
+
+    func testHeldAnalysisRespectsPadEditsAndPlacesOnTheCurrentDownbeat() async throws {
+        let (project, track, file) = try song()
+        try await MainActor.run {
+            let store = ProjectStore(project: project)
+            let current = try XCTUnwrap(project.track(track))
+            let pending = BreakSlicing.Pending(track: current, file: file, documentGeneration: store.documentGeneration,
+                                               writePattern: true)
+            let starts = [0, 12_000, 30_000]
+            try store.perform(.setSamplerSlices(track, [.init(start: 0), .init(start: 25_000, reverse: true)]))
+            XCTAssertNil(pending.commands(in: store.project, documentGeneration: store.documentGeneration,
+                                          starts: starts, bpm: 120))
+            store.undo()
+
+            try store.perform(.setTimeSignatureChange(at: 7_680, TimeSignature(3, 4)))
+            let priorClip = ClipID()
+            try store.perform(.createClip(track: track, id: priorClip, name: "Original", length: 1_320))
+            try store.perform(.placeClip(track: track, id: PlacementID(), clip: priorClip, start: 7_680))
+            let before = store.project
+            let commands = try XCTUnwrap(pending.commands(in: before, documentGeneration: store.documentGeneration,
+                                                         starts: starts, bpm: 120))
+            try store.perform(commands, title: "Slice to Pads")
+            let final = try XCTUnwrap(store.project.track(track))
+            XCTAssertEqual(final.placements.map(\.start), [7_680, 10_560])
+            XCTAssertEqual(final.clips.last?.notes.map(\.pitch), [36, 37, 38])
+            XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(store.project)), store.project)
+            store.undo()
+            XCTAssertEqual(store.project, before)
+        }
+    }
+
     /// Editing a slice point is the same command with the new list; the door refuses a list that
     /// cannot cut the file and leaves the song as it was.
     func testTheDoorValidatesTheSlices() throws {

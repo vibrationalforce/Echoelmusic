@@ -192,6 +192,43 @@ public enum BreakSlicing {
         return commands
     }
 
+    /// Place the new pattern on the first actual downbeat at or after the last clip ends.
+    public static func placementTick(afterClipsOn track: Track, meter: MeterMap) -> Tick {
+        let end = track.placements.compactMap { Arranging.end(of: $0, in: track) }.max() ?? 0
+        return meter.nextBarLine(atOrAfter: end)
+    }
+
+    /// The sampler edit that launched a file read. Building commands is deliberately deferred
+    /// until the read finishes: a replacement sample or a new document must not get those pads.
+    public struct Pending: Sendable {
+        private let trackID: TrackID
+        private let file: MediaFile
+        private let originalSlices: [SampleSlice]?
+        private let documentGeneration: Int
+        private let writePattern: Bool
+
+        public init(track: Track, file: MediaFile, documentGeneration: Int, writePattern: Bool) {
+            trackID = track.id
+            self.file = file
+            originalSlices = track.instrument.slices
+            self.documentGeneration = documentGeneration
+            self.writePattern = writePattern
+        }
+
+        public func commands(in project: Project, documentGeneration: Int, starts: [Int],
+                             bpm: Double?) -> [Command]? {
+            guard self.documentGeneration == documentGeneration,
+                  let track = project.track(trackID),
+                  track.kind == .instrument, track.instrument.device == .sampler,
+                  track.instrument.sample == file.id, project.mediaFile(file.id) == file,
+                  track.instrument.slices == originalSlices else { return nil }
+
+            let at = writePattern ? BreakSlicing.placementTick(afterClipsOn: track, meter: project.meterMap) : 0
+            return BreakSlicing.commands(track: trackID, file: file, starts: starts,
+                                         writePattern: writePattern, bpm: bpm, at: at)
+        }
+    }
+
     /// A loop tempo the slicer may place by: finite and in `AudioRegion.nativeBPMRange`.
     static func usable(_ bpm: Double?) -> Double? {
         guard let bpm, bpm.isFinite, AudioRegion.nativeBPMRange.contains(bpm) else { return nil }

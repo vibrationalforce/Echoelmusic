@@ -108,44 +108,39 @@ struct SliceSection: View {
     /// Reads the file for its hits off the main thread, then cuts it through the one door.
     private func slice() {
         guard let url = documents.mediaURL(file) else {
-            problem = "The file is not where the song keeps it; slicing needs it."
+            report("The file is not where the song keeps it; slicing needs it.")
             return
         }
         isSlicing = true
         problem = nil
-        let target = track.id
         let source = file
-        let pattern = writesPattern
+        let pending = BreakSlicing.Pending(track: track, file: source, documentGeneration: store.documentGeneration,
+                                           writePattern: writesPattern)
         let name = source.name
         let beats = TempoAnalysis.beatsPerBar(at: 0, in: store.project)
         Task {
+            defer { isSlicing = false }
             let reading = await Task.detached(priority: .userInitiated) {
                 BreakOnsets.read(url, name: name, beatsPerBar: beats)
             }.value
             let starts = BreakSlicing.starts(onsets: reading.onsets, frameCount: source.frameCount,
                                              sampleRate: source.sampleRate, bpm: reading.bpm)
-            placedBPM = reading.bpm
-            if let current = store.project.track(target) {
-                let commands = BreakSlicing.commands(track: target, file: source, starts: starts, writePattern: pattern,
-                                                     bpm: reading.bpm,
-                                                     at: Self.afterLastClip(current, signature: store.project.timeSignature))
-                do {
-                    try store.perform(commands, title: "Slice to Pads")
-                } catch {
-                    problem = "The file could not be sliced."
-                }
+            guard let commands = pending.commands(in: store.project, documentGeneration: store.documentGeneration,
+                                                  starts: starts, bpm: reading.bpm) else {
+                report("Slicing cancelled because the song, sample or pads changed.")
+                return
             }
-            isSlicing = false
+            do {
+                try store.perform(commands, title: "Slice to Pads")
+                placedBPM = reading.bpm
+            } catch {
+                report("The file could not be sliced.")
+            }
         }
     }
 
-    /// Where a new clip goes: the bar after the track's last placed clip ends, or the song's start.
-    static func afterLastClip(_ track: Track, signature: TimeSignature) -> Tick {
-        let end = track.placements.compactMap { placement -> Tick? in
-            track.clips.first { $0.id == placement.clip }.map { placement.start + $0.length }
-        }.max() ?? 0
-        let bar = MusicalTime.ticksPerBar(signature)
-        guard bar > 0 else { return end }
-        return (end + bar - 1) / bar * bar
+    private func report(_ message: String) {
+        problem = message
+        Theme.Accessibility.announce(Announcement(message, priority: .normal))
     }
 }
