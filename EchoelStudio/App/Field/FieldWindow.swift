@@ -312,6 +312,7 @@ struct FieldPatternMenu: View {
                             Text(mode.title).tag(mode.rawValue)
                         }
                     }
+                    FieldMembraneControls()
                     displayOptions
                 } label: {
                     VStack(spacing: 2) {
@@ -348,6 +349,7 @@ struct FieldPatternMenu: View {
                         Text(mode.title).tag(mode.rawValue)
                     }
                 }
+                FieldMembraneControls()
                 Text("Advanced looks need Metal graphics.")
                 displayOptions
             } label: {

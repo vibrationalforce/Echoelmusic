@@ -290,6 +290,13 @@ public final class SynthKernel: @unchecked Sendable {
         if temperament != synth.temperament { synth.setTemperament(temperament) }
     }
 
+    /// Render thread: the live membrane, off unless the app's engine sets one. No parameter and no
+    /// part of the patch: a song, a preset and a plugin in another host never carry it.
+    public func setMembrane(_ setting: MembraneSetting) { synth.setMembrane(setting) }
+
+    /// Render thread.
+    public func membraneState(at index: Int) -> MembraneVoiceState? { synth.membraneState(at: index) }
+
     /// Render thread. Whether a voice is sounding.
     public var isSounding: Bool { synth.activeVoiceCount > 0 }
 

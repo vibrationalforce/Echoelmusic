@@ -471,12 +471,24 @@ public final class EngineCore: @unchecked Sendable {
     /// (2026-11-19: it was added after the guard, in the app's render block). Nil in an export.
     private let preview: PreviewPlayer?
 
+    /// The live synth track's membrane, for the sound and the picture; off until the app sets it,
+    /// and nobody sets it for an export.
+    public let membrane: MembraneStage
+    /// Render thread: the synth's place among the built-in kernels, and the slot whose synth was
+    /// last given a membrane (−1: none).
+    private let synthIndex: Int
+    private var membraneSlot = -1
+
     /// The click's own sound, if the musician chose one (`ClickSound`); the count-in plays it too.
     public let clickSound = ClickSound()
 
-    public init(sampleRate: Double, slotCapacity: Int = Track.limit(for: .instrument), preview: PreviewPlayer? = nil) {
+    /// `body` holds the live body values the membrane may be allowed to read; an export has none.
+    public init(sampleRate: Double, slotCapacity: Int = Track.limit(for: .instrument), preview: PreviewPlayer? = nil,
+                body: ModulationInputs? = nil) {
         let rate = sampleRate > 0 && sampleRate.isFinite ? sampleRate : 48_000
         self.sampleRate = rate
+        membrane = MembraneStage(sampleRate: rate, body: body)
+        synthIndex = InstrumentDevice.builtIn.firstIndex(of: .synth) ?? -1
         self.preview = preview
         timecode = MTCGenerator(sampleRate: rate)
         self.slotCapacity = Swift.max(1, slotCapacity)
@@ -1162,6 +1174,7 @@ public final class EngineCore: @unchecked Sendable {
     public func render(frameCount: Int, left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>,
                        hostTime: UInt64 = 0) {
         callHostTime = hostTime
+        beginMembrane()
         lineStartFrame = -1
         countInLead = 0
         var done = 0
@@ -1182,6 +1195,7 @@ public final class EngineCore: @unchecked Sendable {
         }
         endOfCountIn()
         publishAnchor(frames: frameCount)
+        publishMembrane(frames: frameCount)
     }
 
     /// Writes `frameCount` frames into each of `channelCount` channels (overwriting them):
@@ -1191,6 +1205,7 @@ public final class EngineCore: @unchecked Sendable {
                        hostTime: UInt64 = 0) {
         guard channelCount > 0 else { return }
         callHostTime = hostTime
+        beginMembrane()
         lineStartFrame = -1
         countInLead = 0
         let used = Swift.min(channelCount, Track.outputChannelLimit)
@@ -1217,6 +1232,27 @@ public final class EngineCore: @unchecked Sendable {
         }
         endOfCountIn()
         publishAnchor(frames: frameCount)
+        publishMembrane(frames: frameCount)
+    }
+
+    /// Render thread, before a device buffer: the live synth's voices sound through the membrane
+    /// as it is set now. A synth it moved away from glides back to its own tone.
+    private func beginMembrane() {
+        let (slot, setting) = membrane.begin()
+        if membraneSlot >= 0, membraneSlot != slot { kernel(membraneSlot, synthIndex)?.setMembrane(.off) }
+        if slot >= 0 { kernel(slot, synthIndex)?.setMembrane(setting) }
+        membraneSlot = slot
+    }
+
+    /// Render thread, after a device buffer: how the membranes swing at its end.
+    private func publishMembrane(frames: Int) {
+        membrane.startWriting(frames: frames, hostTime: callHostTime, on: membraneSlot >= 0)
+        if membraneSlot >= 0, let synth = kernel(membraneSlot, synthIndex) {
+            for voice in 0..<MembraneStage.voiceCapacity {
+                if let state = synth.membraneState(at: voice) { membrane.write(state) }
+            }
+        }
+        membrane.finishWriting()
     }
 
     /// Render thread: every output pair of the chunk through its guard, when the guard is on.

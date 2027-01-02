@@ -12,8 +12,8 @@ public final class HarmonicResonator {
         public let sampleRate: Double
         public let decay: Double
         public let count: Int
-        fileprivate let a: SIMD8<Double>
-        fileprivate let b: SIMD8<Double>
+        fileprivate var a: SIMD8<Double>
+        fileprivate var b: SIMD8<Double>
         fileprivate let feed: SIMD8<Double>
         fileprivate let gainL: SIMD8<Double>
         fileprivate let gainR: SIMD8<Double>
@@ -50,8 +50,10 @@ public final class HarmonicResonator {
                       gainL: left, gainR: right)
     }
 
-    private struct Bank {
-        let tuning: Tuning
+    /// The poles and what rings in them: a value, so a synth voice can hold one of its own
+    /// (`MembraneVoice`) beside this class's two.
+    struct Bank: Sendable {
+        var tuning: Tuning
         var realL = SIMD8<Double>(repeating: 0), imagL = SIMD8<Double>(repeating: 0)
         var realR = SIMD8<Double>(repeating: 0), imagR = SIMD8<Double>(repeating: 0)
 
@@ -166,5 +168,63 @@ public final class HarmonicResonator {
             let (l, r) = process(left[i], right[i])
             left[i] = l; right[i] = r
         }
+    }
+}
+
+// The same poles, held by a synth voice: one source in, one readout per pole, retuned in place.
+extension HarmonicResonator.Tuning {
+    /// `count` poles at 0 Hz, for `Bank.steer` to move. Fixed-size values: nothing is allocated.
+    init(resting count: Int, sampleRate rate: Double, decay seconds: Double) {
+        let radius = exp(log(0.001) / (rate * seconds))
+        sampleRate = rate
+        decay = seconds
+        self.count = Swift.min(HarmonicResonator.maximumModes, Swift.max(1, count))
+        a = SIMD8<Double>(repeating: radius)
+        b = .zero
+        var active = SIMD8<Double>.zero
+        for index in 0..<self.count { active[index] = 2 * (1 - radius) }
+        feed = active
+        gainL = .zero
+        gainR = .zero
+    }
+}
+
+extension HarmonicResonator.Bank {
+    /// Moves pole `index` to `cycles` per sample. What rings there keeps its amplitude and its
+    /// phase and only turns at the new rate: each step is a rotation by the pole's radius, so a
+    /// bend never steps and never adds energy.
+    @inline(__always) mutating func steer(_ index: Int, to cycles: Double) {
+        let radius = 1 - tuning.feed[index] / 2
+        let omega = 2 * Double.pi * cycles
+        tuning.a[index] = radius * cos(omega)
+        tuning.b[index] = radius * sin(omega)
+    }
+
+    /// A blow: the pole's velocity moves and its displacement does not, so the sound starts at
+    /// zero. Blows add up to `limit` and no further.
+    @inline(__always) mutating func strike(_ index: Int, by velocity: Double, limit: Double) {
+        imagL[index] = Swift.max(-limit, imagL[index] - velocity)
+    }
+
+    /// One sample into every pole; each pole's displacement.
+    @inline(__always) mutating func ring(_ input: Double) -> SIMD8<Double> {
+        let old = realL
+        realL = tuning.a * old - tuning.b * imagL + tuning.feed * SIMD8<Double>(repeating: input)
+        imagL = tuning.b * old + tuning.a * imagL
+        for i in 0..<tuning.count where abs(realL[i]) + abs(imagL[i]) < 1e-20 {
+            realL[i] = 0
+            imagL[i] = 0
+        }
+        return realL
+    }
+
+    /// How far pole `index` swings now.
+    @inline(__always) func swing(_ index: Int) -> Double {
+        (realL[index] * realL[index] + imagL[index] * imagL[index]).squareRoot()
+    }
+
+    mutating func clear() {
+        realL = .zero
+        imagL = .zero
     }
 }

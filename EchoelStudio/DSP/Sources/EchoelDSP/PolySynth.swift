@@ -94,6 +94,8 @@ public struct SynthVoice: Sendable {
 
     var oscillator = Oscillator()
     var source: EngineSource
+    /// Off unless the synth is given one (`PolySynth.setMembrane`).
+    private var membrane: MembraneVoice
     var filter: SVFilter
     var ladder: LadderFilter
     var ampEnvelope: Envelope
@@ -164,6 +166,7 @@ public struct SynthVoice: Sendable {
         character = Self.clampedCharacter(patch.character)
         source = EngineSource(sampleRate: sampleRate)
         acidSweep = AcidSweep(sampleRate: sampleRate)
+        membrane = MembraneVoice(sampleRate: sampleRate)
         self.sampleRate = sampleRate
         noteBendPole = Self.pole(PolySynth.bendGlide, sampleRate)
         onsetCoefficient = 1 - expf(-2 * .pi * 420 / sampleRate)
@@ -196,7 +199,7 @@ public struct SynthVoice: Sendable {
 
     /// `temperament` places the note: the song's tone system and concert pitch.
     mutating func start(pitch: UInt8, velocity: UInt8, order: UInt64, sampleRate: Float, patch: SynthPatch,
-                        temperament: Temperament = .standard) {
+                        temperament: Temperament = .standard, membrane setting: MembraneSetting = .off) {
         let wasSilent = !ampEnvelope.isActive
         onsetMix = Self.clampedLevel(patch.onsetSoftness ?? 0)
         onsetStep = onsetMix * onsetFadePerSample
@@ -230,6 +233,7 @@ public struct SynthVoice: Sendable {
         // Every key strikes, a repeated one too: a mallet rings again on top of its tail, and the
         // DDSP's noise takes a sequence of its own from the note counter.
         source.strike(character: patch.character, order: order, pitch: pitch, sampleRate: sampleRate, dt: increment)
+        membrane.start(setting, fresh: wasSilent)
         controlCountdown = 0
         ampEnvelope.gateOn()
         filterEnvelope.gateOn()
@@ -319,8 +323,10 @@ public struct SynthVoice: Sendable {
     /// `ratio`.
     @inline(__always)
     mutating func render(into buffer: UnsafeMutableBufferPointer<Float>, patch: SynthPatch, table: WavetableView,
-                         pitch: [Float]? = nil, ratio: Float = 1) {
+                         pitch: [Float]? = nil, ratio: Float = 1, membrane setting: MembraneSetting = .off) {
         guard ampEnvelope.isActive else { return }
+        membrane.aim(setting, brightnessOctaves: noteBrightnessOctaves)
+        let rings = membrane.isOn
         let first = buffer.startIndex
         var amount = patch.filterEnvelopeAmount.isFinite ? Swift.min(Swift.max(patch.filterEnvelopeAmount, 0), 8) : 0
         let acid = patch.engine == .acid
@@ -372,7 +378,8 @@ public struct SynthVoice: Sendable {
                 noteBend = (next == noteBend || abs(next - noteBendTarget) < 1e-7) ? noteBendTarget : next
             }
             let bend = (pitch?[i - first] ?? ratio) * noteBend
-            let tone = source.next(patch.engine, character: character, main: &oscillator, dt: increment * bend, table: table)
+            var tone = source.next(patch.engine, character: character, main: &oscillator, dt: increment * bend, table: table)
+            if rings { tone = membrane.next(tone, dt: increment * bend) }
             let shaped = usesLadder ? ladder.process(tone) : filter.process(tone)
             var sample = shaped * ampEnvelope.next()
             if onsetMix > 0 {
@@ -384,6 +391,14 @@ public struct SynthVoice: Sendable {
             buffer[i] += sample * gain * level
             if !ampEnvelope.isActive { break }
         }
+    }
+}
+
+extension SynthVoice {
+    /// How this voice's membrane swings now, at the loudness its envelope, velocity, level and
+    /// pressure give it; nil for a silent voice or one without a membrane.
+    var membraneState: MembraneVoiceState? {
+        isActive ? membrane.state(loudness: ampEnvelope.level * gain * level) : nil
     }
 }
 
@@ -432,6 +447,8 @@ public struct PolySynth: Sendable {
     /// Held here, so its `view` stays valid while the voices read it.
     public private(set) var wavetable: WavetableBank
     private var table: WavetableView
+    /// The membrane every voice's tone passes through; off until `setMembrane`.
+    private var membrane = MembraneSetting.off
     /// The factory bank, taken once where the synth is made: the render thread never touches the
     /// lazily built global.
     private let factory: WavetableBank
@@ -487,6 +504,15 @@ public struct PolySynth: Sendable {
         table = next.view
     }
 
+    /// Every voice's tone through a membrane of its own (`Membrane`), from the next sample; `.off`
+    /// glides back to the synth as it was. Render-safe.
+    public mutating func setMembrane(_ setting: MembraneSetting) { membrane = setting }
+
+    /// How the membrane of voice `index` swings now; nil while it does not sound through one.
+    public func membraneState(at index: Int) -> MembraneVoiceState? {
+        voices.indices.contains(index) ? voices[index].membraneState : nil
+    }
+
     public mutating func setPatch(_ patch: SynthPatch) {
         self.patch = patch
         for i in voices.indices { voices[i].apply(patch) }
@@ -521,7 +547,7 @@ public struct PolySynth: Sendable {
         }
         voices[index].assignNoteOwner(owner)
         voices[index].start(pitch: pitch, velocity: velocity, order: nextOrder, sampleRate: sampleRate, patch: patch,
-                            temperament: temperament)
+                            temperament: temperament, membrane: membrane)
         nextOrder &+= 1
         lastStartClock = clock
     }
@@ -659,12 +685,13 @@ public struct PolySynth: Sendable {
         clock &+= UInt64(buffer.count)
         let patch = self.patch
         let table = self.table
+        let membrane = self.membrane
         guard bend != bendTarget || vibrato > 0 || vibratoGoal > 0 else {
             // The wheels rest: one ratio for the whole buffer.
             let ratio = bend
             voices.withUnsafeMutableBufferPointer { all in
                 for i in all.indices where all[i].isActive {
-                    all[i].render(into: buffer, patch: patch, table: table, ratio: ratio)
+                    all[i].render(into: buffer, patch: patch, table: table, ratio: ratio, membrane: membrane)
                 }
             }
             return
@@ -682,7 +709,7 @@ public struct PolySynth: Sendable {
             let piece = UnsafeMutableBufferPointer(rebasing: buffer[offset..<(offset + n)])
             voices.withUnsafeMutableBufferPointer { all in
                 for i in all.indices where all[i].isActive {
-                    all[i].render(into: piece, patch: patch, table: table, pitch: curve)
+                    all[i].render(into: piece, patch: patch, table: table, pitch: curve, membrane: membrane)
                 }
             }
             done += n

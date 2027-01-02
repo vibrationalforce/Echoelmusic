@@ -62,6 +62,8 @@ struct FieldView: View {
                 .accessibilityIgnoresInvertColors(true)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Field preview off")
+        } else if meter == .membrane {
+            FieldMembraneView(reduceMotion: motionReduced)
         } else if meter != .off {
             FieldMeterView(meter: meter, reduceMotion: motionReduced)
         } else {

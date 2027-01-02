@@ -919,6 +919,9 @@ public enum FieldMeter: String, CaseIterable, Sendable {
     /// The master's strongest partials as ratios to the lowest, each labelled with the nearest
     /// whole number and its distance in cents (`PartialRatios`): harmonic or inharmonic, measured.
     case partials
+    /// How the live synth's membranes swing (`FieldMembraneView`): the sounding voices' own state,
+    /// not an analysis of the master; still while the membrane is off.
+    case membrane
 
     public static let storageKey = "field.meter"
 
@@ -929,6 +932,7 @@ public enum FieldMeter: String, CaseIterable, Sendable {
         case .scope: "Scope"
         case .phase: "Phase"
         case .partials: "Partials"
+        case .membrane: "Membrane"
         }
     }
 

@@ -107,6 +107,10 @@ public protocol EngineInstrumentKernel: InstrumentKernel {
     /// The engine hands it over with every snapshot; a plugin in another host never gets one and
     /// plays twelve equal steps at A = 440 Hz. A sounding note keeps its pitch.
     func retune(_ temperament: Temperament)
+    /// Render thread: the live membrane every voice sounds through from now on (`.off`: none).
+    func setMembrane(_ setting: MembraneSetting)
+    /// Render thread: how voice `index`'s membrane swings now, nil for a voice without one.
+    func membraneState(at index: Int) -> MembraneVoiceState?
 }
 
 extension EngineInstrumentKernel {
@@ -123,6 +127,10 @@ extension EngineInstrumentKernel {
     }
 
     public func releasePedalledSource(_ source: UInt8) {}
+
+    /// An instrument without a membrane ignores it and shows none.
+    public func setMembrane(_ setting: MembraneSetting) {}
+    public func membraneState(at index: Int) -> MembraneVoiceState? { nil }
 
     /// An instrument without independent voice pitch ignores this message.
     public func bendLiveNote(pitch: UInt8, owner: UInt64, value: UInt32, detach: Bool) {}

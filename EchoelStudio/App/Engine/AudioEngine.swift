@@ -275,6 +275,42 @@ final class AudioEngine {
         handFilter = binding
         if let project { publish(project) }
     }
+
+    /// The live synth track's membrane (`MembraneStage`), for this session only: off at every
+    /// launch, never in the song, never in an export.
+    private(set) var membrane = MembraneChoice()
+    @ObservationIgnored private var heardMembranes = HeardHistory<MembraneFigure>(capacity: 512, forgetAfter: 0.5)
+
+    @ObservationIgnored private var lastMembraneSample: Int64?
+    @ObservationIgnored private var lastMembraneTime = 0.0
+
+    func setMembrane(_ choice: MembraneChoice) {
+        if membrane.isOn != choice.isOn || membrane.breathTurnsSound != choice.breathTurnsSound
+            || membrane.breathTurnsPicture != choice.breathTurnsPicture {
+            heardMembranes = HeardHistory(capacity: 512, forgetAfter: 0.5)
+            lastMembraneSample = nil
+        }
+        membrane = choice
+        core?.membrane.set(choice)
+    }
+
+    /// How the sounding membranes swing where the speaker plays them: each state is stamped with
+    /// the time its last frame plays and read back behind the output latency. Still while the
+    /// membrane is off or nothing renders. For a leaf that polls it, never a view body above one.
+    func heardMembrane() -> MembraneFigure {
+        guard let frame = core?.membrane.read(), frame.sampleRate > 0 else { return .still }
+        let now = nowHostSeconds
+        if frame.sample != lastMembraneSample {
+            lastMembraneSample = frame.sample
+            lastMembraneTime = now
+        }
+        let played = frame.hostTime == 0 ? lastMembraneTime
+            : hostSeconds(frame.hostTime) + Double(frame.frames) / frame.sampleRate
+        guard now - played < 0.5 else { return .still }
+        heardMembranes.record(frame.figure, at: played)
+        return heardMembranes.reading(at: now - Self.outputLatency) ?? frame.figure
+    }
+
     @ObservationIgnored private var reportTask: Task<Void, Never>?
     /// The instrument track a controller plays. Nil: the first instrument track.
     private(set) var liveTrack: TrackID?
@@ -1412,7 +1448,10 @@ final class AudioEngine {
                     if let fresh = beforeRateChange?() { project = fresh }
                 }
                 defer { if inputPosition == nil, resumes { seek(toTick: restingTick) } }
-                current = EngineCore(sampleRate: sampleRate, preview: preview)
+                current = EngineCore(sampleRate: sampleRate, preview: preview, body: modulation)
+                heardMembranes = HeardHistory(capacity: 512, forgetAfter: 0.5)
+                lastMembraneSample = nil
+                current.membrane.set(membrane)
                 current.setClickEnabled(clickEnabled)
                 current.setClickLevel(ClickLevel.gain(decibels: clickLevelDB))
                 current.clickSound.set(clickSample)
@@ -2581,6 +2620,7 @@ final class AudioEngine {
                  videoPads: LiveRouter.VideoPads(track: liveTrackID(in: project).flatMap(project.track),
                                                  in: project, generation: documentGeneration()))
         mpe.setSlot(liveSlot(in: project))
+        core.membrane.setSlot(liveSlot(in: project))
         plugins.sync(project, sampleRate: core.sampleRate)
         generation += 1
         let source = PlaybackPlan.Source(project)

@@ -14,6 +14,9 @@ public final class ModulationInputs: @unchecked Sendable {
         /// Health, REC-1, App Store 5.1.3) is stored negated (sign bit set, `-0.0` for zero): value and
         /// provenance live in ONE atomic, so no reader can pair a private value with a shareable flag.
         let bits = Atomic<UInt64>(Double.nan.bitPattern)
+        /// How often the value was written, the same value included: a reader that sees no new
+        /// write knows its source went quiet (`MembraneStage`).
+        let writes = Atomic<UInt64>(0)
     }
 
     private let cells: [Cell]
@@ -31,6 +34,14 @@ public final class ModulationInputs: @unchecked Sendable {
         let stored = value.flatMap { $0.isFinite && (0...1).contains($0) ? $0 : nil }
             .map { mayLeaveDevice ? Swift.abs($0) : -Swift.abs($0) } ?? .nan
         cells[index].bits.store(stored.bitPattern, ordering: .relaxed)
+        cells[index].writes.add(1, ordering: .releasing)
+    }
+
+    /// Render-safe: how often the source at `index` was written. Read before its value, so a new
+    /// count never stands for an older value.
+    func writes(at index: Int) -> UInt64 {
+        guard index >= 0, index < cells.count else { return 0 }
+        return cells[index].writes.load(ordering: .acquiring)
     }
 
     /// The source's value, or nil while it is absent. Not for the render thread: it finds the
@@ -45,7 +56,14 @@ public final class ModulationInputs: @unchecked Sendable {
     /// picture): nil while it is absent, and nil for a value that must stay on the device. Not for
     /// the render thread, for the same reason as `value(_:)`.
     public func shareableValue(_ source: ModulationSource) -> Double? {
-        guard let index = Self.index(source), index < cells.count else { return nil }
+        guard let index = Self.index(source) else { return nil }
+        return shareableValue(at: index)
+    }
+
+    /// The live synth can reach a stream or external display. Reject device-only
+    /// readings before they can influence either channel, even at signed zero.
+    func shareableValue(at index: Int) -> Double? {
+        guard index >= 0, index < cells.count else { return nil }
         let reading = Double(bitPattern: cells[index].bits.load(ordering: .relaxed))
         return reading.isNaN || reading.sign == .minus ? nil : reading
     }
