@@ -1,6 +1,7 @@
 import EchoelCore
 import SwiftUI
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 
 /// The controls every continuous parameter uses — fader and pan today, knobs and value
 /// fields later. Each one addresses its parameter by `ParameterAddress` and writes through
@@ -58,6 +59,129 @@ enum ParameterFormat {
     }
 }
 
+#if os(iOS)
+/// Only the iOS mixer uses this recognizer. Other fields, including AUv3
+/// parameter scrubbing, retain their system pan, velocity and reset point.
+private struct MixerAxisPan: UIGestureRecognizerRepresentable {
+    let control: MixerDrag
+    let changed: (CGFloat) -> Void
+    let ended: () -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> AxisDrag {
+        let drag = AxisDrag(target: nil, action: nil)
+        drag.vertical = control == .level
+        drag.delegate = context.coordinator
+        return drag
+    }
+
+    func updateUIGestureRecognizer(_ drag: AxisDrag, context: Context) {
+        drag.vertical = control == .level
+    }
+
+    func handleUIGestureRecognizerAction(_ drag: AxisDrag, context: Context) {
+        switch drag.state {
+        case .began, .changed:
+            if control == .pan && drag.state == .began { return }
+            let value = control == .level ? context.converter.localLocation.y : drag.offsetX
+            guard value.isFinite else { return }
+            if drag.state == .began || value != context.coordinator.lastValue {
+                context.coordinator.lastValue = value
+                changed(value)
+            }
+        case .ended, .cancelled:
+            context.coordinator.lastValue = nil
+            ended()
+        default:
+            break
+        }
+    }
+
+    /// UIKit chooses when to ask a pan recognizer whether it can begin. A single
+    /// translation sample at that instant need not clear our 8 pt edit threshold.
+    /// Wait for that threshold ourselves, then commit the touch to just one axis.
+    final class AxisDrag: UIGestureRecognizer {
+        var vertical = false
+        private var origin: CGPoint?
+        private(set) var offsetX: CGFloat = 0
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+            guard origin == nil, touches.count == 1, let touch = touches.first else {
+                stop()
+                return
+            }
+            origin = touch.location(in: nil)
+        }
+
+        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+            guard let origin, touches.count == 1, let touch = touches.first else {
+                stop()
+                return
+            }
+            let point = touch.location(in: nil)
+            let x = point.x - origin.x, y = point.y - origin.y
+            guard x.isFinite, y.isFinite else { stop(); return }
+            switch state {
+            case .possible:
+                guard Swift.max(abs(x), abs(y)) >= 8 else { return }
+                if vertical {
+                    // A thumb can start on an arc. Give an ambiguous, mostly
+                    // vertical start a second sample before committing to level.
+                    guard abs(y) > abs(x) else { state = .failed; return }
+                    guard abs(y) >= 16 || DragPrecision.startsVerticalEdit(x: Double(x), y: Double(y)) else { return }
+                } else {
+                    guard DragPrecision.startsHorizontalEdit(x: Double(x), y: Double(y)) else {
+                        state = .failed
+                        return
+                    }
+                    // Anchor at capture. Crossing the threshold must not jump Pan.
+                    self.origin = point
+                }
+                state = .began
+            case .began, .changed:
+                offsetX = x
+                state = .changed
+            default:
+                break
+            }
+        }
+
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+            // An unmoved hold/tap never writes a parameter. Do not sample a lifted finger.
+            if state == .possible { state = .failed }
+            else if state == .began || state == .changed { state = .ended }
+        }
+
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { stop() }
+
+        private func stop() {
+            if state == .possible { state = .failed }
+            else if state == .began || state == .changed { state = .cancelled }
+        }
+
+        override func reset() {
+            super.reset()
+            origin = nil
+            offsetX = 0
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var lastValue: CGFloat?
+
+        // The enclosing scroll pan must wait for this specific control to fail.
+        // A cross-axis swipe yields to scrolling before its first write.
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            guard let scroll = other.view as? UIScrollView, other === scroll.panGestureRecognizer,
+                  let view = gestureRecognizer.view else { return false }
+            return view === scroll || view.isDescendant(of: scroll) || scroll.isDescendant(of: view)
+        }
+    }
+}
+#endif
+
 /// A vertical fader. Drag anywhere on it to set the level (the console law puts 0 dB at
 /// about 80 % of the travel); double-tap returns to 0 dB.
 ///
@@ -75,7 +199,7 @@ struct Fader: View {
     var height: CGFloat = 180
     @State private var moving = false
 
-    private static let width: CGFloat = 44
+    private static let width: CGFloat = 52
     private static let thumbHeight: CGFloat = 12
 
     var body: some View {
@@ -85,25 +209,29 @@ struct Fader: View {
             let unity = descriptor.normalized(descriptor.defaultValue)
             ZStack(alignment: .bottom) {
                 RoundedRectangle(cornerRadius: Theme.Radius.small)
-                    .fill(Theme.Color.surfaceRaised)
+                    .fill(Theme.Color.borderStrong)
                     .frame(width: 6)
                 Rectangle()
-                    .fill(Theme.Color.border)
-                    .frame(width: 18, height: 1)
+                    .fill(Theme.Color.accent)
+                    .frame(width: 4, height: CGFloat(position) * (height - Self.thumbHeight) + Self.thumbHeight / 2)
+                Rectangle()
+                    .fill(Theme.Color.textSecondary)
+                    .frame(width: Self.width - 2, height: 1)
                     .offset(y: -CGFloat(unity) * (height - Self.thumbHeight) - Self.thumbHeight / 2)
                 RoundedRectangle(cornerRadius: Theme.Radius.small)
-                    .fill(Theme.Color.text)
+                    .fill(moving ? Theme.Color.accent : Theme.Color.text)
                     .frame(width: Self.width - 8, height: Self.thumbHeight)
+                    .overlay(Rectangle().fill(Theme.Color.background).frame(width: 26, height: 2))
                     .offset(y: -CGFloat(position) * (height - Self.thumbHeight))
             }
             .frame(width: Self.width, height: height)
             .contentShape(Rectangle())
-            .mixerDrag(.level, changed: { y in
+            .gesture(MixerAxisPan(control: .level, changed: { y in
                 guard let n = DragPrecision.faderPosition(y: Double(y), height: Double(height),
                                                           thumbHeight: Double(Self.thumbHeight)) else { return }
                 moving = true
                 passed = writer.set(address, normalized: n, gesture: true)
-            }, ended: finishDrag)
+            }, ended: finishDrag))
             .onDisappear(perform: finishDrag)
             .onTapGesture(count: 2) { writer.reset(address) }
             .accessibilityElement()
@@ -166,15 +294,19 @@ struct PanControl: View {
                     .fill(Theme.Color.textSecondary)
                     .frame(width: 1, height: 12)
                     .offset(x: Self.width / 2)
+                RoundedRectangle(cornerRadius: Theme.Radius.small)
+                    .fill(start == nil ? Theme.Color.text : Theme.Color.accent)
+                    .frame(width: 6, height: 16)
+                    .offset(x: CGFloat(position) * (Self.width - 6))
             }
             .frame(width: Self.width, height: Theme.Size.touch / 2)
             .frame(minHeight: Theme.Size.touch)
             .contentShape(Rectangle())
-            .mixerDrag(.pan, changed: { translation in
+            .gesture(MixerAxisPan(control: .pan, changed: { translation in
                 let origin = start ?? position
                 start = origin
                 passed = writer.set(address, normalized: origin + Double(translation / (Self.width * 2)), gesture: true)
-            }, ended: finishDrag)
+            }, ended: finishDrag))
             .onDisappear(perform: finishDrag)
             .gesture(TapGesture(count: 2).exclusively(before: TapGesture()).onEnded { tap in
                 switch tap {

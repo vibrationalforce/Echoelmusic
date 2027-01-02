@@ -80,6 +80,7 @@ struct ChannelStrip: View {
     static let maximumFader: CGFloat = 420
     /// The level an automation pass is writing under the fader, for the readout below it.
     @State private var passedVolume: Double?
+    private var stripID: String { track?.id.description ?? "master" }
 
     var body: some View {
         VStack(spacing: Theme.Space.s) {
@@ -96,11 +97,13 @@ struct ChannelStrip: View {
             // they cannot shift the fader, meter or unity mark in one strip.
             HStack(alignment: .bottom, spacing: Theme.Space.xs) {
                 Fader(address: volume, passed: $passedVolume, height: faderHeight)
+                    .accessibilityIdentifier("studio.mixer.fader." + stripID)
                 PeakMeter(title: title, track: track?.id, height: faderHeight)
             }
             levelReadout
             BodyMappingMenu(target: volume, prompt: "Map Level")
             PanControl(address: pan)
+                .accessibilityIdentifier("studio.mixer.pan." + stripID)
             BodyMappingMenu(target: pan, prompt: "Map Pan")
             if let track {
                 if (track.kind == .instrument || track.kind == .audio) && track.output == nil {
@@ -187,6 +190,7 @@ struct ChannelStrip: View {
         .accessibilityLabel("\(title) level")
         .accessibilityValue(ParameterFormat.spoken(level, unit: .decibel))
         .accessibilityHint("Type an exact level.")
+        .accessibilityIdentifier("studio.mixer.level." + stripID)
     }
 }
 

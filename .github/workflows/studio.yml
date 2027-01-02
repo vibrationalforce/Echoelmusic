@@ -23,10 +23,71 @@ env:
   XCODE_VERSION: '26.2'
 
 jobs:
+  touch:
+    name: Touch and spoken values (iPhone simulator)
+    permissions:
+      contents: read
+    if: (github.ref == 'refs/heads/codex/studio-internal-10110' || github.head_ref == 'codex/studio-internal-10110') && github.repository == 'vibrationalforce/Echoelmusic' && github.event.repository.private == false
+    runs-on: macos-26
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90
+        with:
+          xcode-version: '26.2'
+      - uses: ./.github/actions/setup-xcodegen
+      - name: Exercise mixer faders and pan
+        working-directory: EchoelStudio
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          work=$(mktemp -d "$RUNNER_TEMP/unsigned-XXXXXX")
+          xcodegen generate --spec unsigned-touch.yml
+          xcrun simctl list --json > "$work/sims.json"
+          python3 - "$work/sims.json" >"$work/chosen.txt" <<'PY'
+          import json,sys
+          s=json.load(open(sys.argv[1]))
+          for r in sorted((r for r in s["runtimes"] if r["isAvailable"] and ".iOS-" in r["identifier"]),key=lambda v:tuple(map(int,v["version"].split("."))),reverse=True):
+              if int(r["version"].split(".")[0])<18:continue
+              devices=[d for d in s["devices"].get(r["identifier"],[]) if d.get("isAvailable") and "iPhone" in d.get("deviceTypeIdentifier","")]
+              if devices:
+                  chosen=next((d for d in devices if "16 Pro Max" in d["name"]),devices[0])
+                  print(chosen["deviceTypeIdentifier"],r["identifier"])
+                  break
+          else:raise SystemExit("Missing iPhone simulator for iOS 18 or later")
+          PY
+          read -r device runtime < "$work/chosen.txt"
+          sim=$(xcrun simctl create "Studio Touch CI" "$device" "$runtime")
+          trap 'xcrun simctl delete "$sim" >/dev/null || true' EXIT
+          xcrun simctl boot "$sim"
+          xcrun simctl bootstatus "$sim" -b
+          # The app and its Swift packages support arm64 on these simulators.
+          # Apply the same architecture to the embedded AUv3 and the UI runner.
+          test "$(uname -m)" = arm64
+          xcodebuild test -project EchoelTouch.xcodeproj -scheme EchoelTouch \
+            -destination "platform=iOS Simulator,id=$sim" -parallel-testing-enabled NO \
+            -derivedDataPath "$work/Build" -resultBundlePath "$work/Touch.xcresult" \
+            -only-testing:EchoelSurfaceUITests/SurfaceBarUITests \
+            ONLY_ACTIVE_ARCH=YES ARCHS=arm64 EXCLUDED_ARCHS=x86_64 CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$work/Touch.log"
+          python3 - "$work/Touch.log" <<'PY'
+          import re,sys
+          s=open(sys.argv[1]).read()
+          if 'TEST SUCCEEDED' not in s or not re.search(r'Executed 9 tests, with 0 failures',s):
+              raise SystemExit("All nine touch tests must pass without skips.")
+          for name in ['testSevenViewsWithKeys', 'testSevenViewsWithKeysAndLargestText', 'testTabHitAfterBackgroundAndPadRestoration', 'testFirstHitAfterResumeOnEveryTab', 'testFirstHitAfterResumeOnEveryTabWithLargestText', 'testArrangeOnlyWithTapsAndLargestText', 'testArrangeOnlyRestoresBarAndSelection', 'testMixerFaderAndPan', 'testMixerFaderWithLargestText']:
+              if not any(re.search(r'\b'+re.escape(name)+r'\b', line) and 'passed' in line.lower() and 'test case' in line.lower() for line in s.splitlines()):
+                  raise SystemExit('Missing successful XCTest ' + name)
+              print('Confirmed', name)
+          PY
+
+
+
   # On the internal candidate the actual simulator film must decode before
   # the Studio workflow can pass the TestFlight gate. This job has no ASC key.
   media-export:
-    if: github.ref == 'refs/heads/codex/studio-internal-10109' || github.head_ref == 'codex/studio-internal-10109' || github.ref == 'refs/heads/codex/studio-internal-10108' || github.head_ref == 'codex/studio-internal-10108' || github.ref == 'refs/heads/codex/studio-internal-10107' || github.head_ref == 'codex/studio-internal-10107' || github.ref == 'refs/heads/codex/studio-internal-10106' || github.head_ref == 'codex/studio-internal-10106' || github.ref == 'refs/heads/codex/studio-internal-10105' || github.head_ref == 'codex/studio-internal-10105' || github.ref == 'refs/heads/codex/studio-internal-10104' || github.ref == 'refs/heads/codex/studio-internal-10103' || github.ref == 'refs/heads/codex/studio-video-pads' || github.ref == 'refs/heads/codex/video-pad-performance'
+    if: github.ref == 'refs/heads/codex/studio-internal-10110' || github.head_ref == 'codex/studio-internal-10110' || github.ref == 'refs/heads/codex/studio-internal-10109' || github.head_ref == 'codex/studio-internal-10109' || github.ref == 'refs/heads/codex/studio-internal-10108' || github.head_ref == 'codex/studio-internal-10108' || github.ref == 'refs/heads/codex/studio-internal-10107' || github.head_ref == 'codex/studio-internal-10107' || github.ref == 'refs/heads/codex/studio-internal-10106' || github.head_ref == 'codex/studio-internal-10106' || github.ref == 'refs/heads/codex/studio-internal-10105' || github.head_ref == 'codex/studio-internal-10105' || github.ref == 'refs/heads/codex/studio-internal-10104' || github.ref == 'refs/heads/codex/studio-internal-10103' || github.ref == 'refs/heads/codex/studio-video-pads' || github.ref == 'refs/heads/codex/video-pad-performance'
     name: Apple media export and decoded reference (unsigned)
     runs-on: macos-26
     timeout-minutes: 60
@@ -68,14 +129,14 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Exercise internal build checks with offline App Store responses
-        if: github.ref == 'refs/heads/codex/studio-internal-10109' || github.head_ref == 'codex/studio-internal-10109' || github.ref == 'refs/heads/codex/studio-internal-10108' || github.head_ref == 'codex/studio-internal-10108' || github.ref == 'refs/heads/codex/studio-internal-10107' || github.head_ref == 'codex/studio-internal-10107' || github.ref == 'refs/heads/codex/studio-internal-10106' || github.head_ref == 'codex/studio-internal-10106' || github.ref == 'refs/heads/codex/studio-internal-10105' || github.head_ref == 'codex/studio-internal-10105'
+        if: github.ref == 'refs/heads/codex/studio-internal-10110' || github.head_ref == 'codex/studio-internal-10110' || github.ref == 'refs/heads/codex/studio-internal-10109' || github.head_ref == 'codex/studio-internal-10109' || github.ref == 'refs/heads/codex/studio-internal-10108' || github.head_ref == 'codex/studio-internal-10108' || github.ref == 'refs/heads/codex/studio-internal-10107' || github.head_ref == 'codex/studio-internal-10107' || github.ref == 'refs/heads/codex/studio-internal-10106' || github.head_ref == 'codex/studio-internal-10106' || github.ref == 'refs/heads/codex/studio-internal-10105' || github.head_ref == 'codex/studio-internal-10105'
         run: python3 scripts/tests/test_studio_internal_build.py --require-ruby -v
       - name: Test World Jam quality, diagnostics and local audio
         run: node --test EchoelStudio/Web/Tests/jam_*_test.cjs EchoelStudio/Web/Tests/score_test.cjs
       - run: bash EchoelStudio/Support/CI/release_checks.sh
 
   world-jam:
-    if: github.ref == 'refs/heads/codex/studio-internal-10109' || github.head_ref == 'codex/studio-internal-10109' || github.ref == 'refs/heads/codex/studio-internal-10108' || github.head_ref == 'codex/studio-internal-10108' || github.ref == 'refs/heads/codex/studio-internal-10107' || github.head_ref == 'codex/studio-internal-10107' || github.ref == 'refs/heads/codex/studio-internal-10106' || github.head_ref == 'codex/studio-internal-10106' || github.ref == 'refs/heads/codex/studio-internal-10105' || github.head_ref == 'codex/studio-internal-10105' || github.ref == 'refs/heads/codex/studio-internal-10104' || github.head_ref == 'codex/studio-internal-10104'
+    if: github.ref == 'refs/heads/codex/studio-internal-10110' || github.head_ref == 'codex/studio-internal-10110' || github.ref == 'refs/heads/codex/studio-internal-10109' || github.head_ref == 'codex/studio-internal-10109' || github.ref == 'refs/heads/codex/studio-internal-10108' || github.head_ref == 'codex/studio-internal-10108' || github.ref == 'refs/heads/codex/studio-internal-10107' || github.head_ref == 'codex/studio-internal-10107' || github.ref == 'refs/heads/codex/studio-internal-10106' || github.head_ref == 'codex/studio-internal-10106' || github.ref == 'refs/heads/codex/studio-internal-10105' || github.head_ref == 'codex/studio-internal-10105' || github.ref == 'refs/heads/codex/studio-internal-10104' || github.head_ref == 'codex/studio-internal-10104'
     name: World Jam peers and shared projects (Chromium, WebKit and Firefox)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -284,7 +345,7 @@ jobs:
       # Repeat on one machine. Never combine debug and optimized timings or infer
       # device callback loss from a host's offline deadlines.
       - name: Repeat offline audio timing for the internal World Jam build
-        if: github.ref == 'refs/heads/codex/studio-internal-10109' || github.head_ref == 'codex/studio-internal-10109' || github.ref == 'refs/heads/codex/studio-internal-10108' || github.head_ref == 'codex/studio-internal-10108' || github.ref == 'refs/heads/codex/studio-internal-10107' || github.head_ref == 'codex/studio-internal-10107' || github.ref == 'refs/heads/codex/studio-internal-10106' || github.head_ref == 'codex/studio-internal-10106' || github.ref == 'refs/heads/codex/studio-internal-10105' || github.head_ref == 'codex/studio-internal-10105' || github.ref == 'refs/heads/codex/studio-internal-10104'
+        if: github.ref == 'refs/heads/codex/studio-internal-10110' || github.head_ref == 'codex/studio-internal-10110' || github.ref == 'refs/heads/codex/studio-internal-10109' || github.head_ref == 'codex/studio-internal-10109' || github.ref == 'refs/heads/codex/studio-internal-10108' || github.head_ref == 'codex/studio-internal-10108' || github.ref == 'refs/heads/codex/studio-internal-10107' || github.head_ref == 'codex/studio-internal-10107' || github.ref == 'refs/heads/codex/studio-internal-10106' || github.head_ref == 'codex/studio-internal-10106' || github.ref == 'refs/heads/codex/studio-internal-10105' || github.head_ref == 'codex/studio-internal-10105' || github.ref == 'refs/heads/codex/studio-internal-10104'
         run: |
           set -euo pipefail
           for configuration in debug release; do

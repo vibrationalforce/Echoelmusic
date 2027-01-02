@@ -18,7 +18,7 @@
 # Exit codes: 0 = signed in / build VALID · 1 = refused (bad key, INVALID/FAILED build, a
 # number that is not ours) · 0 with a ::warning:: when processing outlasts the wait — the upload
 # itself already succeeded, and Apple's ingest time varies. Verified internal builds
-# 10103 through 10109 must instead fail closed on unconfirmed processing.
+# 10103 through 10110 must instead fail closed on unconfirmed processing.
 #
 # `jwt` is a dependency of the fastlane gem the workflow installs before this runs.
 # =============================================================================
@@ -106,7 +106,8 @@ when 'auth'
 when 'preflight-10102', 'preflight-internal'
   target = ARGV[0] == 'preflight-10102' ? '10102' : ARGV[1]
   predecessor = { '10102' => '10101', '10103' => '10102', '10104' => '10103',
-                  '10105' => '10104', '10106' => '10105', '10107' => '10105', '10108' => '10107', '10109' => '10108' }[target]
+                  '10105' => '10104', '10106' => '10105', '10107' => '10105', '10108' => '10107', '10109' => '10108',
+                  '10110' => '10109' }[target]
   abort '::error title=ASC::Not a reserved internal build number' unless predecessor
   # Read-only. Never treat a failed or malformed response as an available number.
   query = "filter%5Bapp%5D=#{APP_ID}&filter%5BpreReleaseVersion.version%5D=1.0" \
@@ -129,8 +130,8 @@ when 'preflight-10102', 'preflight-internal'
   # 10106 stopped before submission. For its replacement, require the last
   # confirmed predecessor and an explicitly empty reserved slot as well as
   # an empty target. Recheck both under the signing lock before upload.
-  # 10108 and 10109 must not find a late 10106 either.
-  if %w[10107 10108 10109].include?(target) && !read_builds.call("filter%5Bversion%5D=10106").empty?
+  # 10108 through 10110 must not find a late 10106 either.
+  if %w[10107 10108 10109 10110].include?(target) && !read_builds.call("filter%5Bversion%5D=10106").empty?
     abort '::error title=ASC::Reserved 1.0 (10106) is already present. Stop and reconcile before submission.'
   end
   unless read_builds.call("filter%5Bversion%5D=#{target}").empty?
@@ -147,7 +148,7 @@ when 'wait'
   end
   query = "filter%5Bapp%5D=#{APP_ID}&filter%5Bversion%5D=#{build}" \
           "&filter%5BpreReleaseVersion.version%5D=#{URI.encode_www_form_component(version)}&limit=1"
-  verified_internal = %w[10103 10104 10105 10106 10107 10108 10109].include?(build)
+  verified_internal = %w[10103 10104 10105 10106 10107 10108 10109 10110].include?(build)
   query += '&filter%5BpreReleaseVersion.platform%5D=IOS' if verified_internal
   last_state = nil
   40.times do |i|
@@ -156,7 +157,7 @@ when 'wait'
       data = (JSON.parse(body)['data'] || []) rescue []
       unless data.empty?
         attrs = data[0]['attributes'] || {}
-        if %w[10105 10106 10107 10108 10109].include?(build) && (data.size != 1 || attrs['version'] != build)
+        if %w[10105 10106 10107 10108 10109 10110].include?(build) && (data.size != 1 || attrs['version'] != build)
           abort '::error title=ASC::Unconfirmed internal build number'
         end
         state = attrs['processingState'] || 'UNKNOWN'

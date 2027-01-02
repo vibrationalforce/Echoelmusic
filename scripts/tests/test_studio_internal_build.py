@@ -100,7 +100,7 @@ class OfflineCLI(unittest.TestCase):
                 self.invoke(args, [PREVIOUS, error], 1, "Cannot verify", ["latest", "10105"])
 
     def test_unknown_numbers_rejected_before_query(self):
-        for number in ("", "10101", "10110", "10109 ", "10109x", "10108 ", "10108x", "10107 ", "10107x", "10105 ", "10105x", "10106 ", "10106x"):
+        for number in ("", "10101", "10111", "10110 ", "10110x", "10109 ", "10109x", "10108 ", "10108x", "10107 ", "10107x", "10105 ", "10105x", "10106 ", "10106x"):
             with self.subTest(number=number):
                 self.invoke(["preflight-internal", number], [], 1, "Not a reserved", [])
 
@@ -236,6 +236,42 @@ class OfflineCLI(unittest.TestCase):
         for reply in (EMPTY, response(build("10109", "PROCESSING")), [503, "{}"]):
             with self.subTest(reply=reply):
                 self.invoke(args, [reply], 1, "remains unconfirmed", ["10109"] * 40)
+
+    def test_10110_requires_valid_10109_as_latest_and_both_numbers_explicitly_empty(self):
+        args = ["preflight-internal", "10110"]
+        previous = response(build("10109", "VALID"))
+        queries = ["latest", "10106", "10110"]
+        self.invoke(args, [previous, EMPTY, EMPTY], 0, "no 10110 is visible", queries)
+        for entry in (PREVIOUS, EMPTY, response(build("10105", "VALID")), response(build("10106", "VALID")),
+                      response({}), response(build("10109", "PROCESSING")), response(build("10109", "FAILED")),
+                      response(build("10109", "INVALID")), response(build("10110", "VALID")),
+                      response(build("10109", "VALID"), build("10109", "VALID"))):
+            with self.subTest(entry=entry):
+                self.invoke(args, [entry], 1, "Expected 10109", ["latest"])
+        for index, number in enumerate(("10106", "10110"), start=1):
+            prefix = [previous] + [EMPTY] * (index - 1)
+            for state in ("PROCESSING", "VALID", "INVALID", "FAILED"):
+                with self.subTest(number=number, state=state):
+                    self.invoke(args, prefix + [response(build(number, state))],
+                                1, "already present", queries[:index + 1])
+        for error in BAD:
+            for index in range(len(queries)):
+                with self.subTest(error=error, index=index):
+                    replies = [previous, EMPTY][:index] + [error]
+                    self.invoke(args, replies, 1, "Cannot verify", queries[:index + 1])
+
+    def test_10110_wait_needs_one_matching_valid_ios_build(self):
+        args = ["wait", "10110", "1.0"]
+        current = build("10110", "VALID")
+        self.invoke(args, [EMPTY, response(build("10110", "PROCESSING")), response(current)],
+                    0, "state=VALID", ["10110"] * 3)
+        for reply in (response(build("10109", "VALID")), response(current, current)):
+            self.invoke(args, [reply], 1, "Unconfirmed internal build number", ["10110"])
+        for state in ("FAILED", "INVALID"):
+            self.invoke(args, [response(build("10110", state))], 1, "is " + state, ["10110"])
+        for reply in (EMPTY, response(build("10110", "PROCESSING")), [503, "{}"]):
+            with self.subTest(reply=reply):
+                self.invoke(args, [reply], 1, "remains unconfirmed", ["10110"] * 40)
 
     def test_wait_must_confirm_valid(self):
         args = ["wait", "10105", "1.0"]
