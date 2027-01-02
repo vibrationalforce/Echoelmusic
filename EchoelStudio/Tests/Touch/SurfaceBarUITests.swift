@@ -234,6 +234,8 @@ final class SurfaceBarUITests: XCTestCase {
         mixer.tap()
         XCTAssertTrue(mixer.wait(for: \.isSelected, toEqual: true, timeout: 4))
         let all = app.descendants(matching: .any)
+        // A floating Field preview used to cover the neighbouring strip.
+        XCTAssertFalse(all.matching(NSPredicate(format: "label == %@", "Hide Field Window")).firstMatch.exists)
         let prefix = "studio.mixer.fader."
         let faders = all.matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix))
         let first = faders.firstMatch
@@ -406,8 +408,10 @@ final class SurfaceBarUITests: XCTestCase {
         var steps = 0
         for _ in 0..<6 {
             found = rails.allElementsBoundByIndex.filter {
-                $0.identifier != originalID && $0.identifier != "studio.mixer.fader.master" &&
-                viewport.contains($0.frame) && $0.isHittable
+                guard $0.identifier != originalID && $0.identifier != "studio.mixer.fader.master" else { return false }
+                let candidate = $0.frame
+                print("Neighbour rail", candidate, "visible area", viewport)
+                return viewport.contains(candidate) && $0.isHittable
             }.min { $0.frame.midX < $1.frame.midX }
             if found != nil { break }
             let from = railStart.withOffset(CGVector(dx: 0.8 * viewport.width, dy: 0))

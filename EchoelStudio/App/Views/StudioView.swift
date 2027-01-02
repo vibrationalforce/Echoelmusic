@@ -44,10 +44,10 @@ struct StudioView: View {
     }
     /// The keys and pads under the surface; on by default so the phone alone makes sound.
     @AppStorage(PlayKeysView.shownKey) private var showsKeys = true
-    /// The Field as a small window over the other views (wave W3); on by default, so the picture
-    /// is in sight from the first launch, fullscreen one tap away.
+    // Keep mixer rails clear on entry without changing the other surfaces' preference.
+    @State private var mixerFieldVisible = false
     @AppStorage(FieldWindow.shownKey) private var showsFieldWindow = true
-    /// The Field over the whole studio. A layer, not a presentation: the sheet slot stays one.
+    private var fieldWindow: Binding<Bool> { surface == .mixer ? $mixerFieldVisible : $showsFieldWindow }
     @State private var fieldFullscreen = false
     /// The song's video as a small window (wave W7); on by default while the song has video.
     @AppStorage(VideoWindow.shownKey) private var showsVideoWindow = true
@@ -238,11 +238,11 @@ struct StudioView: View {
                 }
                 // One picture at a time: the window rests while the Field, the Instrument (which
                 // shows it) or the sky of Cycle Tones is the view, or the Field fills the screen.
-                if !arrangeOnly, showsFieldWindow, surface != .field, surface != .instrument,
+                if !arrangeOnly, fieldWindow.wrappedValue, surface != .field, surface != .instrument,
                    !(surface == .cycles && CycleTonesSurface.showsSky(category: cycleCategory, look: cycleLook)),
                    !fieldFullscreen {
                     // The video window holds the bottom leading corner while it shows.
-                    FieldWindowDock(expand: { openFieldFullscreen() }, close: { showsFieldWindow = false },
+                    FieldWindowDock(expand: { openFieldFullscreen() }, close: { fieldWindow.wrappedValue = false },
                                     taken: showsVideoWindow && hasVideo ? .bottomLeading : nil)
                         .transition(.opacity)
                 }
@@ -274,14 +274,14 @@ struct StudioView: View {
 
     private var studioTransport: TransportBar {
         let showArrangement: (() -> Void)?
-        if arrangeOnly {
-            showArrangement = nil
-        } else {
-            showArrangement = { self.focusArrangement() }
-        }
-        return TransportBar(keysSwitch: surface.keysSwitch, showsMixerCameraHelp: surface == .mixer,
+        if arrangeOnly { showArrangement = nil }
+        else { showArrangement = { self.focusArrangement() } }
+        return TransportBar(keysSwitch: surface.keysSwitch,
+                            showsMixerCameraHelp: surface == .mixer,
+                            fieldWindowOverride: fieldWindow,
                             chooseClickSound: { router.sheet = .clickSound },
                             focusArrangement: showArrangement)
+
     }
 
     // A window-local action shared by the song menu, long press and VoiceOver.
@@ -459,10 +459,10 @@ struct TransportBar: View {
     var keysSwitch = StudioView.KeysSwitch.decides
     /// A camera cue cannot move the mixer rails. Pull up its full text from the pulse control instead.
     var showsMixerCameraHelp = false
-    /// Opens the file picker for the click's own sound, through the studio's one sheet slot.
+    var fieldWindowOverride: Binding<Bool>? = nil
     var chooseClickSound: () -> Void = {}
     var focusArrangement: (() -> Void)? = nil
-
+    private var fieldWindow: Binding<Bool> { fieldWindowOverride ?? $showsFieldWindow }
     /// The Keys switch as VoiceOver says it: its state where it decides, the reason where it does not.
     private var keysValue: String {
         switch keysSwitch {
@@ -666,7 +666,7 @@ struct TransportBar: View {
                 Label("Keys", systemImage: "pianokeys")
             }
             .disabled(keysSwitch != .decides)
-            Toggle(isOn: $showsFieldWindow) {
+            Toggle(isOn: fieldWindow) {
                 Label("Field Window", systemImage: "rectangle.inset.bottomright.filled")
             }
             Toggle(isOn: Binding(get: { writer.isWriting }, set: { writer.setWriting($0) })) {
@@ -808,10 +808,10 @@ struct TransportBar: View {
                 .accessibilityHint("Shows keys and pads that play the live track.")
 
             // The Field as a small window over the other views (wave W3).
-            Button { showsFieldWindow.toggle() } label: { Image(systemName: "rectangle.inset.bottomright.filled") }
-                .buttonStyle(BarCellStyle(isActive: showsFieldWindow))
+            Button { fieldWindow.wrappedValue.toggle() } label: { Image(systemName: "rectangle.inset.bottomright.filled") }
+                .buttonStyle(BarCellStyle(isActive: fieldWindow.wrappedValue))
                 .accessibilityLabel("Field Window")
-                .accessibilityValue(showsFieldWindow ? "Shown" : "Hidden")
+                .accessibilityValue(fieldWindow.wrappedValue ? "Shown" : "Hidden")
                 .accessibilityHint("Shows the Field as a small window over the other views.")
 
             // Automation writing, said in a word: a lone "A" was not understood (device video 10021).

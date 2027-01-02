@@ -3,7 +3,7 @@
 Internal TestFlight for iPhone and iPad only. Use a copy of a song, headphones at low volume and no live outputs. The following checks still need a real device.
 
 Changes since 10109:
-- The mixer has a wider fader, a visible level trace and a marker for pan.
+- The mixer starts with the floating Field window tucked away. The Field Window switch brings it back. Faders are wider and Pan has a visible marker.
 - Try a straight drag and a slight thumb arc. Check whether swiping across the fader scrolls the mixer without changing the level.
 
 1. In the mixer, pull one track fader down slowly and lift your finger. Switch to Tracks and back, then resume the app after pressing Home. Is the level preserved, is the adjacent track unchanged and does the first touch work?
