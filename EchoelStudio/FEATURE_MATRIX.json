@@ -2472,7 +2472,7 @@
       "entry_pin": {
         "verdict": "PARTIAL",
         "tree": "pr569",
-        "found": "entry=FieldWindow.swift:159 Beat Haptics tests=FieldHapticsTests (4, fake output); breath/audio haptics NOT_FOUND",
+        "found": "entry=FieldWindow.swift:184 Beat Haptics tests=FieldHapticsTests (4, fake output); breath/audio haptics NOT_FOUND",
         "remaining": ""
       },
       "dimensions": {
@@ -6263,7 +6263,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "releaseIntegration",
-        "found": "door=App/Field/FieldWindow.swift:390",
+        "found": "door=App/Field/FieldWindow.swift:415",
         "remaining": "A/V delay on the external display not measured"
       },
       "dimensions": {
@@ -8554,7 +8554,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "releaseIntegration",
-        "found": "door=App/Field/FieldWindow.swift:310, App/Field/FieldWindow.swift:346",
+        "found": "door=App/Field/FieldWindow.swift:335, App/Field/FieldWindow.swift:371",
         "remaining": "Meter picker found in the Metal and fallback menus. Replay and output validation remain open."
       },
       "id": "ST-172",
@@ -8603,7 +8603,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "releaseIntegration",
-        "found": "door=App/Field/FieldWindow.swift:302, App/Field/FieldWindow.swift:296",
+        "found": "door=App/Field/FieldWindow.swift:327, App/Field/FieldWindow.swift:321",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-173",
