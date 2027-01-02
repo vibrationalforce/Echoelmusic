@@ -6,7 +6,7 @@ Changes since 10109:
 - The mixer has a wider fader, a visible level trace and a marker for pan.
 - Try a straight drag and a slight thumb arc. Check whether swiping across the fader scrolls the mixer without changing the level.
 
-1. In the mixer, pull one track fader down slowly and lift your finger. Does the level stay there after switching to Tracks and back, with the adjacent track unchanged?
+1. In the mixer, pull one track fader down slowly and lift your finger. Switch to Tracks and back, then resume the app after pressing Home. Is the level preserved, is the adjacent track unchanged and does the first touch work?
 
 2. Swipe across the channel strips and then pull the Master fader down. Can you scroll without changing a track and then adjust the master without moving the mixer?
 
