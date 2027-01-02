@@ -1,28 +1,19 @@
-1.0 (10109) — Internal Studio · Sources side by side, Instagram in portrait
+1.0 (10110) — Internal Studio · Mixer touch and accessibility
 
-Internal TestFlight for iPhone and iPad only. Use headphones at low level and copies of songs. Do not enter private addresses, send private audio or share a stream key. Nothing below has been checked on a device yet.
+Internal TestFlight for iPhone and iPad only. Use a copy of a song, headphones at low volume and no live outputs. The following checks still need a real device.
 
-New since 10108:
-- Browser & Streams reads up to three public pages or HLS playlists side by side. You choose each source, and each one stops, resets and fails on its own.
-- A new Instagram destination sends 720 × 1280. Saved destinations keep their size. Two sizes can go out at once, each to its own destination.
-- Destinations stay as they are while a stream is on. Removing a key says when it did not work.
+Changes since 10109:
+- The mixer has a wider fader, a visible level trace and a marker for pan.
+- Touch handling now separates dragging along a control from scrolling across it.
 
-Picture and sound, by path:
-- Every destination in Echoelmusic: the Field and the master mix. No camera picture. YouTube, Twitch, Kick, Facebook, LinkedIn, X, Vimeo, Restream, Owncast, PeerTube and Mixcloud start at 1920 × 1080. YouTube Shorts and TikTok start at 1080 × 1920, Instagram at 720 × 1280.
-- Instagram app: the phone's camera with a mixer through the iRig and USB-C. Echoelmusic takes no part and cannot check the sound. The guide is on the Go Live page.
-- Browser & Streams: text and playlist state only. It plays no picture or sound and sends none.
-- Connected means that the server took the stream. It does not say who can watch.
+1. In the mixer, pull one track fader down slowly and lift your finger. Does its level stay where you left it while the adjacent track stays unchanged?
 
-Do not send to a public audience for these tests. Stop if a service offers no private or practice mode.
+2. Swipe across the channel strips and then pull the Master fader down. Can you scroll without changing a track and then adjust the master without moving the mixer?
 
-1. In Browser & Streams, enter the three HLS test lists on Wi-Fi, choose all three, read them and stop the second one during the pause. Do the other two finish, and can you do it with one thumb?
+3. Drag pan to each side, then double-tap it with VoiceOver off. Does its marker return to the centre?
 
-2. Repeat it with VoiceOver and the largest text. Is it clear which source is read, stopped or failed, and can you reach every button?
+4. Turn on VoiceOver, focus a fader and swipe up and down. Does VoiceOver announce the level changes for the selected channel?
 
-3. Close Echoelmusic. Connect the mixer to the iRig and the iRig to the phone, then follow the guide on the Go Live page. In the Camera recording, does the mix drop out when you mute the feed to the iRig?
+5. At the largest text size, turn the phone sideways and tap a level readout. Can you enter a precise value and get back to the same channel without a clipped control?
 
-4. In Instagram Live Producer, choose Practice and send the Field with the master from Echoelmusic for two minutes. Is the picture upright and whole, does the sound stay in time, and does Stop end it on both sides?
-
-5. During a practice stream, play a song, open Browser & Streams and go back, then switch to another app. Does the sound stay clean, does reading leave the stream alone, and does the page say why the stream ended after the switch?
-
-Switch on Show Render Load (song menu, Play and Sync) and note peak, late and gaps. Attach Share Report (song menu, Report…). Add iPhone, iOS, interface, network and whether the phone was warm. Note the first problem and its exact time. Keep distribution internal.
+Report the first unexpected change, its time, the control name, device, iOS version, orientation and accessibility settings. Do not send private audio or project data. Keep distribution internal.
