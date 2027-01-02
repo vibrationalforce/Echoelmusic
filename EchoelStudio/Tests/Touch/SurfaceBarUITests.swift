@@ -235,8 +235,11 @@ final class SurfaceBarUITests: XCTestCase {
         reveal(fader, in: scroll)
         XCTAssertTrue(level.waitForExistence(timeout: 4))
         XCTAssertFalse(fader.label.isEmpty)
-        XCTAssertGreaterThanOrEqual(fader.frame.width, 44)
-        XCTAssertGreaterThanOrEqual(fader.frame.height, 160)
+        // A 160 pt frame measured 159.9999999999999 after coordinate
+        // conversion at AX5. Allow only floating point noise, not a pixel.
+        let coordinateNoise: CGFloat = 1e-9
+        XCTAssertGreaterThanOrEqual(fader.frame.width + coordinateNoise, 44)
+        XCTAssertGreaterThanOrEqual(fader.frame.height + coordinateNoise, 160)
         let neighbour = try inspectNeighbour(app, fader: fader, in: scroll)
         let center = fader.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         center.doubleTap()
@@ -283,8 +286,8 @@ final class SurfaceBarUITests: XCTestCase {
         reveal(pan, in: scroll)
         XCTAssertFalse(pan.label.isEmpty)
         XCTAssertNotEqual(fader.label, pan.label)
-        XCTAssertGreaterThanOrEqual(pan.frame.width, 44)
-        XCTAssertGreaterThanOrEqual(pan.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(pan.frame.width + coordinateNoise, 44)
+        XCTAssertGreaterThanOrEqual(pan.frame.height + coordinateNoise, 44)
         let origin = pan.frame
         let middle = pan.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let left = pan.coordinate(withNormalizedOffset: CGVector(dx: 0.10, dy: 0.5))

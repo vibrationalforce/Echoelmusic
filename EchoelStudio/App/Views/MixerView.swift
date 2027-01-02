@@ -80,7 +80,6 @@ struct ChannelStrip: View {
     static let maximumFader: CGFloat = 420
     /// The level an automation pass is writing under the fader, for the readout below it.
     @State private var passedVolume: Double?
-    private var stripID: String { track?.id.description ?? "master" }
 
     var body: some View {
         VStack(spacing: Theme.Space.s) {
@@ -92,9 +91,8 @@ struct ChannelStrip: View {
                 .lineLimit(2, reservesSpace: true)
                 .multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
-            // The identical heading band comes before every rail. Conditional controls (sends,
-            // master menus, and the 3D Object door) belong below the primary mixer controls so
-            // they cannot shift the fader, meter or unity mark in one strip.
+            // Keep each heading band identical. Place all conditional
+            // controls below the primary controls to align the faders.
             HStack(alignment: .bottom, spacing: Theme.Space.xs) {
                 Fader(address: volume, passed: $passedVolume, height: faderHeight)
                     .accessibilityIdentifier("studio.mixer.fader." + stripID)
@@ -102,8 +100,7 @@ struct ChannelStrip: View {
             }
             levelReadout
             BodyMappingMenu(target: volume, prompt: "Map Level")
-            PanControl(address: pan)
-                .accessibilityIdentifier("studio.mixer.pan." + stripID)
+            PanControl(address: pan).accessibilityIdentifier("studio.mixer.pan." + stripID)
             BodyMappingMenu(target: pan, prompt: "Map Pan")
             if let track {
                 if (track.kind == .instrument || track.kind == .audio) && track.output == nil {
@@ -167,6 +164,8 @@ struct ChannelStrip: View {
         .background(Theme.Color.surface)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium))
     }
+
+    private var stripID: String { track?.id.description ?? "master" }
 
     /// The level in dB under the fader; tap it to type an exact level on the number pad.
     private var levelReadout: some View {
