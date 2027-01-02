@@ -157,7 +157,7 @@
     "directBodyMapping": "741ce46bc1f2b085989fd39526435bfc3a1590a2",
     "build10105": "8034dd803fb4eefdecd4ac3d868644546104704a",
     "loopCandidate": "52ff560d54f730ad86f61bb0c9eba4fad01f982e",
-    "modularMixer": "dccccef3355106c4f7746763dca48c5674b73fa0"
+    "modularMixer": "1350581a078187f5c12d9297539e45165d1d2a22"
   },
   "merge_graph": [
     "main@071d3f86 → #558 candidate@8451887b",
@@ -1292,7 +1292,7 @@
       "entry_pin": {
         "verdict": "PARTIAL",
         "tree": "modularMixer",
-        "found": "entry=App/Views/MixerView.swift:208 (fader) and :128 (master), sends App/Views/MixerChannelDetail.swift:80 behind :241 (Details) path=ParameterWriter tests=SendTests, EngineCoreTests, StemRenderTests, DelayCompensationTests, MixModulationTests",
+        "found": "entry=App/Views/MixerView.swift:210 (fader) and :128 (master), sends App/Views/MixerChannelDetail.swift:81 behind :243 (Details) path=ParameterWriter tests=SendTests, EngineCoreTests, StemRenderTests, DelayCompensationTests, MixModulationTests",
         "remaining": "reset action and master fader audio change untested"
       },
       "dimensions": {
@@ -1640,7 +1640,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "modularMixer",
-        "found": "door=App/Views/ModulationViews.swift:163, App/Views/MixerChannelDetail.swift:124, App/Views/MixerChannelDetail.swift:122 → Modulation.newRoute → setModRoute → EngineSnapshot",
+        "found": "door=App/Views/ModulationViews.swift:163, App/Views/MixerChannelDetail.swift:125, App/Views/MixerChannelDetail.swift:123 → Modulation.newRoute → setModRoute → EngineSnapshot",
         "remaining": "Check direct access and status with VoiceOver and large text on iPhone. Verify real sensor loss and recovery during playback."
       }
     },
@@ -2230,7 +2230,7 @@
       "entry_pin": {
         "verdict": "PARTIAL",
         "tree": "modularMixer",
-        "found": "entry=MixerChannelDetail.swift:88 behind MixerView.swift:241 (Details) -> SpatialObjectView :53/54/57 tests=SpatialObjectTests; no VBAP, no trajectory editor",
+        "found": "entry=MixerChannelDetail.swift:89 behind MixerView.swift:243 (Details) -> SpatialObjectView :53/54/57 tests=SpatialObjectTests; no VBAP, no trajectory editor",
         "remaining": ""
       },
       "dimensions": {
