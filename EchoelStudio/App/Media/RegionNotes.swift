@@ -10,7 +10,7 @@ import Foundation
 enum RegionNotes {
     struct Heard: Sendable {
         var notes: [HeardNote]
-        /// The share of the sounding frames that had one clear pitch (`Transcription.voicedShare`).
+        /// The share of sounding frames that yielded a pitch estimate (`Transcription.voicedShare`).
         var voicedShare: Double
     }
 

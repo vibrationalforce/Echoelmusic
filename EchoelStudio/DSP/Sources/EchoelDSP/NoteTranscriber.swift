@@ -19,12 +19,12 @@ public struct TranscribedNote: Equatable, Sendable {
     }
 }
 
-/// What `NoteTranscriber` heard: the notes, rising, and how much of the sounding recording had
-/// one clear pitch — low for a chord, a drum loop or noise, where only the leading voice (or
-/// nothing) is found.
+/// The note estimates, in time order, and the share of sounding frames that yielded a
+/// periodic pitch estimate. A high share does not establish that the source is monophonic:
+/// overlapping periodic sounds can share a period and give a pitch that neither played.
 public struct Transcription: Equatable, Sendable {
     public var notes: [TranscribedNote]
-    /// Of the frames loud enough to sound, the share with one pitch, 0 … 1; 1 when nothing sounds.
+    /// Share of sounding frames with a pitch estimate, 0 … 1; zero when nothing sounds.
     public var voicedShare: Double
 
     public init(notes: [TranscribedNote], voicedShare: Double) {
@@ -52,7 +52,7 @@ public struct Transcription: Equatable, Sendable {
 /// `minimumLength` are dropped. Pure arithmetic: the same samples always give the same notes.
 ///
 /// Offline only — it allocates. Polyphonic material is not separated; on a chord YIN finds one
-/// pitch at best, and `voicedShare` says how little of the recording had one.
+/// pitch estimate at best. `voicedShare` is coverage, not confidence or a chord detector.
 public enum NoteTranscriber {
     /// A pitch must leave the note's median by more than this to start a new note …
     public static let changeSemitones = 0.7
@@ -90,7 +90,7 @@ public enum NoteTranscriber {
         let tracker = PitchTracker(sampleRate: rate)
         let hop = tracker.hop
         let frameCount = samples.count / hop
-        guard frameCount > 0 else { return Transcription(notes: [], voicedShare: 1) }
+        guard frameCount > 0 else { return Transcription(notes: [], voicedShare: 0) }
 
         // The tracker's window in input samples (`PitchTracker`: two periods of its lowest pitch,
         // in averaged samples). A reading describes the window that ends where it is taken.
@@ -125,7 +125,7 @@ public enum NoteTranscriber {
         let onsets = onsetDetector.onsets
         let seconds = Double(hop) / rate
 
-        guard let peak = level.max(), peak > floorDecibels else { return Transcription(notes: [], voicedShare: 1) }
+        guard let peak = level.max(), peak > floorDecibels else { return Transcription(notes: [], voicedShare: 0) }
         let startLevel = Swift.max(floorDecibels, peak - startBelowPeak)
         let stopLevel = startLevel - stopBelowStart
         let gapFrames = Swift.max(1, Int((maximumGap / seconds).rounded()))
@@ -215,7 +215,7 @@ public enum NoteTranscriber {
                                              velocity: velocity(forDecibels: piece.loudest)))
             }
         }
-        let share = soundingFrames > 0 ? Double(voicedFrames) / Double(soundingFrames) : 1
+        let share = soundingFrames > 0 ? Double(voicedFrames) / Double(soundingFrames) : 0
         return Transcription(notes: notes, voicedShare: share)
     }
 
