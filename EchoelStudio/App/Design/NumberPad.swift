@@ -108,6 +108,7 @@ struct NumberPad: View {
     @State private var entry: NumberEntry
     @AccessibilityFocusState private var numberFocused: Bool
     @FocusState private var typing: Bool
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     init(request: NumberPadRequest, close: @escaping () -> Void) {
         self.request = request
@@ -118,11 +119,17 @@ struct NumberPad: View {
     private static let separator = Locale.current.decimalSeparator ?? "."
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.m) {
+        // A phone in landscape is too low for the keys under the number: they stand beside it, and
+        // the text stops growing at the size that keeps Cancel and OK on screen.
+        let low = verticalSizeClass == .compact
+        let layout = low ? AnyLayout(HStackLayout(alignment: .top, spacing: Theme.Space.l))
+                         : AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Space.m))
+        layout {
             header
             keys
         }
-        .padding(Theme.Space.l)
+        .dynamicTypeSize(...(low ? Theme.Accessibility.denseStripLimit : .accessibility5))
+        .padding(low ? Theme.Space.s : Theme.Space.l)
         .frame(maxWidth: .infinity)
         .background(Theme.Color.surface)
         .overlay(alignment: .top) {

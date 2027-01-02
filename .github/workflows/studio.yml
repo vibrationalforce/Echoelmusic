@@ -27,9 +27,9 @@ jobs:
     name: Touch and spoken values (iPhone simulator)
     permissions:
       contents: read
-    if: (github.ref == 'refs/heads/codex/studio-internal-10110' || github.head_ref == 'codex/studio-internal-10110') && github.repository == 'vibrationalforce/Echoelmusic' && github.event.repository.private == false
+    if: (github.ref == 'refs/heads/codex/studio-modular-mixer' || github.ref == 'refs/heads/codex/studio-internal-10110' || github.head_ref == 'codex/studio-internal-10110') && github.repository == 'vibrationalforce/Echoelmusic' && github.event.repository.private == false
     runs-on: macos-26
-    timeout-minutes: 55
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -44,6 +44,7 @@ jobs:
           set -euo pipefail
           git rev-parse HEAD
           work=$(mktemp -d "$RUNNER_TEMP/unsigned-XXXXXX")
+          echo "TOUCH_WORK=$work" >> "$GITHUB_ENV"
           xcodegen generate --spec unsigned-touch.yml
           xcrun simctl list --json > "$work/sims.json"
           python3 - "$work/sims.json" >"$work/chosen.txt" <<'PY'
@@ -81,8 +82,46 @@ jobs:
                   raise SystemExit('Missing successful XCTest ' + name)
               print('Confirmed', name)
           PY
-
-
+      # The details stand beside the strips only where there is room, so the iPad has its own case.
+      - name: Exercise the mixer beside its details on an iPad simulator
+        working-directory: EchoelStudio
+        run: |
+          set -euo pipefail
+          read -r _ runtime < "$TOUCH_WORK/chosen.txt"
+          device=$(python3 - "$TOUCH_WORK/sims.json" "$runtime" <<'PY'
+          import json,sys
+          devices=[d for d in json.load(open(sys.argv[1]))["devices"].get(sys.argv[2],[]) if d.get("isAvailable") and "iPad" in d.get("deviceTypeIdentifier","")]
+          if not devices:raise SystemExit("Missing iPad simulator")
+          print(next((d for d in devices if "iPad Pro 11" in d["name"]),devices[0])["deviceTypeIdentifier"])
+          PY
+          )
+          sim=$(xcrun simctl create "Studio Mixer iPad CI" "$device" "$runtime")
+          trap 'xcrun simctl delete "$sim" >/dev/null || true' EXIT
+          xcrun simctl boot "$sim"
+          xcrun simctl bootstatus "$sim" -b
+          xcodebuild test -project EchoelTouch.xcodeproj -scheme EchoelTouch \
+            -destination "platform=iOS Simulator,id=$sim" -parallel-testing-enabled NO \
+            -derivedDataPath "$TOUCH_WORK/Build" -resultBundlePath "$TOUCH_WORK/Tablet.xcresult" \
+            -only-testing:EchoelSurfaceUITests/MixerTabletUITests \
+            ONLY_ACTIVE_ARCH=YES ARCHS=arm64 EXCLUDED_ARCHS=x86_64 CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$TOUCH_WORK/Tablet.log"
+          grep -q 'Executed 1 test, with 0 failures' "$TOUCH_WORK/Tablet.log"
+      # Pictures for a person to look at, also of a failed run. No check reads them.
+      - name: Collect the simulator pictures
+        if: always() && env.TOUCH_WORK != ''
+        run: |
+          mkdir -p "$TOUCH_WORK/pictures"
+          for result in Touch Tablet; do
+            [ -d "$TOUCH_WORK/$result.xcresult" ] || continue
+            xcrun xcresulttool export attachments --path "$TOUCH_WORK/$result.xcresult" \
+              --output-path "$TOUCH_WORK/pictures/$result" || true
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && env.TOUCH_WORK != ''
+        with:
+          name: mixer-simulator-pictures
+          path: ${{ env.TOUCH_WORK }}/pictures
+          retention-days: 7
+          if-no-files-found: ignore
 
   # On the internal candidate the actual simulator film must decode before
   # the Studio workflow can pass the TestFlight gate. This job has no ASC key.

@@ -199,7 +199,7 @@ struct Fader: View {
     var height: CGFloat = 180
     @State private var moving = false
 
-    private static let width: CGFloat = 52
+    static let width: CGFloat = 52
     private static let thumbHeight: CGFloat = 12
 
     var body: some View {

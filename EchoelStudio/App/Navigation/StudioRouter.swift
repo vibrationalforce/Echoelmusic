@@ -118,6 +118,9 @@ final class StudioRouter {
     var sheet: StudioSheet? {
         didSet { if let sheet, sheet.picksForTheSong { pick = sheet } }
     }
+    /// The mixer channel whose details are open. Kept here, not in the mixer, so a sheet, another
+    /// view or a turn of the device comes back to the same channel.
+    var mixerDetail: MixerChannel?
     /// The picker last opened for the song that is open now. The system's own pickers can close their
     /// sheet before they hand over the file, so the file is not judged by the sheet.
     @ObservationIgnored private var pick: StudioSheet?
@@ -129,6 +132,7 @@ final class StudioRouter {
     /// Another song opened (`StudioSheet.picksForTheSong`).
     func songChanged() {
         pick = nil
+        mixerDetail = nil
         if sheet?.picksForTheSong == true { sheet = nil }
     }
 

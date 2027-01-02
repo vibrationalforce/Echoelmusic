@@ -2,170 +2,256 @@ import EchoelCore
 import EchoelEngine
 import SwiftUI
 
-/// One channel strip per track and the master: level, pan, mute and solo, all through the
-/// parameter controls and commands.
+/// What a mixer strip stands for, and whose details are open beside or over the strips.
+enum MixerChannel: Hashable {
+    case track(TrackID)
+    case master
+
+    /// The last part of its controls' accessibility identifiers.
+    var key: String {
+        switch self {
+        case .track(let id): id.description
+        case .master: "master"
+        }
+    }
+}
+
+/// Where VoiceOver goes when a channel's details open, and where it returns when they close.
+enum MixerFocus: Hashable {
+    case details
+    case strip(MixerChannel)
+}
+
+/// One compact channel strip per track with the master always beside them: name, level, pan, mute
+/// and solo. Everything a channel needs less often is in its details (`MixerChannelDetail`): beside
+/// the strips where there is room, over them on a phone. The strips stay mounted under the details,
+/// so closing them returns to the same scroll position.
 struct MixerView: View {
     @Environment(ProjectStore.self) private var store
-    /// The height of a strip's rows other than the fader — colour bar, name, effects, pan, level,
-    /// mute/solo and output, with their gaps — and of each send, at the standard text size and
-    /// growing with it: the fader takes what is left of the view, so with large text it shortens
-    /// rather than push the rest of the strip off the screen.
-    @ScaledMetric(relativeTo: .subheadline) private var stripRows: CGFloat = 464
-    @ScaledMetric(relativeTo: .subheadline) private var sendRow: CGFloat = 124
+    @Environment(StudioRouter.self) private var router
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// A strip's and the details' width at the standard text size. Both grow with the text, up to
+    /// the share of the view that keeps one track and the master on screen together.
+    @ScaledMetric(relativeTo: .subheadline) private var stripWidth: CGFloat = 128
+    @ScaledMetric(relativeTo: .subheadline) private var detailWidth: CGFloat = 320
+    @AccessibilityFocusState private var spoken: MixerFocus?
+
+    /// From this width on, the details stand beside the strips: an iPad, or a phone in landscape.
+    private static let sideBySide: CGFloat = 700
+    /// A strip in landscape holds its controls beside the fader instead of under it.
+    private static let shortStripWidth: CGFloat = 214
 
     var body: some View {
-        // The faders take the height the view has (device video 10021: small faders under a lot
-        // of empty space); the strips scroll both ways when the screen is shorter than a strip.
         GeometryReader { geometry in
-            let height = faderHeight(in: geometry.size.height)
-            ScrollView([.horizontal, .vertical]) {
-              VStack(alignment: .leading, spacing: 0) {
-                // Only the master yet says where the tracks come from (audit 2026-11-19, UX #15).
-                if store.project.tracks.allSatisfy({ $0.kind == .video }) {
-                    Text("Add a track on the Tracks page to mix it here.")
-                        .font(Theme.Font.body)
-                        .foregroundStyle(Theme.Color.textSecondary)
-                        .padding([.horizontal, .top], Theme.Space.m)
+            let beside = geometry.size.width >= Self.sideBySide
+            let open = openChannel
+            let covered = open != nil && !beside
+            let detail = Swift.min(detailWidth, geometry.size.width / 2)
+            let width = geometry.size.width - (open != nil && beside ? detail + 1 : 0)
+            HStack(spacing: 0) {
+                strips(in: CGSize(width: width, height: geometry.size.height))
+                    .frame(width: width)
+                    .accessibilityHidden(covered)
+                    .allowsHitTesting(!covered)
+                if let open, beside {
+                    Rectangle().fill(Theme.Color.border).frame(width: 1).accessibilityHidden(true)
+                    details(open).frame(width: detail)
                 }
-                HStack(alignment: .top, spacing: Theme.Space.hairline) {
-                    // A video track is never heard, so it has no strip.
-                    ForEach(store.project.tracks.filter { $0.kind != .video }) { track in
-                        ChannelStrip(title: track.name, color: Theme.Color.track(track.colorIndex),
-                                     volume: .volume(track.id), pan: .pan(track.id), track: track,
-                                     faderHeight: height)
-                    }
-                    ChannelStrip(title: "Master", color: Theme.Color.text,
-                                 volume: .masterVolume, pan: .masterPan, track: nil, faderHeight: height)
-                        .padding(.leading, Theme.Space.s)
-                }
-                .padding(Theme.Space.m)
-              }
             }
-            .defaultScrollAnchor(.topLeading)
+            .overlay {
+                if let open, covered { details(open) }
+            }
         }
         .background(Theme.Color.background)
         // No pad host of its own: the mixer is only ever a surface of the studio, whose host
         // serves it, so a level and the tempo never open two pads at once.
     }
 
-    /// The strip's rows other than the fader take about this much height; each return adds a
-    /// send field. What is left is the fader's, between a usable minimum and a reach a thumb
-    /// still covers.
-    private func faderHeight(in available: CGFloat) -> CGFloat {
-        let returns = store.project.tracks.filter { $0.kind == .returnTrack }.count
-        let rows = stripRows + CGFloat(returns) * sendRow + 2 * Theme.Space.m
-        return Swift.min(Swift.max(available - rows, ChannelStrip.minimumFader), ChannelStrip.maximumFader)
+    /// The channel whose details are open, while its track is in the song.
+    private var openChannel: MixerChannel? {
+        guard case .track(let id) = router.mixerDetail else { return router.mixerDetail }
+        return store.project.track(id) == nil ? nil : router.mixerDetail
+    }
+
+    private func details(_ channel: MixerChannel) -> some View {
+        MixerChannelDetail(channel: channel, spoken: $spoken) {
+            router.mixerDetail = nil
+            // The strip's button is reachable again once the details are gone.
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(200))
+                if router.mixerDetail == nil { spoken = .strip(channel) }
+            }
+        }
+    }
+
+    /// The tracks scroll sideways, the master stays. Both scroll up and down together when a strip
+    /// is taller than the view.
+    private func strips(in size: CGSize) -> some View {
+        let short = verticalSizeClass == .compact && !typeSize.isAccessibilitySize
+        let inset = short ? Theme.Space.s : Theme.Space.m
+        let half = Swift.max((size.width - 2 * inset - Theme.Space.s) / 2, 0)
+        let width = Swift.min(short ? Self.shortStripWidth : stripWidth, half)
+        let height = Swift.max(size.height - 2 * inset, 0)
+        // A video track is never heard, so it has no strip.
+        let tracks = store.project.tracks.filter { $0.kind != .video }
+        return ScrollView(.vertical) {
+            HStack(alignment: .top, spacing: Theme.Space.s) {
+                if tracks.isEmpty {
+                    // Only the master yet says where the tracks come from (audit 2026-11-19, UX #15).
+                    Text("Add a track on the Tracks page to mix it here.")
+                        .font(Theme.Font.body)
+                        .foregroundStyle(Theme.Color.textSecondary)
+                        .padding(Theme.Space.s)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    ScrollViewReader { reader in
+                        ScrollView(.horizontal) {
+                            HStack(alignment: .top, spacing: Theme.Space.xs) {
+                                ForEach(tracks) { track in
+                                    ChannelStrip(channel: .track(track.id), title: track.name,
+                                                 color: Theme.Color.track(track.colorIndex),
+                                                 volume: .volume(track.id), pan: .pan(track.id), track: track,
+                                                 width: width, height: height, short: short, spoken: $spoken)
+                                        .id(MixerChannel.track(track.id))
+                                }
+                            }
+                        }
+                        // Opening the details beside the strips, or turning the device, narrows
+                        // them: keep the strip whose details are open on screen.
+                        .onChange(of: size.width) {
+                            guard let open = openChannel, open != .master else { return }
+                            Task { @MainActor in reader.scrollTo(open) }
+                        }
+                    }
+                }
+                ChannelStrip(channel: .master, title: "Master", color: Theme.Color.text,
+                             volume: .masterVolume, pan: .masterPan, track: nil,
+                             width: width, height: height, short: short, spoken: $spoken)
+            }
+            .padding(inset)
+        }
+        .scrollBounceBehavior(.basedOnSize, axes: .vertical)
     }
 }
 
+/// The controls a mix is made with, the same rows in every strip, so all faders are one height and
+/// stand on one line whatever a channel is or is routed to. The fader takes the height they leave.
 struct ChannelStrip: View {
     @Environment(ProjectStore.self) private var store
     @Environment(DocumentController.self) private var documents
     @Environment(StudioRouter.self) private var router
     @Environment(ParameterWriter.self) private var writer
     @Environment(NumberPadController.self) private var pad: NumberPadController?
+    let channel: MixerChannel
     let title: String
     let color: Color
     let volume: ParameterAddress
     let pan: ParameterAddress
     /// Nil for the master, which has no mute or solo.
     let track: Track?
-    var faderHeight: CGFloat = 180
+    let width: CGFloat
+    /// The height the view offers a strip; a strip that needs more scrolls.
+    let height: CGFloat
+    /// The controls stand beside the fader (landscape phone) instead of under it.
+    let short: Bool
+    let spoken: AccessibilityFocusState<MixerFocus?>.Binding
 
-    /// Wide enough for a name, "Effects 2/3" and a send at the standard text size, and wider as
-    /// the text grows: a fixed 120 pt cut the strip's words from the second accessibility size on
-    /// (W18, M9).
-    @ScaledMetric(relativeTo: .subheadline) private var width: CGFloat = 120
+    /// The fader's height stays between a usable minimum and a reach a thumb still covers.
     static let minimumFader: CGFloat = 160
     static let maximumFader: CGFloat = 420
     /// The level an automation pass is writing under the fader, for the readout below it.
     @State private var passedVolume: Double?
 
+    private var isOpen: Bool { router.mixerDetail == channel }
+
     var body: some View {
+        let layout = short ? AnyLayout(HStackLayout(alignment: .top, spacing: Theme.Space.xs))
+                           : AnyLayout(VStackLayout(spacing: Theme.Space.s))
         VStack(spacing: Theme.Space.s) {
             Rectangle().fill(color).frame(height: 3).accessibilityHidden(true)
             // The strip's heading: VoiceOver's Headings rotor goes strip by strip (W18, m7).
             Text(title)
                 .font(Theme.Font.label)
                 .foregroundStyle(Theme.Color.text)
-                .lineLimit(2, reservesSpace: true)
+                .lineLimit(short ? 1 : 2, reservesSpace: true)
+                .minimumScaleFactor(0.7)
                 .multilineTextAlignment(.center)
+                .padding(.horizontal, Theme.Space.xs)
                 .accessibilityAddTraits(.isHeader)
-            // Keep each heading band identical. Place all conditional
-            // controls below the primary controls to align the faders.
-            HStack(alignment: .bottom, spacing: Theme.Space.xs) {
-                Fader(address: volume, passed: $passedVolume, height: faderHeight)
-                    .accessibilityIdentifier("studio.mixer.fader." + stripID)
-                PeakMeter(title: title, track: track?.id, height: faderHeight)
-            }
-            levelReadout
-            BodyMappingMenu(target: volume, prompt: "Map Level")
-            PanControl(address: pan).accessibilityIdentifier("studio.mixer.pan." + stripID)
-            BodyMappingMenu(target: pan, prompt: "Map Pan")
-            if let track {
-                if (track.kind == .instrument || track.kind == .audio) && track.output == nil {
-                    Button("3D Object") { router.sheet = .spatialObject(track.id) }
-                        .buttonStyle(ToolButtonStyle(isActive: track.spatialObject != nil))
-                        .accessibilityLabel("Spatial object for " + track.name)
+            layout {
+                rail
+                VStack(spacing: short ? Theme.Space.xs : Theme.Space.s) {
+                    levelReadout
+                    PanControl(address: pan).accessibilityIdentifier("studio.mixer.pan." + channel.key)
+                    muteAndSolo
+                    detailsButton
                 }
-                let active = track.inserts.filter { !$0.isBypassed }.count
-                Button(track.inserts.isEmpty ? "Effects" : "Effects \(active)/\(track.inserts.count)") {
-                    router.sheet = .effects(track.id)
-                }
-                .buttonStyle(ToolButtonStyle(isActive: active > 0))
-                .accessibilityLabel("Effects on \(track.name)")
-                .accessibilityValue(track.inserts.isEmpty ? "None" : "\(active) of \(track.inserts.count) on")
-            } else {
-                let inserts = store.project.masterInserts
-                let active = inserts.filter { !$0.isBypassed }.count
-                Button(inserts.isEmpty ? "Effects" : "Effects \(active)/\(inserts.count)") {
-                    router.sheet = .masterEffects
-                }
-                .buttonStyle(ToolButtonStyle(isActive: active > 0))
-                .accessibilityLabel("Master Effects")
-                .accessibilityValue(inserts.isEmpty ? "None" : "\(active) of \(inserts.count) on")
-                // The master's lanes and routes, here as well as behind a hold on the song length
-                // in Arrange (hidden-features audit 2026-11-20 #7).
-                AutomateMenu(owner: .master)
-                    .menuStyle(.button)
-                    .buttonStyle(ToolButtonStyle())
-                    .labelStyle(.titleOnly)
-                    .accessibilityLabel("Automate Master")
-                ModulateMenu(owner: .master)
-                    .menuStyle(.button)
-                    .buttonStyle(ToolButtonStyle())
-                    .labelStyle(.titleOnly)
-                    .accessibilityLabel("Modulate Master")
-            }
-            if let track, track.kind != .returnTrack {
-                ForEach(store.project.tracks.filter { $0.kind == .returnTrack }) { target in
-                    ParameterField(address: .send(track.id, to: target.id))
-                }
-            }
-            if let track {
-                HStack(spacing: Theme.Space.xs) {
-                    Button("M") { documents.attempt(.setMute(track.id, !track.mixer.isMuted)) }
-                        .buttonStyle(ToolButtonStyle(isActive: track.mixer.isMuted))
-                        .accessibilityLabel("Mute \(track.name)")
-                        .accessibilityValue(track.mixer.isMuted ? "On" : "Off")
-                        .voiceNames(shown: "M", word: "Mute", spoken: "Mute \(track.name)")
-                    Button("S") { documents.attempt(.setSolo(track.id, !track.mixer.isSoloed)) }
-                        .buttonStyle(ToolButtonStyle(isActive: track.mixer.isSoloed))
-                        .accessibilityLabel("Solo \(track.name)")
-                        .accessibilityValue(track.mixer.isSoloed ? "On" : "Off")
-                        .voiceNames(shown: "S", word: "Solo", spoken: "Solo \(track.name)")
-                }
-                if track.kind == .audio { InputMenu(track: track) }
-                OutputMenu(track: track)
             }
         }
+        .padding(.bottom, Theme.Space.s)
         .frame(width: width)
-        .padding(.vertical, Theme.Space.s)
         .background(Theme.Color.surface)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium))
+        .overlay {
+            if isOpen {
+                RoundedRectangle(cornerRadius: Theme.Radius.medium).strokeBorder(Theme.Color.text, lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+        }
+        .frame(minHeight: height, alignment: .top)
     }
 
-    private var stripID: String { track?.id.description ?? "master" }
+    private var rail: some View {
+        GeometryReader { space in
+            HStack(alignment: .bottom, spacing: Theme.Space.xs) {
+                Fader(address: volume, passed: $passedVolume, height: space.size.height)
+                    .accessibilityIdentifier("studio.mixer.fader." + channel.key)
+                PeakMeter(title: title, track: track?.id, height: space.size.height)
+            }
+        }
+        .frame(width: Fader.width + Theme.Space.xs + PeakMeter.width)
+        .frame(minHeight: Self.minimumFader, maxHeight: Self.maximumFader)
+    }
+
+    /// The master keeps the row empty, so its fader is as tall as every other.
+    @ViewBuilder private var muteAndSolo: some View {
+        if let track {
+            HStack(spacing: Theme.Space.xs) {
+                Button("M") { documents.attempt(.setMute(track.id, !track.mixer.isMuted)) }
+                    .buttonStyle(ToolButtonStyle(isActive: track.mixer.isMuted))
+                    .accessibilityLabel("Mute \(track.name)")
+                    .accessibilityValue(track.mixer.isMuted ? "On" : "Off")
+                    .voiceNames(shown: "M", word: "Mute", spoken: "Mute \(track.name)")
+                    .accessibilityIdentifier("studio.mixer.mute." + channel.key)
+                Button("S") { documents.attempt(.setSolo(track.id, !track.mixer.isSoloed)) }
+                    .buttonStyle(ToolButtonStyle(isActive: track.mixer.isSoloed))
+                    .accessibilityLabel("Solo \(track.name)")
+                    .accessibilityValue(track.mixer.isSoloed ? "On" : "Off")
+                    .voiceNames(shown: "S", word: "Solo", spoken: "Solo \(track.name)")
+                    .accessibilityIdentifier("studio.mixer.solo." + channel.key)
+            }
+        } else {
+            Button("M") {}.buttonStyle(ToolButtonStyle()).hidden()
+        }
+    }
+
+    private var detailsButton: some View {
+        Button { router.mixerDetail = isOpen ? nil : channel } label: {
+            Text("Details")
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .frame(maxWidth: short ? nil : .infinity)
+        }
+        .buttonStyle(ToolButtonStyle(isActive: isOpen))
+        .padding(.horizontal, Theme.Space.xs)
+        .accessibilityLabel("Details of \(title)")
+        .accessibilityValue(isOpen ? "Open" : "Closed")
+        .accessibilityHint("Effects, routing and body mapping of this channel.")
+        .voiceNames(shown: "Details", spoken: "Details of \(title)")
+        .accessibilityFocused(spoken, equals: .strip(channel))
+        .accessibilityIdentifier("studio.mixer.details." + channel.key)
+    }
 
     /// The level in dB under the fader; tap it to type an exact level on the number pad.
     private var levelReadout: some View {
@@ -189,7 +275,7 @@ struct ChannelStrip: View {
         .accessibilityLabel("\(title) level")
         .accessibilityValue(ParameterFormat.spoken(level, unit: .decibel))
         .accessibilityHint("Type an exact level.")
-        .accessibilityIdentifier("studio.mixer.level." + stripID)
+        .accessibilityIdentifier("studio.mixer.level." + channel.key)
     }
 }
 
@@ -203,6 +289,9 @@ struct PeakMeter: View {
     let track: TrackID?
     let height: CGFloat
 
+    /// Two bars and the gap between them.
+    static let width: CGFloat = 2 * barWidth + Theme.Space.xxs
+    private static let barWidth: CGFloat = 4
     static let floor: Float = -60
     static let ceiling: Float = 6
 
@@ -236,7 +325,7 @@ struct PeakMeter: View {
         .overlay(alignment: .top) {
             if peak > 1 { Rectangle().fill(Theme.Color.text).frame(height: 3) }
         }
-        .frame(width: 4)
+        .frame(width: Self.barWidth)
     }
 
     /// 0 at the floor, 1 at the ceiling, linear in decibels.

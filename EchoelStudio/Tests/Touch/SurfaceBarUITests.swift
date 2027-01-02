@@ -6,6 +6,8 @@ final class SurfaceBarUITests: XCTestCase {
     @MainActor
     private func launch(largeText: Bool, showKeys: Bool = true) -> XCUIApplication {
         continueAfterFailure = false
+        // A test that stopped in landscape must not turn the next one.
+        XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
                                 "-playKeys.shown", showKeys ? "YES" : "NO", "-playKeys.chords", "YES"]
@@ -230,9 +232,19 @@ final class SurfaceBarUITests: XCTestCase {
         let fader = all[prefix + id]
         let level = all["studio.mixer.level." + id]
         let pan = all["studio.mixer.pan." + id]
-        let scroll = app.scrollViews.containing(.any, identifier: prefix + id).firstMatch
-        XCTAssertTrue(scroll.waitForExistence(timeout: 4))
-        reveal(fader, in: scroll, avoiding: fader, app: app)
+        // Outer first: the page scrolls up and down, the tracks inside it sideways. The master
+        // stands beside the tracks, so it is on screen without a sideways stroke.
+        let scrolls = app.scrollViews.containing(.any, identifier: prefix + id)
+        XCTAssertEqual(scrolls.count, 2)
+        let page = scrolls.element(boundBy: 0), rails = scrolls.element(boundBy: 1)
+        let master = all[prefix + "master"], masterLevel = all["studio.mixer.level.master"]
+        XCTAssertTrue(page.waitForExistence(timeout: 4))
+        reveal(fader, in: page)
+        XCTAssertTrue(master.isHittable, "The master needs no scrolling")
+        XCTAssertGreaterThanOrEqual(master.frame.minX, rails.frame.maxX - 1)
+        XCTAssertEqual(master.frame.height, fader.frame.height, accuracy: 1)
+        XCTAssertEqual(master.frame.minY, fader.frame.minY, accuracy: 1)
+        keep(app, largeText ? "mixer-largest-text" : "mixer")
         XCTAssertTrue(level.waitForExistence(timeout: 4))
         XCTAssertFalse(fader.label.isEmpty)
         // A 160 pt frame measured 159.9999999999999 after coordinate
@@ -240,7 +252,9 @@ final class SurfaceBarUITests: XCTestCase {
         let coordinateNoise: CGFloat = 1e-9
         XCTAssertGreaterThanOrEqual(fader.frame.width + coordinateNoise, 44)
         XCTAssertGreaterThanOrEqual(fader.frame.height + coordinateNoise, 160)
-        let neighbour = try inspectNeighbour(app, fader: fader, in: scroll)
+        // At the standard text size the fader takes the room the phone has, not its minimum.
+        if !largeText { XCTAssertGreaterThan(fader.frame.height, 220) }
+        let neighbour = try inspectNeighbour(app, fader: fader, page: page, in: rails)
         let center = fader.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         center.doubleTap()
         let unity = try spokenLevel(fader, level)
@@ -265,9 +279,15 @@ final class SurfaceBarUITests: XCTestCase {
         let angled = try spokenLevel(fader, level)
         XCTAssertLessThan(angled, -14)
         assertStationary(fader, frame)
-        let afterDrag = try inspectNeighbour(app, fader: fader, in: scroll)
+        let afterDrag = try inspectNeighbour(app, fader: fader, page: page, in: rails)
         XCTAssertEqual(afterDrag.id, neighbour.id)
         XCTAssertEqual(afterDrag.value, neighbour.value)
+        // The whole stroke is one undo step, and Redo brings it back.
+        press(app, beginning: "Undo")
+        XCTAssertEqual(try spokenLevel(fader, level), louder, accuracy: 0.1)
+        press(app, beginning: "Redo")
+        XCTAssertEqual(try spokenLevel(fader, level), angled, accuracy: 0.1)
+        try checkMaster(app, master, masterLevel, page: page, fader: fader, level: level)
 
         // Recreate the strip so an overlay or transient drag readout cannot pass.
         let tracks = app.buttons["studio.surface.tracks"]
@@ -276,14 +296,14 @@ final class SurfaceBarUITests: XCTestCase {
         XCTAssertTrue(fader.waitForNonExistence(timeout: 4))
         mixer.tap()
         XCTAssertTrue(fader.waitForExistence(timeout: 4))
-        reveal(fader, in: scroll, avoiding: fader, app: app)
+        reveal(fader, in: page)
         let restored = try spokenLevel(fader, level)
         XCTAssertEqual(restored, angled, accuracy: 0.1)
         fader.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleTap()
         let reset = try spokenLevel(fader, level)
         XCTAssertEqual(reset, 0, accuracy: 0.1)
         XCTAssertTrue(pan.waitForExistence(timeout: 4))
-        reveal(pan, in: scroll, avoiding: fader, app: app)
+        reveal(pan, in: page)
         XCTAssertFalse(pan.label.isEmpty)
         XCTAssertNotEqual(fader.label, pan.label)
         XCTAssertGreaterThanOrEqual(pan.frame.width + coordinateNoise, 44)
@@ -304,37 +324,286 @@ final class SurfaceBarUITests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(pan.value as? String).hasPrefix("Center"))
         // A scroll that starts on Pan must not write a pan value.
         let beforeScroll = pan.frame.midY
+        let below = app.buttons["studio.mixer.details." + id].frame.maxY > page.frame.maxY + 12
         let above = middle.withOffset(CGVector(dx: 0, dy: -45))
         middle.press(forDuration: 0.05, thenDragTo: above, withVelocity: .slow, thenHoldForDuration: 0.1)
         XCTAssertTrue(try XCTUnwrap(pan.value as? String).hasPrefix("Center"))
-        if largeText {
+        // With nothing below the fold there is nowhere to scroll; in landscape there always is, see
+        // checkLargestTextInLandscape.
+        if below {
             XCTAssertGreaterThan(beforeScroll - pan.frame.midY, 10, "Vertical scrolling blocked at Pan")
         }
-        reveal(fader, in: scroll, avoiding: fader, app: app)
+        reveal(fader, in: page)
         let afterScroll = try spokenLevel(fader, level)
         XCTAssertEqual(afterScroll, 0, accuracy: 0.1)
-        let afterPan = try inspectNeighbour(app, fader: fader, in: scroll)
+        let afterPan = try inspectNeighbour(app, fader: fader, page: page, in: rails)
         XCTAssertEqual(afterPan.id, neighbour.id)
         XCTAssertEqual(afterPan.value, neighbour.value)
+
+        for name in ["mute", "solo"] {
+            let key = app.buttons["studio.mixer.\(name)." + id]
+            reveal(key, in: page)
+            XCTAssertGreaterThanOrEqual(key.frame.width + coordinateNoise, 44)
+            XCTAssertGreaterThanOrEqual(key.frame.height + coordinateNoise, 44)
+            XCTAssertTrue(holds(key, value: "Off"), name)
+            key.tap()
+            XCTAssertTrue(holds(key, value: "On"), name)
+            key.tap()
+            XCTAssertTrue(holds(key, value: "Off"), name)
+        }
+        reveal(level, in: page)
+        try typeLevel(app, level)
+        XCTAssertEqual(try spokenLevel(fader, level), -12.5, accuracy: 0.01)
+        press(app, beginning: "Undo")
+        XCTAssertEqual(try spokenLevel(fader, level), 0, accuracy: 0.1)
+        try checkDetails(app, id: id, fader: fader, page: page, rails: rails, largeText: largeText)
+        if largeText {
+            try checkLargestTextInLandscape(app, fader: fader, level: level, pan: pan, page: page)
+        } else {
+            checkReturns(app, id: id, fader: fader, page: page)
+        }
+    }
+
+    /// The master moves under its own finger, alone, as one undo step.
+    @MainActor
+    private func checkMaster(_ app: XCUIApplication, _ master: XCUIElement, _ masterLevel: XCUIElement,
+                             page: XCUIElement, fader: XCUIElement, level: XCUIElement) throws {
+        let track = try spokenLevel(fader, level), before = try spokenLevel(master, masterLevel)
+        let frame = master.frame
+        let high = master.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.30))
+        let low = master.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.70))
+        high.press(forDuration: 0.05, thenDragTo: low, withVelocity: .slow, thenHoldForDuration: 0.1)
+        let quiet = try spokenLevel(master, masterLevel)
+        XCTAssertTrue((-36.0 ... -18.0).contains(quiet), "The master ended at \(quiet) dB")
+        assertStationary(master, frame)
+        XCTAssertEqual(try spokenLevel(fader, level), track, accuracy: 0.01)
+        press(app, beginning: "Undo")
+        XCTAssertEqual(try spokenLevel(master, masterLevel), before, accuracy: 0.01)
+    }
+
+    /// A strip's details open by name, hold what left the strip, and close to the same strip at
+    /// the same scroll position. Upright they cover the strips, in landscape they stand beside.
+    @MainActor
+    private func checkDetails(_ app: XCUIApplication, id: String, fader: XCUIElement,
+                              page: XCUIElement, rails: XCUIElement, largeText: Bool) throws {
+        let title = app.descendants(matching: .any)["studio.mixer.detail.title"]
+        let done = app.buttons["studio.mixer.detail.done"]
+        let effects = app.buttons["studio.mixer.detail.effects"]
+        // Away from the first strip, so an unchanged position is not just the starting one.
+        reveal(fader, in: page)
+        let resting = fader.frame
+        slide(app, rails, from: 0.85, to: 0.35)
+        XCTAssertLessThan(fader.frame.midX, resting.midX - 10)
+        let doors = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND identifier != %@",
+                                                     "studio.mixer.details.", "studio.mixer.details.master"))
+        let middle = rails.frame.midX
+        let nearest = try XCTUnwrap(doors.allElementsBoundByIndex.min {
+            abs($0.frame.midX - middle) < abs($1.frame.midX - middle)
+        })
+        let door = app.buttons[nearest.identifier]
+        reveal(door, in: page, sideways: false)
+        XCTAssertGreaterThanOrEqual(door.frame.height + 1e-9, 44)
+        let name = door.label, place = door.frame
+        XCTAssertTrue(name.hasPrefix("Details of "))
+        XCTAssertTrue(holds(door, value: "Closed"))
+        door.tap()
+        XCTAssertTrue(title.waitForExistence(timeout: 4))
+        XCTAssertEqual(title.label, name)
+        XCTAssertTrue(door.waitForNonExistence(timeout: 4), "Strips under the details stay out of VoiceOver's path")
+        XCTAssertTrue(done.isHittable)
+        XCTAssertTrue(effects.isHittable)
+        for menu in ["mapLevel", "mapPan"] {
+            XCTAssertTrue(app.descendants(matching: .any)["studio.mixer.detail." + menu].exists, menu)
+        }
+        keep(app, largeText ? "details-largest-text" : "details")
+        done.tap()
+        XCTAssertTrue(title.waitForNonExistence(timeout: 4))
+        XCTAssertTrue(door.waitForExistence(timeout: 4))
+        assertStationary(door, place)
+        XCTAssertTrue(holds(door, value: "Closed"))
+
+        // Turning the phone keeps the channel: the strips come back beside its details.
+        door.tap()
+        XCTAssertTrue(title.waitForExistence(timeout: 4))
+        turn(app, to: .landscapeLeft)
+        XCTAssertTrue(door.waitForExistence(timeout: 8))
+        XCTAssertEqual(title.label, name)
+        XCTAssertGreaterThanOrEqual(title.frame.minX, page.frame.maxX - 1)
+        XCTAssertTrue(holds(door, value: "Open"))
+        keep(app, largeText ? "landscape-largest-text" : "landscape")
+        turn(app, to: .portrait)
+        XCTAssertTrue(door.waitForNonExistence(timeout: 8))
+        XCTAssertEqual(title.label, name)
+
+        // A sheet opened from the details closes back to the same channel.
+        effects.tap()
+        let closeSheet = app.navigationBars.buttons["Done"].firstMatch
+        XCTAssertTrue(closeSheet.waitForExistence(timeout: 6))
+        closeSheet.tap()
+        XCTAssertTrue(closeSheet.waitForNonExistence(timeout: 6))
+        XCTAssertEqual(title.label, name)
+        done.tap()
+        XCTAssertTrue(door.waitForExistence(timeout: 4))
+        XCTAssertTrue(rails.frame.intersects(door.frame), "The strip whose details were open is still there")
+        // Back to the first strip for the checks that follow.
+        reveal(app.descendants(matching: .any)["studio.mixer.fader.master"], in: page)
+        for _ in 0..<6 where fader.frame.midX < resting.midX - 2 { slide(app, rails, from: 0.15, to: 0.9) }
+        XCTAssertEqual(fader.frame.midX, resting.midX, accuracy: 2)
+    }
+
+    /// A sideways stroke over the tracks, on the row of the faders: the master stands on that row
+    /// too and is always on screen, while the rails reach past the view when a strip is taller.
+    @MainActor
+    private func slide(_ app: XCUIApplication, _ rails: XCUIElement, from: CGFloat, to: CGFloat) {
+        let row = app.descendants(matching: .any)["studio.mixer.fader.master"].frame.midY - app.frame.minY
+        let corner = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
+        let left = rails.frame.minX - app.frame.minX, width = rails.frame.width
+        corner.withOffset(CGVector(dx: left + from * width, dy: row))
+            .press(forDuration: 0.05, thenDragTo: corner.withOffset(CGVector(dx: left + to * width, dy: row)),
+                   withVelocity: .slow, thenHoldForDuration: 0.3)
+    }
+
+    /// Two returns add two sends to the details and take nothing from the fader. Taken back
+    /// afterwards, so the tests that follow find the seeded example's tracks.
+    @MainActor
+    private func checkReturns(_ app: XCUIApplication, id: String, fader: XCUIElement, page: XCUIElement) {
+        let height = fader.frame.height
+        let tracks = app.buttons["studio.surface.tracks"], mixer = app.buttons["studio.surface.mixer"]
+        tracks.tap()
+        for _ in 0..<2 {
+            let add = app.buttons["Add Track"]
+            for _ in 0..<4 where !add.isHittable { app.swipeUp() }
+            add.tap()
+            let kind = app.buttons["Return"]
+            XCTAssertTrue(kind.waitForExistence(timeout: 4))
+            kind.tap()
+        }
+        mixer.tap()
+        XCTAssertTrue(fader.waitForExistence(timeout: 4))
+        XCTAssertEqual(fader.frame.height, height, accuracy: 1, "Returns must not shorten the fader")
+        let door = app.buttons["studio.mixer.details." + id]
+        reveal(door, in: page)
+        door.tap()
+        let sends = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Send to "))
+        XCTAssertTrue(sends.firstMatch.waitForExistence(timeout: 4))
+        XCTAssertEqual(sends.count, 2)
+        let first = sends.element(boundBy: 0), second = sends.element(boundBy: 1)
+        let off = first.value as? String, other = second.value as? String
+        first.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: first.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
+        XCTAssertNotEqual(first.value as? String, off)
+        XCTAssertEqual(second.value as? String, other)
+        keep(app, "details-two-returns")
+        press(app, beginning: "Undo")
+        XCTAssertEqual(first.value as? String, off)
+        press(app, beginning: "Undo")
+        press(app, beginning: "Undo")
+        XCTAssertTrue(sends.firstMatch.waitForNonExistence(timeout: 4))
+        app.buttons["studio.mixer.detail.done"].tap()
+        XCTAssertTrue(fader.waitForExistence(timeout: 4))
+    }
+
+    /// The largest text on a phone turned sideways: the strips scroll up and down from a control
+    /// without moving it, and a level can be typed with every key in reach.
+    @MainActor
+    private func checkLargestTextInLandscape(_ app: XCUIApplication, fader: XCUIElement, level: XCUIElement,
+                                             pan: XCUIElement, page: XCUIElement) throws {
+        turn(app, to: .landscapeLeft)
+        XCTAssertTrue(pan.waitForExistence(timeout: 4))
+        reveal(pan, in: page)
+        let before = pan.frame, value = pan.value as? String
+        let middle = pan.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: 45)),
+                     withVelocity: .slow, thenHoldForDuration: 0.15)
+        XCTAssertGreaterThanOrEqual(pan.frame.midY - before.midY, 10, "Vertical scroll blocked on pan")
+        XCTAssertEqual(pan.value as? String, value)
+        reveal(level, in: page)
+        try typeLevel(app, level)
+        XCTAssertEqual(try spokenLevel(fader, level), -12.5, accuracy: 0.01)
+        press(app, beginning: "Undo")
+        XCTAssertEqual(try spokenLevel(fader, level), 0, accuracy: 0.1)
+        turn(app, to: .portrait)
+    }
+
+    /// Turns the simulator and waits until the app has the new shape.
+    @MainActor
+    private func turn(_ app: XCUIApplication, to orientation: UIDeviceOrientation) {
+        XCUIDevice.shared.orientation = orientation
+        let deadline = ContinuousClock.now.advanced(by: .seconds(8))
+        while (app.frame.width > app.frame.height) != orientation.isLandscape, ContinuousClock.now < deadline {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
+        }
+        XCTAssertEqual(app.frame.width > app.frame.height, orientation.isLandscape)
+    }
+
+    /// Whether `element` reads `value` to VoiceOver within a moment.
+    @MainActor
+    private func holds(_ element: XCUIElement, value: String) -> Bool {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(4))
+        while element.value as? String != value, ContinuousClock.now < deadline {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
+        }
+        return element.value as? String == value
+    }
+
+    /// Types −12.5 dB on the number pad that `level` opens; every key it needs is on screen.
+    @MainActor
+    private func typeLevel(_ app: XCUIApplication, _ level: XCUIElement) throws {
+        level.tap()
+        let pad = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@", "Number pad")).firstMatch
+        XCTAssertTrue(pad.waitForExistence(timeout: 4))
+        let confirm = pad.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "OK, set")).firstMatch
+        XCTAssertTrue(confirm.wait(for: \.isHittable, toEqual: true, timeout: 4))
+        for key in ["Cancel", "Make Negative", "1", "2", "Decimal Separator", "5"] {
+            let button = pad.buttons[key]
+            XCTAssertTrue(button.isHittable && app.frame.contains(button.frame), "Out of reach: \(key)")
+            if key != "Cancel" { button.tap() }
+        }
+        keep(app, "number-pad-\(Int(app.frame.width))")
+        XCTAssertTrue(app.frame.contains(confirm.frame))
+        confirm.tap()
+        XCTAssertTrue(pad.waitForNonExistence(timeout: 4))
+    }
+
+    /// Presses the one button whose label begins with `word` (Undo and Redo name their step).
+    @MainActor
+    private func press(_ app: XCUIApplication, beginning word: String) {
+        let button = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", word)).firstMatch
+        XCTAssertTrue(button.wait(for: \.isEnabled, toEqual: true, timeout: 4), word)
+        button.tap()
+    }
+
+    /// A picture of the simulator for a person to look at; no assertion reads it.
+    @MainActor
+    private func keep(_ app: XCUIApplication, _ name: String) {
+        let picture = XCTAttachment(screenshot: app.screenshot())
+        picture.name = name
+        picture.lifetime = .keepAlways
+        add(picture)
     }
 
     /// Keep a full rail or Pan in the viewport. The scalable two-line track header
     /// and the level readout can move the lower control below the fold.
     @MainActor
-    private func reveal(_ control: XCUIElement, in scroll: XCUIElement,
-                        avoiding fader: XCUIElement, app: XCUIApplication) {
-        let viewport = scroll.frame.intersection(app.frame).insetBy(dx: 1, dy: 1)
+    private func reveal(_ control: XCUIElement, in scroll: XCUIElement, sideways: Bool = true) {
+        let app = XCUIApplication()
+        let master = app.descendants(matching: .any)["studio.mixer.fader.master"]
+        // A strip as wide as the view at the largest text may stand partly beside it after a
+        // sideways stroke; `sideways: false` asks for its height only.
+        let page = scroll.frame.intersection(app.frame).insetBy(dx: 1, dy: 1)
+        let viewport = sideways ? page : page.insetBy(dx: -page.width, dy: 0)
         XCTAssertGreaterThanOrEqual(viewport.height, control.frame.height)
         let corner = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
-        for attempt in 0..<6 {
+        for attempt in 0..<12 {
             let frame = control.frame
             if viewport.contains(frame) && control.isHittable { return }
-            // Avoid the screen edge and the fader's active axis. Stay inside
-            // this strip, in the space beside its rail, with a window anchor.
-            let rail = fader.frame
-            let x = rail.minX - viewport.minX >= 68 ? rail.minX - 36 : rail.maxX + 28
-            XCTAssertGreaterThan(x, viewport.minX + 20)
-            XCTAssertLessThan(x, viewport.maxX - 20)
+            // Avoid the screen edge and a fader's active axis: stay beside the master's rail, which
+            // never scrolls sideways, with a window anchor.
+            let rail = master.frame
+            let x = rail.minX - 24
+            XCTAssertGreaterThan(x, page.minX + 20)
+            XCTAssertLessThan(x, page.maxX - 20)
             let sign: CGFloat = frame.midY >= viewport.midY ? -1 : 1
             let y = viewport.midY - sign * viewport.height * 0.30
             let distance = min(viewport.height * 0.50, max(60, abs(frame.midY - viewport.midY)))
@@ -342,8 +611,8 @@ final class SurfaceBarUITests: XCTestCase {
             let end = start.withOffset(CGVector(dx: 0, dy: sign * distance))
             start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.15)
             let after = control.frame
-            print("Mixer scroll", attempt, "view", viewport, "before", frame, "after", after, "rail", rail)
-            XCTAssertGreaterThan(sign * (after.midY - frame.midY), 5, "Vertical swipe did not move the strip")
+            XCTAssertGreaterThan(sign * (after.midY - frame.midY), 5,
+                                 "Stroke \(attempt) did not move the strips: view \(viewport), from \(frame) to \(after), rail \(rail)")
         }
         XCTAssertTrue(control.isHittable && viewport.contains(control.frame), "Control not fully exposed")
     }
@@ -352,13 +621,13 @@ final class SurfaceBarUITests: XCTestCase {
     /// Then locate the next *track* in the viewport, even if a large channel
     /// strip spans most of the phone. Never mistake the master for a neighbour.
     @MainActor
-    private func inspectNeighbour(_ app: XCUIApplication, fader: XCUIElement,
+    private func inspectNeighbour(_ app: XCUIApplication, fader: XCUIElement, page: XCUIElement,
                                   in scroll: XCUIElement) throws -> (id: String, value: String) {
         let before = fader.frame
         let originalID = fader.identifier
         let value = try XCTUnwrap(fader.value as? String)
         let start = fader.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.5))
-        let distance = min(CGFloat(64), before.midX - scroll.frame.minX - 18)
+        let distance = min(CGFloat(64), before.midX - page.frame.minX - 18)
         XCTAssertGreaterThanOrEqual(distance, 24)
         let end = start.withOffset(CGVector(dx: -distance, dy: 0))
         start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.15)

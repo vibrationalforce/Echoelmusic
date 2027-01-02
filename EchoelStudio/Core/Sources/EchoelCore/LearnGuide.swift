@@ -35,7 +35,7 @@ public enum StudioPlace: String, CaseIterable, Sendable {
     // An audio region's menu in Arrange.
     case pitchAndTexture, pitchCorrection, granularTexture, fadesGainAndWarp, convertToMIDI
     // Effects and the mix.
-    case effects, addEffect, echoel, audioUnits, masterEffects, mixAnalysis
+    case details, effects, addEffect, echoel, audioUnits, masterEffects, mixAnalysis
     case measured, masking, suggestMaster, applyToMaster
     case eq, compressor, delay, reverb
     // Modulation and the body.
@@ -105,6 +105,7 @@ public enum StudioPlace: String, CaseIterable, Sendable {
         case .drums: "Drums"
         case .editNotes: "Edit Notes"
         case .monitor: "Monitor"
+        case .details: "Details"
         case .useTheWholeTake: "Use the Whole Take"
         case .unfoldTakes: "Unfold Takes"
         case .notes: "Notes"
@@ -326,10 +327,10 @@ public enum LearnGuide {
                 "Tap the song name at the top and choose “New Song”. \(StarterProject.empty.title) starts with one instrument track. \(StarterProject.fourTracks.title) sets up keys, bass, lead and drums for you to play.",
                 "Open “Tracks” in the bar of views at the bottom and use “Add Track”: “Instrument”, “Drums”, “Audio”, “Video” or “Return”. Tap an instrument track to open its editor. The length menu at the bottom of the editor repeats a clip or sets its length, from one bar to sixteen.",
                 "The “Keys” under the views play the live track. “Record” in the transport starts the song and records the armed track; with nothing armed, it records the track the keys play. A MIDI take becomes a new clip, as one undo step.",
-                "To record audio, arm an audio track with the round record button on its row and choose its input on the “Mixer”: the input menu of its strip also holds “Monitor”. Takes stay on the device.",
+                "To record audio, arm an audio track with the round record button on its row and choose its input in the track’s “Details” on the “Mixer”: the input menu also holds “Monitor”. Takes stay on the device.",
                 "Every edit is one undo step: Undo and Redo sit beside the “Song menu”. Songs save on their own.",
             ],
-            paths: [[.songMenu, .songSection, .newSong], [.tracks, .addTrack], [.record], [.mixer, .monitor]],
+            paths: [[.songMenu, .songSection, .newSong], [.tracks, .addTrack], [.record], [.mixer, .details, .monitor]],
             keywords: ["start", "begin", "microphone", "input", "arm", "undo", "save"]),
         LearnChapter(
             id: "jam", title: "Play Together in a Nearby Jam",
@@ -399,11 +400,11 @@ public enum LearnGuide {
             summary: "Try stereo pan without changing your song, add effects and measure the mix.",
             paragraphs: [
                 "On the “Mixer”, drag a track’s pan sideways. Tap to enter a value or double-tap to center it. With a mono source and the master centered, each channel gets half the signal power at the center. For stereo tracks, pan scales each side separately. Moving right fades the left channel without sending its sound to the right.",
-                "On the “Mixer”, “Effects” on a strip opens that track's insert chain; the master strip opens “Master Effects”. “Add Effect” offers the “Echoelmusic” effects — “EQ”, “Compressor”, “Delay”, “Reverb” and more — and installed “Audio Units”.",
+                "On the “Mixer”, “Details” on a strip holds what the channel needs beside its fader: sends, routing, body mapping and “Effects”, which opens that track's insert chain. The master's “Details” open “Master Effects”. “Add Effect” offers the “Echoelmusic” effects — “EQ”, “Compressor”, “Delay”, “Reverb” and more — and installed “Audio Units”.",
                 "On an audio region in “Arrange”, touch and hold for “Pitch & Texture…”: “Pitch Correction” and “Granular Texture” are rendered into the region offline.",
                 "“Mix Analysis…” in the master's effects measures the song offline: loudness, true peak and stereo image under “Measured”, tracks that share their strongest octave under “Masking”, and a master chain under “Suggest Master”, with every number it comes from. Nothing changes until “Apply to Master”, which replaces the master's effects as one undo step.",
             ],
-            paths: [[.mixer], [.mixer, .effects, .addEffect], [.mixer, .masterEffects, .mixAnalysis]],
+            paths: [[.mixer], [.mixer, .details, .effects, .addEffect], [.mixer, .details, .masterEffects, .mixAnalysis]],
             keywords: ["fx", "insert", "master", "loudness", "lufs", "pitch correction", "Stereopanorama", "balance"]),
         LearnChapter(
             id: "body", title: "Modulation and Body Sources",

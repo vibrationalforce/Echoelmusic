@@ -5,9 +5,11 @@ guidance in the existing transport pulse slot, with one full-text sheet. Camera 
 adds or removes a row there. The slot keeps the same width and height when the camera is off,
 starting, acquiring or locked. Outside the mixer, existing inline camera guidance is unchanged.
 
-All channel headings reserve two lines and are followed immediately by the primary fader and
-meter; optional sends, spatial, routing and master automation stay in the same scrollable strip
-below its level/pan controls. No audio, parameter range, precision, mapping, sensor or song
+A strip holds a channel's name, fader, meter, level readout, pan, mute, solo and **Details**, in the
+same rows everywhere, so every fader has one height and takes the height the view has, whatever the
+number of returns. The master stands beside the scrolling tracks. **Details** holds effects, sends,
+routing, 3D object, body mapping and the master's automation and modulation: beside the strips from
+700 pt of width on, over them below that. No audio, parameter range, precision, mapping, sensor or song
 format change. The change addresses camera-cue reflow, not every possible window-size change
 or other banner from the operating system.
 
@@ -15,9 +17,10 @@ or other banner from the operating system.
 
 1. Open a scratch song with an Instrument, an Audio track, a Return and the Master. Use both
    a one-line and a two-line track name. In portrait and landscape, compare rail tops, thumbs
-   for matching levels, and meter tops. Check horizontal scrolling as well as vertical access
-   to sends, FX, 3D object, routing and master automation. Repeat on iPad split-width and with
-   an accessibility Dynamic Type size.
+   for matching levels, and meter tops. Scroll the tracks sideways, open **Details** of a track and of
+   the master, reach sends, FX, 3D object, routing and master automation, and close them: the same
+   strip must be in view. Repeat on iPad split-width and with an accessibility Dynamic Type size.
+   With VoiceOver, Details takes the focus to its heading and Done returns it to the strip.
 2. On Camera, go to Mixer and observe starting, finding pulse, lock and loss. With Write
    enabled on the scratch song, hold a fader stationary without first moving it. Rail/meter
    position and scroll offset must not shift at cue transitions; the song level and its
