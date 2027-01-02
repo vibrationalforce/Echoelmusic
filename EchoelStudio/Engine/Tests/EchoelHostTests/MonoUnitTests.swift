@@ -13,6 +13,7 @@ private final class MonoOnlyUnit: AUAudioUnit {
         case atAllocation
         /// Its format never changes, not even to the one it has: mono at 48 kHz from the start.
         case fixed
+        case changesOutputRateAfterAllocation
     }
 
     static let level: Float = 0.25
@@ -20,6 +21,7 @@ private final class MonoOnlyUnit: AUAudioUnit {
     private let refusal: Refusal
     private var inputs: AUAudioUnitBusArray?
     private var outputs: AUAudioUnitBusArray?
+    private var driftedOutputs: AUAudioUnitBusArray?
 
     init(isEffect: Bool, refusal: Refusal = .whenSet) throws {
         self.isEffect = isEffect
@@ -34,6 +36,11 @@ private final class MonoOnlyUnit: AUAudioUnit {
         let output = try AUAudioUnitBus(format: mono)
         output.maximumChannelCount = refusal == .atAllocation ? 2 : 1
         outputs = AUAudioUnitBusArray(audioUnit: self, busType: .output, busses: [output])
+        if refusal == .changesOutputRateAfterAllocation {
+            let atOldRate = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
+            driftedOutputs = AUAudioUnitBusArray(audioUnit: self, busType: .output,
+                                                 busses: [try AUAudioUnitBus(format: atOldRate)])
+        }
         if isEffect {
             let input = try AUAudioUnitBus(format: mono)
             input.maximumChannelCount = refusal == .atAllocation ? 2 : 1
@@ -47,12 +54,13 @@ private final class MonoOnlyUnit: AUAudioUnit {
     }
 
     override var outputBusses: AUAudioUnitBusArray {
-        outputs ?? AUAudioUnitBusArray(audioUnit: self, busType: .output, busses: [])
+        if renderResourcesAllocated, let driftedOutputs { return driftedOutputs }
+        return outputs ?? AUAudioUnitBusArray(audioUnit: self, busType: .output, busses: [])
     }
 
     override func shouldChange(to format: AVAudioFormat, for bus: AUAudioUnitBus) -> Bool {
         switch refusal {
-        case .whenSet: format.channelCount == 1 && super.shouldChange(to: format, for: bus)
+        case .whenSet, .changesOutputRateAfterAllocation: format.channelCount == 1 && super.shouldChange(to: format, for: bus)
         case .atAllocation: super.shouldChange(to: format, for: bus)
         case .fixed: false
         }
@@ -122,6 +130,28 @@ final class MonoUnitTests: XCTestCase {
                                                  state: nil, clock: nil)
         defer { unit.deallocateRenderResources() }
         XCTAssertEqual(layout, UnitPreparation.Layout(inputChannels: 1, outputChannels: 1))
+    }
+
+    func testRejectsAnInstrumentThatRevertsToItsOldRateDuringAllocation() throws {
+        for rate in [44_100.0, 32_000.0] {
+            let unit = try MonoOnlyUnit(isEffect: false, refusal: .changesOutputRateAfterAllocation)
+            XCTAssertThrowsError(try UnitPreparation.prepare(unit, isEffect: false, sampleRate: rate,
+                                                             maximumFrames: frames, state: nil, clock: nil)) { error in
+                XCTAssertEqual(error as? UnitPreparation.Failure, .formatRefused(isInput: false))
+            }
+            XCTAssertFalse(unit.renderResourcesAllocated)
+        }
+    }
+
+    func testACompatibleInstrumentNegotiatesEachRouteRate() throws {
+        for rate in [48_000.0, 32_000.0, 44_100.0, 48_000.0] {
+            let unit = try MonoOnlyUnit(isEffect: false)
+            defer { if unit.renderResourcesAllocated { unit.deallocateRenderResources() } }
+            let layout = try UnitPreparation.prepare(unit, isEffect: false, sampleRate: rate,
+                                                     maximumFrames: frames, state: nil, clock: nil)
+            XCTAssertEqual(layout, UnitPreparation.Layout(inputChannels: 0, outputChannels: 1))
+            XCTAssertEqual(unit.outputBusses[0].format.sampleRate, rate)
+        }
     }
 
     func testAStereoUnitStaysStereo() throws {
