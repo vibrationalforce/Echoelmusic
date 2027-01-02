@@ -166,7 +166,7 @@ struct ArrangeView: View {
                             .frame(width: laneWidth, height: TakeLanes.rowHeight * canvas.scale.y)
                     }
                     ForEach(Self.lanes(of: .track(track.id), in: project), id: \.target) { lane in
-                        AutomationRow(lane: lane, signature: project.timeSignature, pointsPerBar: pointsPerBar)
+                        AutomationRow(lane: lane, ticksPerPoint: ticksPerPoint)
                             .frame(width: laneWidth, height: Theme.Size.trackRowHeight * canvas.scale.y)
                     }
                     ForEach(shownRoutes(of: .track(track.id), in: project)) { route in
@@ -175,7 +175,7 @@ struct ArrangeView: View {
                     }
                 }
                 ForEach(Self.lanes(of: .master, in: project), id: \.target) { lane in
-                    AutomationRow(lane: lane, signature: project.timeSignature, pointsPerBar: pointsPerBar)
+                    AutomationRow(lane: lane, ticksPerPoint: ticksPerPoint)
                         .frame(width: laneWidth, height: Theme.Size.trackRowHeight * canvas.scale.y)
                 }
                 ForEach(shownRoutes(of: .master, in: project)) { route in
@@ -197,7 +197,7 @@ struct ArrangeView: View {
     /// Arrange actions below the lanes. Zoom uses a pinch or the ruler’s VoiceOver actions.
     private var arrangeBar: some View {
         HStack(spacing: Theme.Space.s) {
-            MarkerAddButton(compact: true)
+            ArrangeCreationButtons(contacts: contacts)
             modulationToggle
             followToggle
             Spacer()
@@ -2056,4 +2056,38 @@ extension EnvironmentValues {
 
 extension EnvironmentValues {
     @Entry var arrangeVerticalZoom: CGFloat = 1
+}
+
+/// The two creation actions share the same thumb-reachable toolbar; neither needs a hold.
+private struct ArrangeCreationButtons: View {
+    @Environment(ProjectStore.self) private var store
+    @Environment(AudioEngine.self) private var engine
+    @Environment(RecordController.self) private var recording
+    @Environment(DocumentController.self) private var documents
+    @Environment(StudioRouter.self) private var router
+    let contacts: ArrangeContacts
+
+    var body: some View {
+        HStack(spacing: Theme.Space.s) {
+            MarkerAddButton(compact: true)
+            Button {
+                guard !contacts.blocksEdits, !recording.isRecording, !documents.isExporting else { return }
+                let cue = engine.playheadTick(in: store.project)
+                router.sheet = .arrangementBridge(cue, store.documentGeneration)
+            } label: {
+                ViewThatFits(in: .horizontal) {
+                    Label("Transition", systemImage: "slider.horizontal.3").fixedSize()
+                    Image(systemName: "slider.horizontal.3")
+                }
+                .font(Theme.Font.label)
+                .foregroundStyle(Theme.Color.accent)
+                .frame(minWidth: Theme.Size.touch, minHeight: Theme.Size.touch)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Arrangement Transition")
+            .accessibilityHint("Create editable track volume automation from the current bar.")
+            .disabled(recording.isRecording || documents.isExporting)
+        }
+    }
 }

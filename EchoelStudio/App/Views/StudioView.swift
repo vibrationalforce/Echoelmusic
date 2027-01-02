@@ -267,7 +267,6 @@ struct StudioView: View {
         // edge — a layer, not a presentation, so the sheet slot stays one (Law 7).
         .numberPadHost()
     }
-
     @ViewBuilder private func sheetContent(_ sheet: StudioSheet) -> some View {
         switch sheet {
         case let .mpePoints(track, clip): MPEPointEditor(track: track, clip: clip)
@@ -287,6 +286,7 @@ struct StudioView: View {
         case .keyFinder: KeyFinderView()
         case .idea: IdeaView()
         case .renameSong: RenameSongView()
+        case let .arrangementBridge(cue, generation): ArrangementBridgeView(cue: cue, documentGeneration: generation)
         case .rename(let target): RenameView(target: target)
         case .streaming: StreamingView()
         case .connections: ConnectionsView()
