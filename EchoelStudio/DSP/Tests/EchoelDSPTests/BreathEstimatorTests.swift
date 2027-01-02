@@ -326,3 +326,144 @@ final class BreathEstimatorTests: XCTestCase {
         XCTAssertEqual(estimator.amplitude, 0.5)
     }
 }
+
+// BF-REF-01. All inputs are generated. These checks cover sample alignment, not an
+// effect on a listener. The periodic control is a timing vector, not a random arm.
+extension BreathEstimatorTests {
+    private struct ReferenceFrame {
+        let direct: Double
+        let delayed: Double
+        let control: Double
+        let valid: Bool
+    }
+
+    /// The history really starts two seconds before the comparison. Missing samples
+    /// occupy their original slots. One mask applies to all three comparison arms.
+    private func referenceFrames(_ samples: [Double?]) -> [ReferenceFrame] {
+        let lag = 40
+        var history = [Double?](repeating: nil, count: lag)
+        var frames: [ReferenceFrame] = []
+        for (i, sample) in samples.enumerated() {
+            let previous = history[i % lag]
+            history[i % lag] = sample
+            guard i >= lag else { continue }
+            guard let now = sample, let past = previous,
+                  now.isFinite, past.isFinite, (0...1).contains(now), (0...1).contains(past) else {
+                frames.append(ReferenceFrame(direct: 0.5, delayed: 0.5, control: 0.5, valid: false))
+                continue
+            }
+            let t = Double(i - lag) / 20
+            let other = 0.5 + 0.4 * cos(2 * Double.pi * t / 11)
+            frames.append(ReferenceFrame(direct: now, delayed: past, control: other, valid: true))
+        }
+        return frames
+    }
+
+    private func generatedWave(hz: Double = 20) -> [Double?] {
+        (-40..<160).map { tick -> Double? in
+            let time = Double(tick) / hz
+            return 0.5 + 0.4 * sin(2 * Double.pi * time / 8)
+        }
+    }
+
+    func testFeedbackStartAndClockCounterexample() throws {
+        let frames = referenceFrames(generatedWave())
+        let start = try XCTUnwrap(frames.first)
+        XCTAssertTrue(start.valid)
+        XCTAssertEqual(start.direct, 0.5, accuracy: 1e-10)
+        XCTAssertEqual(start.delayed, 0.1, accuracy: 1e-10)
+        XCTAssertEqual(start.control, 0.9, accuracy: 1e-10)
+        XCTAssertEqual(frames.count, 160)
+        for hz in [10.0, 25.0] {
+            let wrong = try XCTUnwrap(referenceFrames(generatedWave(hz: hz)).first)
+            XCTAssertGreaterThan(abs(wrong.delayed - start.delayed), 0.01)
+        }
+    }
+
+    func testFeedbackNeverWrapsFutureDataIntoThePast() {
+        var input = generatedWave()
+        let plain = referenceFrames(input)
+        // The unperturbed period hides a wrap from the end of the observation.
+        // Set the source high at t = 1.5 s. Only at t = 3.5 s can the delay see it.
+        guard plain.count == 160 else { return XCTFail("unexpected window") }
+        XCTAssertEqual(plain[120].direct, plain[0].delayed, accuracy: 1e-10)
+        for i in 70..<input.count { input[i] = 0.9 }
+        let changed = referenceFrames(input)
+        guard changed.count == 160 else { return XCTFail("unexpected window") }
+        for i in 0..<70 { XCTAssertEqual(changed[i].delayed, plain[i].delayed) }
+        XCTAssertEqual(changed[70].delayed, 0.9)
+        XCTAssertNotEqual(changed[120].direct, changed[0].delayed)
+        XCTAssertEqual(changed.map(\.control), plain.map(\.control))
+    }
+
+    func testFeedbackMissingIsNotAMeasuredCentre() {
+        let invalid: [Double?] = [nil, Double.nan, Double.infinity, -0.1, 1.1]
+        for bad in invalid {
+            var input = generatedWave()
+            input[57] = bad
+            let rows = referenceFrames(input)
+            XCTAssertEqual(rows.count, 160)
+            for (i, row) in rows.enumerated() {
+                XCTAssertEqual(row.valid, i != 17 && i != 57)
+                if !row.valid {
+                    XCTAssertEqual([row.direct, row.delayed, row.control], [0.5, 0.5, 0.5])
+                }
+            }
+        }
+    }
+
+    func testFeedbackTracksPublishedBreathAcrossBeatLossAndRecovery() throws {
+        // Reuse the production estimator and the existing synthetic beat clock.
+        let beats = breathing(seconds: 200, pulse: 65, swing: 6, perMinute: 6)
+        var estimator = BreathEstimator()
+        let readings = drive(beats.filter { $0.end < 70 || $0.end > 80 },
+                             into: &estimator, until: 200, tick: 0.05)
+        let rows = referenceFrames(readings.map(\.breath))
+        guard rows.count == readings.count - 40 else { return XCTFail("unexpected window") }
+        XCTAssertFalse(try XCTUnwrap(rows.first).valid)
+        XCTAssertTrue(try XCTUnwrap(rows.last).valid)
+        var paired = 0
+        var pairedBeforeLoss = 0
+        var silentDuringLoss = 0
+        var transitionsAfterLoss = 0
+        var directError = 0.0
+        var delayedError = 0.0
+        var controlError = 0.0
+        for (i, row) in rows.enumerated() {
+            let before = readings[i]
+            let current = readings[i + 40]
+            XCTAssertEqual(current.time - before.time, 2, accuracy: 1e-8)
+            if (66.0..<69.0).contains(current.time), row.valid { pairedBeforeLoss += 1 }
+            if (77.0..<79.0).contains(current.time) {
+                XCTAssertNil(current.breath)
+                XCTAssertFalse(row.valid)
+                silentDuringLoss += 1
+            }
+            guard let now = current.breath, let past = before.breath else {
+                if current.time > 80, current.breath != nil, before.breath == nil {
+                    transitionsAfterLoss += 1
+                }
+                XCTAssertFalse(row.valid)
+                XCTAssertEqual([row.direct, row.delayed, row.control], [0.5, 0.5, 0.5])
+                continue
+            }
+            XCTAssertTrue(row.valid)
+            XCTAssertEqual(row.direct, now)
+            XCTAssertEqual(row.delayed, past)
+            // Score against the known generator, not the estimator's own output.
+            if current.time >= 140 {
+                let target = 0.5 + 0.5 * truth(current.time, perMinute: 6)
+                directError += abs(row.direct - target)
+                delayedError += abs(row.delayed - target)
+                controlError += abs(row.control - target)
+                paired += 1
+            }
+        }
+        XCTAssertGreaterThan(pairedBeforeLoss, 50)
+        XCTAssertGreaterThan(silentDuringLoss, 35)
+        XCTAssertGreaterThan(transitionsAfterLoss, 0)
+        XCTAssertGreaterThan(paired, 1_080)
+        XCTAssertLessThan(directError, delayedError)
+        XCTAssertLessThan(directError, controlError)
+    }
+}
