@@ -40,6 +40,12 @@ public final class PreviewPlayer: @unchecked Sendable {
     private let acknowledged = Atomic<UInt64>(0)
     /// The newest take the render thread has let go of: played to its end, stopped, or replaced.
     private let released = Atomic<UInt64>(0)
+    // Odd tokens reserve the shared output for a program stream. The stream tap
+    // drops any block from before the first full, timestamped render without preview.
+    private let programRequest = Atomic<UInt64>(0)
+    private let quietToken = Atomic<UInt64>(0)
+    private let quietHost = Atomic<UInt64>(0)
+    private let discardThrough = Atomic<UInt64>(0)
     /// The listening level as a gain's bits, written on the main thread, read per block.
     private let gainBits = Atomic<UInt32>(PreviewPlayer.level.bitPattern)
     /// Whether listening goes to the cue pair instead of the main one.
@@ -79,6 +85,7 @@ public final class PreviewPlayer: @unchecked Sendable {
     /// `isPlaying(_:)` answers for.
     @discardableResult
     public func play(_ buffer: SampleBuffer) -> UInt64 {
+        guard !isReservedForProgram else { return 0 }
         count += 1
         let take = Take(buffer, number: count)
         held.append(take)
@@ -89,6 +96,32 @@ public final class PreviewPlayer: @unchecked Sendable {
         }
         prune()
         return take.number
+    }
+
+    /// Control thread only, in the same serialization domain as play/stop.
+    /// Activate before installing the audio tap; remove that tap before deactivation.
+    @discardableResult
+    public func reserveForProgram(_ active: Bool) -> UInt64 {
+        let previous = programRequest.load(ordering: .acquiring)
+        guard (previous & 1 == 1) != active else { return previous }
+        let next = previous &+ 1
+        if active { discardThrough.store(count, ordering: .releasing) }
+        programRequest.store(next, ordering: .releasing)
+        return next
+    }
+
+    public var isReservedForProgram: Bool { programRequest.load(ordering: .acquiring) & 1 == 1 }
+
+    /// Tap callback: a stale reservation, missing timestamp or an in-flight mixed
+    /// block never enters the publisher. Use the buffer's real first-frame host time.
+    public func permitsProgramBuffer(token: UInt64, hostTime: UInt64) -> Bool {
+        guard token & 1 == 1, hostTime > 0,
+              programRequest.load(ordering: .acquiring) == token,
+              quietToken.load(ordering: .acquiring) == token else { return false }
+        let first = quietHost.load(ordering: .acquiring)
+        return first > 0 && hostTime >= first
+            && quietToken.load(ordering: .acquiring) == token
+            && programRequest.load(ordering: .acquiring) == token
     }
 
     /// Sets the listening level in decibels, clamped to `levelRange`; a value that is not a number
@@ -129,7 +162,8 @@ public final class PreviewPlayer: @unchecked Sendable {
     public func isPlaying(_ number: UInt64) -> Bool {
         prune()
         guard number > 0, number == count else { return false }
-        return released.load(ordering: .acquiring) < number && stopRequest.load(ordering: .acquiring) < number
+        return !isReservedForProgram && discardThrough.load(ordering: .acquiring) < number
+            && released.load(ordering: .acquiring) < number && stopRequest.load(ordering: .acquiring) < number
     }
 
     /// Whether any take sounds.
@@ -186,6 +220,21 @@ public final class PreviewPlayer: @unchecked Sendable {
             if let replaced { released.store(replaced, ordering: .releasing) }
         }
         guard frames > 0, outputRate.isFinite, outputRate > 0 else { return }
+        let token = programRequest.load(ordering: .acquiring)
+        let reserved = token & 1 == 1
+        if reserved || (current?.number ?? .max) <= discardThrough.load(ordering: .acquiring) {
+            // Clear the render reference before the control thread may prune its held reference.
+            let discarded = current?.number
+            current = nil
+            if let discarded { released.store(discarded, ordering: .releasing) }
+            // A reservation that begins in a later chunk can't certify the earlier
+            // frames in that render call. Wait until a full call begins muted.
+            if reserved, offset == 0, hostTime != 0, quietToken.load(ordering: .acquiring) != token {
+                quietHost.store(hostTime, ordering: .releasing)
+                quietToken.store(token, ordering: .releasing)
+            }
+            return
+        }
         var ended: UInt64 = 0
         if let take = current {
             let buffer = take.buffer
